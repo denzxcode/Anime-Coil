@@ -847,8 +847,15 @@ html,
 body,
 #app,
 #hud {
+  width: 100%;
+  height: 100%;
   max-width: 100vw;
   overflow: hidden;
+}
+
+#world {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .fighter-tags {

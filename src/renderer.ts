@@ -38,7 +38,7 @@ import { renderAnchor, updateRenderAnchor, type RenderAnchor } from './vfx-ancho
 import { MAPS, getMap, type MapId } from "./maps";
 import { buildEnvironment, type Environment } from "./environments";
 import { profileFor, VisualClock, reaction, type EnvironmentFrame } from "./worlds/types";
-import type { GraphicsChoice } from './game-settings';
+import type { CameraAngleChoice, GraphicsChoice } from './game-settings';
 import { bodySkinAppearance, BOT_OUTLINE_COLOR, createSpiritweavePixels, isPlayerMarkSegment, PLAYER_MARK_INTERVAL, PLAYER_OUTLINE_COLOR, SPIRITWEAVE_SIZE, transformationCoilFinish } from "./coil-skins";
 const bodyGeo = new THREE.SphereGeometry(1, 11, 7),
   dummy = new THREE.Object3D();
@@ -184,6 +184,8 @@ export class GameRenderer {
   private microShake = 0;
   private microShakePeak = 0;
   private graphicsChoice: GraphicsChoice = 'auto';
+  cameraAngle: CameraAngleChoice = 'classic';
+  setCameraAngle(angle: CameraAngleChoice) { this.cameraAngle = angle; }
   triggerMicroShake(strength = 0.55) {
     this.microShake = Math.max(this.microShake, 0.22);
     this.microShakePeak = Math.max(this.microShakePeak, strength);
@@ -553,8 +555,8 @@ export class GameRenderer {
     this.updateLobbyViewport();
   }
   resize() {
-    const w = innerWidth,
-      h = innerHeight;
+    const w = Math.max(1, document.documentElement.clientWidth || innerWidth),
+      h = Math.max(1, document.documentElement.clientHeight || innerHeight);
     const profile = this.graphicsChoice === 'auto' ? profileFor(w, matchMedia("(pointer:coarse)").matches) : this.graphicsChoice === 'low' ? 'mobile' : 'desktop';
     selectKitsuProfile(profile);
     if (this.profile !== profile) { this.profile = profile; this.skillEffects.setProfile(profile); this.abilityVfx2.setProfile(profile); this.ultimateAftermath.setProfile(profile); this.fox.setProfile(profile); this.skybreaker.setProfile(profile); this.spirit.setProfile(profile); this.purple.setProfile(profile); this.setMap(this.mapId,true);
@@ -562,7 +564,8 @@ export class GameRenderer {
       void Promise.all([preloadNormalHeads(profile),kuramaAssets.preload(profile),preloadLivingAssets(profile).then(r=>r.every(Boolean)),pilotAssets.preload(profile)]).then(ready=>{if(this.profile===profile){const pv=pilotAssets.vfxMeshes(profile);if(pv)this.abilityVfx2.setPilotMeshes(pv);const sv=pilotAssets.sakugaMeshes(profile);if(sv)this.ultimateAftermath.setSakugaMeshes(sv);this.refreshNormalHeads();this.skybreaker.setProfile(profile);this.setMap(this.mapId,true);this.onHeadProfileLoad(false,ready.every(Boolean));}});
     }
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, w < 700 ? 1.35 : 1.5));
-    this.renderer.setSize(w, h);
+    // Never overwrite CSS layout dimensions with fixed inline px widths (prevents mobile 390px overflow).
+    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.updateLobbyViewport();
@@ -698,12 +701,20 @@ export class GameRenderer {
         : 0;
       const shakeX = shakeAmp ? Math.sin(time * 95) * shakeAmp : 0;
       const shakeZ = shakeAmp ? Math.cos(time * 82) * shakeAmp * 0.7 : 0;
+      const shallow = this.cameraAngle === 'shallow';
+      const camY = shallow ? zoom * 0.86 : zoom;
+      const camZ = shallow ? zoom * 0.78 : zoom * 0.57;
+      const lookNorth = shallow ? -4.0 : 0;
       this.camera.position.set(
         this.focus.x - Math.cos(p.angle)*this.boostCamera + shakeX,
-        this.focus.y + zoom,
-        this.focus.z - Math.sin(p.angle)*this.boostCamera + zoom * 0.57 + shakeZ,
+        this.focus.y + camY,
+        this.focus.z - Math.sin(p.angle)*this.boostCamera + camZ + shakeZ,
       );
-      this.camera.lookAt(this.focus.x + Math.cos(p.angle)*this.boostCamera*.55, 0, this.focus.z + Math.sin(p.angle)*this.boostCamera*.55);
+      this.camera.lookAt(
+        this.focus.x + Math.cos(p.angle)*this.boostCamera*.55,
+        0,
+        this.focus.z + Math.sin(p.angle)*this.boostCamera*.55 + lookNorth,
+      );
       const ids = new Set(arena.snakes.filter((s) => s.alive).map((s) => s.id));
       for (const [id, v] of this.visuals)
         if (!ids.has(id)) {

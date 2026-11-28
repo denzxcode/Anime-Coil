@@ -10,6 +10,7 @@ import { UltimateAftermath } from '../src/ultimate-aftermath';
 import { PILOT_BUDGET, pilotAssets } from '../src/pilot-assets';
 import { buildEnvironment } from '../src/environments';
 import { AudioEngine } from '../src/audio';
+import { defaultSettings, loadGameSettings, saveGameSettings } from '../src/game-settings';
 
 test('Priority 1: Graze Surge rewards near-miss coil skimming with mass, cooldown reduction, bounty charge, and combo boost', () => {
   const arena = new Arena('ember', () => 0.5, 1, 0, 'bounty');
@@ -242,4 +243,18 @@ test('Rebuilt Crimson Torii Courtyard with loaded Blender 5.2 shrine-section-v22
     env.dispose();
   }
   (pilotAssets as any).shrineSection.clear();
+});
+
+test('Camera angle comparison setting defaults to classic and persists shallow cleanly', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+  };
+  assert.equal(defaultSettings().cameraAngle, 'classic');
+  const loaded = loadGameSettings(storage);
+  assert.equal(loaded.cameraAngle, 'classic');
+  loaded.cameraAngle = 'shallow';
+  saveGameSettings(loaded, storage);
+  assert.equal(loadGameSettings(storage).cameraAngle, 'shallow');
 });

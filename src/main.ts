@@ -48,7 +48,7 @@ import { Progression, CHALLENGES, BODY_SKINS, TRAILS, type BodySkinId, type Trai
 import { PracticeGuide } from './practice';
 import { loadSprintBest, recordSprint } from './sprint-record';
 import { loadBountyBest, recordBounty } from './bounty-record';
-import { defaultSettings, loadGameSettings, saveGameSettings, updateBinding, visualComfort, keyLabel, type Action } from './game-settings';
+import { defaultSettings, loadGameSettings, saveGameSettings, updateBinding, visualComfort, keyLabel, type Action, type CameraAngleChoice } from './game-settings';
 import { DeathPresentation } from './death-presentation';
 import { SkinPreviewSelection } from './coil-skins';
 import { progressSnapshot, sessionSummary, UnlockNotices, type SessionProgress, type SessionSummary } from './session-summary';
@@ -98,6 +98,8 @@ let sprintBest: SprintResult | undefined = loadSprintBest(mapStorage);
 let bountyBest: BountyResult | undefined = loadBountyBest(mapStorage);
 let selectedMode: 'endless' | 'sprint' | 'bounty' = 'endless';
 const settings = loadGameSettings(mapStorage);
+const cameraQuery = new URLSearchParams(location.search).get('camera');
+if (cameraQuery === 'shallow' || cameraQuery === 'classic') settings.cameraAngle = cameraQuery;
 function applyTouchSettings() {
   setAttribute(document.documentElement, 'data-touch-hand', settings.touchHand);
   setAttribute(document.documentElement, 'data-touch-size', settings.touchSize);
@@ -349,6 +351,8 @@ function refreshSettings() {
   });
   document.querySelectorAll<HTMLButtonElement>('.quality-choice').forEach(button =>
     setAttribute(button, 'aria-pressed', String(button.dataset.quality === settings.graphics)));
+  document.querySelectorAll<HTMLButtonElement>('.camera-angle-choice').forEach(button =>
+    setAttribute(button, 'aria-pressed', String(button.dataset.camera === settings.cameraAngle)));
   document.querySelectorAll<HTMLButtonElement>('.motion-choice').forEach(button =>
     setAttribute(button, 'aria-pressed', String(button.dataset.motion === settings.motion)));
   document.querySelectorAll<HTMLButtonElement>('.touch-hand-choice').forEach(button =>
@@ -382,6 +386,11 @@ document.querySelectorAll<HTMLButtonElement>('.quality-choice').forEach(button =
   view?.setGraphicsChoice(settings.graphics);
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
+document.querySelectorAll<HTMLButtonElement>('.camera-angle-choice').forEach(button => button.addEventListener('click', () => {
+  settings.cameraAngle = button.dataset.camera as CameraAngleChoice;
+  if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
+  saveGameSettings(settings, mapStorage); refreshSettings();
+}));
 document.querySelectorAll<HTMLButtonElement>('.motion-choice').forEach(button => button.addEventListener('click', () => {
   settings.motion = button.dataset.motion as typeof settings.motion;
   motionPreference.userReduced = settings.motion === 'reduced';
@@ -408,7 +417,12 @@ document.querySelectorAll<HTMLButtonElement>('.settings-reset').forEach(button =
   const defaults = defaultSettings();
   clearInput();
   if (button.dataset.section === 'controls') { settings.keys = defaults.keys; settings.touchHand = defaults.touchHand; settings.touchSize = defaults.touchSize; applyTouchSettings(); }
-  if (button.dataset.section === 'appearance') { settings.graphics = defaults.graphics; view.setGraphicsChoice(settings.graphics); }
+  if (button.dataset.section === 'appearance') {
+    settings.graphics = defaults.graphics;
+    settings.cameraAngle = defaults.cameraAngle;
+    view.setGraphicsChoice(settings.graphics);
+    if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
+  }
   if (button.dataset.section === 'accessibility') { settings.motion = defaults.motion; settings.reducedFlashes = defaults.reducedFlashes; settings.cinematicCamera = defaults.cinematicCamera; motionPreference.userReduced = false; view.cinematicCameraEnabled = true; }
   if (button.dataset.section === 'audio') { audio.enabled = DEFAULT_AUDIO.enabled; for (const channel of ['effects', 'voices'] as const) { audio.setVolume(channel, DEFAULT_AUDIO[channel]); el<HTMLInputElement>(`volume-${channel}`).value = String(Math.round(DEFAULT_AUDIO[channel] * 100)); setText(el(`value-${channel}`), `${Math.round(DEFAULT_AUDIO[channel] * 100)}%`); } saveAudio(audio.prefs, mapStorage); updateSound(); }
   saveGameSettings(settings, mapStorage); refreshSettings();
@@ -584,8 +598,9 @@ function start(mode: MatchMode = selectedMode) {
   audio.setAmbience(true, selectedMap);
   if (mode === 'practice') { hudLifetime.dismissHint(); setText(el('toast'), ''); removeClasses(el('toast'), 'visible'); setHidden(el('toast'), true); }
   else showToast("Collect orbs. Avoid other snakes and the arena boundary.");
+  if (view instanceof GameRenderer) view.resize();
   updateHUD();
-  canvas.focus();
+  canvas.focus({ preventScroll: true });
 }
 function saveBest(): boolean {
   if (!arena || arena.mode === 'practice') return false;
@@ -675,7 +690,7 @@ function resume() {
   setHidden(el("pause-modal"), true);
   if (!arena.cinematic) audio.setAmbience(true, selectedMap);
 
-  canvas.focus();
+  canvas.focus({ preventScroll: true });
 }
 el('model-toggle').onclick = () => {
   modelVisible = !modelVisible;
@@ -1270,9 +1285,127 @@ async function initializeRenderer() {
     applyAccent();
     view.cinematicCameraEnabled = settings.cinematicCamera;
     view.setGraphicsChoice(settings.graphics);
+    if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
     applyCosmetics();
     choose(selected);
     chooseMap(selectedMap, false);
+    if (import.meta.env.DEV) {
+      let activeRec: { recorder: MediaRecorder; chunks: Blob[]; mimeType: string; hasAudio: boolean } | undefined;
+      (window as unknown as Record<string, unknown>).__coilReview = {
+        setCamera: (angle: CameraAngleChoice) => {
+          settings.cameraAngle = angle;
+          if (view instanceof GameRenderer) view.setCameraAngle(angle);
+          refreshSettings();
+          return settings.cameraAngle;
+        },
+        getCamera: () => settings.cameraAngle,
+        teleportPlayer: (x: number, z: number, heading?: number) => {
+          if (!arena) return false;
+          const p = arena.player;
+          const dx = x - p.x;
+          const dz = z - p.z;
+          p.x = x;
+          p.z = z;
+          if (typeof heading === 'number') p.angle = heading;
+          for (const seg of p.body) {
+            seg.x += dx;
+            seg.z += dz;
+          }
+          arena.reindex();
+          return true;
+        },
+        getStatus: () => ({
+          screen,
+          mapId: selectedMap,
+          cameraAngle: settings.cameraAngle,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          clientWidth: document.documentElement.clientWidth,
+          clientHeight: document.documentElement.clientHeight,
+          canvasRect: canvas.getBoundingClientRect().toJSON(),
+          bodyRect: document.body.getBoundingClientRect().toJSON(),
+        }),
+        startRecording: async (fps = 30) => {
+          audio.unlock();
+          await audio.preloadSfxPack();
+          const videoStream = canvas.captureStream(fps);
+          const audioStream = audio.captureStream();
+          const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+          const audioTracks = audioStream ? audioStream.getAudioTracks() : [];
+          for (const t of audioTracks) tracks.push(t);
+          const combined = new MediaStream(tracks);
+          const candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+          const mimeType = candidates.find(m => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+          const recorder = new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 3_500_000, audioBitsPerSecond: 128_000 });
+          const chunks: Blob[] = [];
+          recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+          recorder.start(200);
+          activeRec = { recorder, chunks, mimeType, hasAudio: audioTracks.length > 0 };
+          return { started: true, mimeType, hasVideoTrack: videoStream.getVideoTracks().length > 0, hasAudioTrack: audioTracks.length > 0 };
+        },
+        stopRecording: (downloadName?: string) => new Promise<{ mimeType: string; bytes: number; hasAudio: boolean; base64?: string }>((resolve, reject) => {
+          if (!activeRec) { reject(new Error('No active recording')); return; }
+          const rec = activeRec;
+          activeRec = undefined;
+          rec.recorder.onstop = () => {
+            const blob = new Blob(rec.chunks, { type: rec.mimeType });
+            if (downloadName) {
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = downloadName;
+              document.body.append(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 5000);
+              resolve({ mimeType: rec.mimeType, bytes: blob.size, hasAudio: rec.hasAudio });
+              return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const dataUrl = String(reader.result ?? '');
+              const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+              resolve({ mimeType: rec.mimeType, bytes: blob.size, hasAudio: rec.hasAudio, base64 });
+            };
+            reader.readAsDataURL(blob);
+          };
+          rec.recorder.stop();
+        }),
+      };
+      if (new URLSearchParams(location.search).has('review')) {
+        const bar = document.createElement('div');
+        bar.id = 'coil-review-bar';
+        bar.style.cssText = 'position:fixed;bottom:10px;left:10px;z-index:9999;display:flex;gap:6px;flex-wrap:wrap;background:rgba(12,14,22,0.86);padding:6px 8px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;font:12px/1.2 system-ui;color:#fff;';
+        const reviewApi = (window as unknown as Record<string, any>).__coilReview;
+        const statusEl = document.createElement('span');
+        statusEl.id = 'coil-review-status';
+        statusEl.textContent = `cam:${settings.cameraAngle}`;
+        const addBtn = (id: string, label: string, fn: () => void | Promise<void>) => {
+          const b = document.createElement('button');
+          b.id = id;
+          b.type = 'button';
+          b.textContent = label;
+          b.style.cssText = 'padding:4px 8px;border-radius:5px;border:1px solid rgba(255,255,255,0.25);background:#1f2436;color:#fff;cursor:pointer;font:11px system-ui;';
+          b.onclick = async () => { await fn(); };
+          bar.append(b);
+        };
+        addBtn('rev-cam-classic', 'Classic 60°', () => { reviewApi.setCamera('classic'); statusEl.textContent = 'cam:classic'; });
+        addBtn('rev-cam-shallow', 'Scenic 48°', () => { reviewApi.setCamera('shallow'); statusEl.textContent = 'cam:shallow'; });
+        addBtn('rev-tp-north', 'North Torii', () => { reviewApi.teleportPlayer(0, -82, -Math.PI / 2); statusEl.textContent = `tp:north cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-center', 'Center', () => { reviewApi.teleportPlayer(0, 0, -Math.PI / 2); statusEl.textContent = `tp:center cam:${settings.cameraAngle}`; });
+        addBtn('rev-rec-start', 'Start Rec', async () => {
+          const r = await reviewApi.startRecording(30);
+          statusEl.textContent = `rec:on audio:${r.hasAudioTrack} mime:${r.mimeType}`;
+        });
+        addBtn('rev-rec-stop', 'Stop Rec', async () => {
+          const r = await reviewApi.stopRecording('ultimate_fox_torii_with_sound.webm');
+          statusEl.textContent = `rec:saved bytes:${r.bytes} audio:${r.hasAudio}`;
+        });
+        addBtn('rev-hide', 'Hide Bar', () => { bar.style.display = 'none'; });
+        bar.append(statusEl);
+        document.body.append(bar);
+      }
+    }
     await installSimulationReview();
     requestAnimationFrame(frame);
     await loader.complete();

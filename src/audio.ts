@@ -52,6 +52,7 @@ export class AudioEngine {
   private ctx?: AudioContext;
   private master?: GainNode;
   private limiter?: DynamicsCompressorNode;
+  private captureDest?: MediaStreamAudioDestinationNode;
   private channels?: Record<AudioChannel, GainNode>;
   private buffers = new Map<Clip, Promise<AudioBuffer | undefined>>();
   private sfxBuffers = new Map<SfxStemId, AudioBuffer>();
@@ -134,6 +135,17 @@ export class AudioEngine {
     } catch {
       this.unavailable = true;
     }
+  }
+
+  /** Opt-in MediaStream tap of master output for synchronized live gameplay audio+video review recordings. */
+  captureStream(): MediaStream | undefined {
+    this.unlock();
+    if (!this.ctx || typeof this.ctx.createMediaStreamDestination !== 'function') return undefined;
+    if (!this.captureDest) {
+      this.captureDest = this.ctx.createMediaStreamDestination();
+      (this.limiter ?? this.master)?.connect(this.captureDest);
+    }
+    return this.captureDest.stream;
   }
 
   private load(clip: Clip): Promise<AudioBuffer | undefined> {

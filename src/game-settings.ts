@@ -3,6 +3,7 @@ export type GraphicsChoice = 'auto' | 'low' | 'high';
 export type MotionChoice = 'system' | 'reduced';
 export type TouchHand = 'left' | 'right';
 export type TouchSize = 'standard' | 'large';
+export type CameraAngleChoice = 'classic' | 'shallow';
 export interface GameSettings {
   keys: Record<Action, string>;
   graphics: GraphicsChoice;
@@ -11,12 +12,13 @@ export interface GameSettings {
   touchSize: TouchSize;
   reducedFlashes: boolean;
   cinematicCamera: boolean;
+  cameraAngle: CameraAngleChoice;
 }
 export interface SettingsStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
 export const SETTINGS_KEY = 'anime-coil-game-settings-v1';
 export const defaultSettings = (): GameSettings => ({
   keys: { boost: 'Space', ability: 'KeyE', ultimate: 'KeyV' }, graphics: 'auto', motion: 'system',
-  touchHand: 'left', touchSize: 'standard', reducedFlashes: false, cinematicCamera: true,
+  touchHand: 'left', touchSize: 'standard', reducedFlashes: false, cinematicCamera: true, cameraAngle: 'classic',
 });
 export function visualComfort(settings: Readonly<GameSettings>, reducedMotion: boolean) {
   return { softenImpact: reducedMotion || settings.reducedFlashes, cameraEnabled: !reducedMotion && settings.cinematicCamera };
@@ -46,6 +48,7 @@ export function loadGameSettings(storage?: SettingsStorage): GameSettings {
     if (saved.touchSize === 'standard' || saved.touchSize === 'large') settings.touchSize = saved.touchSize;
     if (typeof saved.reducedFlashes === 'boolean') settings.reducedFlashes = saved.reducedFlashes;
     if (typeof saved.cinematicCamera === 'boolean') settings.cinematicCamera = saved.cinematicCamera;
+    if (saved.cameraAngle === 'classic' || saved.cameraAngle === 'shallow') settings.cameraAngle = saved.cameraAngle;
   } catch {}
   return settings;
 }
