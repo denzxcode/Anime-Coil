@@ -537,10 +537,10 @@ export class GameRenderer {
       dummy.position.set(px, py, pz);
       const s = (1 - t * 0.62) * 1.08;
       if (i % 1 === 0) {
-        lobbyPts.push(new THREE.Vector3(px, py + 0.14, pz));
-        // Plush heroic lobby coil (substantial girth!)
-        const heroRad = (1.58 - t * 0.36);
-        const tailTaper = t > 0.90 ? Math.max(0.42, 1.0 - ((t - 0.90) / 0.10) ** 1.3 * 0.58) : 1.0;
+        lobbyPts.push(new THREE.Vector3(px, py + 0.08, pz));
+        // Consistent, proportional heroic lobby coil across ALL 4 fighters (never swamps the head/face!)
+        const heroRad = (1.10 - t * 0.44);
+        const tailTaper = t > 0.88 ? Math.max(0.38, 1.0 - ((t - 0.88) / 0.12) ** 1.3 * 0.62) : 1.0;
         lobbyRads.push(heroRad * tailTaper);
       }
       dummy.scale.set(s, s * 0.8, s);
@@ -560,8 +560,8 @@ export class GameRenderer {
     }
     marks.count = markCount;
     marks.computeBoundingSphere();
-    if (id === 'ember' && (this.menuSkinPreview ?? this.bodySkin) === 'original') {
-      const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR);
+    if ((this.menuSkinPreview ?? this.bodySkin) === 'original') {
+      const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR, id);
       smooth.buildLobbyCoil(lobbyPts, lobbyRads);
       this.heroSmoothCoil = smooth;
       body.visible = false;
@@ -572,13 +572,13 @@ export class GameRenderer {
     this.hero.add(bodyOutline, body, marks);
     this.heroHead = createHead(id);
     this.heroHead.traverse(node => { if (node.userData.previewEye) this.previewEyes.push(node); });
-    this.heroHead.position.set(3, id === 'ember' ? 1.08 : 1.0, 6.6);
-    this.heroHead.scale.setScalar(id === 'ember' ? 1.56 : 1.5);
+    this.heroHead.position.set(3, 0.96, 6.6);
+    this.heroHead.scale.setScalar(1.56);
     this.heroHead.rotation.y = 0.32;
     const headOutline = createHeadOutline(id);
     headOutline.position.copy(this.heroHead.position);
     headOutline.rotation.copy(this.heroHead.rotation);
-    headOutline.scale.setScalar((id === 'ember' ? 1.56 : 1.5) * 1.006);
+    headOutline.scale.setScalar(1.56 * 1.006);
     this.hero.add(headOutline, this.heroHead);
     this.hero.updateMatrixWorld(true);
     this.lobbyBounds.setFromObject(this.hero);
@@ -804,9 +804,9 @@ export class GameRenderer {
           const shadow = new THREE.InstancedMesh(new THREE.CircleGeometry(1,16),new THREE.MeshBasicMaterial({color:"#635c67",transparent:true,opacity:.14,depthWrite:false}),360);
           const marks = s.id === 0 ? createPlayerMarks(Math.ceil(360 / PLAYER_MARK_INTERVAL)) : undefined;
           const eyes:THREE.Object3D[]=[];head.traverse(o=>{if(o.userData.previewEye)eyes.push(o);});
-          const smoothCoil = s.character === 'ember' ? new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR) : undefined;
+          const smoothCoil = new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR, s.character);
           v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, smoothCoil, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
-          if (smoothCoil) this.scene.add(smoothCoil.group);
+          this.scene.add(smoothCoil.group);
           if (s.id === 0 && (s.character === 'ember' || s.character === 'cloud')) {
             v.formHead = createTransformedHead(s.character);
             v.formOutline = createTransformedHeadOutline(s.character);
@@ -828,7 +828,7 @@ export class GameRenderer {
         v.head.visible = !formKind;
         if(s.character==='ember')for(const eye of v.eyes)eye.scale.y=previewBlink(time+s.id*.37,s.character,reducedMotion||!!formKind);
         if (v.formHead) v.formHead.visible = !!formKind;
-        const useSmooth = !!v.smoothCoil && !s.frozen && (s.id !== 0 || this.bodySkin === 'original' || formKind === 'nine-tail');
+        const useSmooth = !!v.smoothCoil && !s.frozen && (s.id !== 0 || this.bodySkin === 'original' || !!formKind);
         v.body.visible = !useSmooth;
         v.outline.visible = !useSmooth;
         v.headOutline.visible = !formKind;
@@ -838,7 +838,8 @@ export class GameRenderer {
         if (v.smoothCoil) {
           v.smoothCoil.group.visible = useSmooth;
           if (useSmooth) {
-            v.smoothCoil.setTransformed(formKind === 'nine-tail', formKind === 'nine-tail' ? '#5c2010' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR);
+            const oCol = formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR;
+            v.smoothCoil.setForm(formKind, oCol);
           }
         }
         v.aura.visible = s.id === 0 || s.active > 0 || s.frozen || s.slowed;
@@ -851,7 +852,7 @@ export class GameRenderer {
         const hx = s.x,
           hz = s.z;
         const size = serpentScale(s.mass);
-        const headSize = s.character === 'ember' ? size * 1.14 : size;
+        const headSize = size * 1.12;
         v.head.scale.setScalar(headSize);
         const still = reducedMotion || s.frozen || !!arena.cinematic || s.active > 0 || !!s.charge;
         v.head.position.set(hx, (.58 + breathing(time, s.id, s.boosting, still)) * size, hz);

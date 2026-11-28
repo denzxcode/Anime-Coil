@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WorldBuilder } from './builder';
 import { RADIUS, NUKE_BLAST, NUKE_DURATION } from '../simulation';
 import type { EnvironmentFrame } from './types';
@@ -87,23 +88,23 @@ function createKyotoFlagstoneMaterial(b: WorldBuilder) {
         float grout = 1.0 - smoothstep(0.08, 0.24, edgeDist);
         float bevelHi = smoothstep(0.18, 0.36, edgeDist) * (1.0 - smoothstep(0.36, 0.72, edgeDist));
 
-        // Damp Kyoto slate palette (18%-30% luminance so coils & orbs pop cleanly!)
-        vec3 slateDark = vec3(0.085, 0.105, 0.165);
-        vec3 slateMid  = vec3(0.135, 0.165, 0.240);
-        vec3 slateTile = mix(slateDark, slateMid, tileSeed * 0.7 + grain * 0.3);
-        slateTile += vec3(0.032, 0.042, 0.064) * bevelHi;
+        // Warm golden-hour Kyoto granite flagstones (rich atmospheric warmth while keeping coils & orbs 100% readable!)
+        vec3 slateDark = vec3(0.145, 0.135, 0.195);
+        vec3 slateMid  = vec3(0.225, 0.205, 0.275);
+        vec3 slateTile = mix(slateDark, slateMid, tileSeed * 0.72 + grain * 0.28);
+        slateTile += vec3(0.065, 0.048, 0.055) * bevelHi;
 
-        // Organic damp Kyoto moss growing selectively in mortar seams
+        // Lush organic damp Kyoto moss growing selectively in mortar seams
         float mossNoise = noise(pos * 0.14 + vec2(3.1, 7.4));
-        float mossMask = grout * smoothstep(0.46, 0.78, mossNoise + smoothstep(82.0, 114.0, r) * 0.38);
-        vec3 mortarCol = mix(vec3(0.028, 0.036, 0.062), vec3(0.11, 0.23, 0.14), mossMask);
+        float mossMask = grout * smoothstep(0.42, 0.76, mossNoise + smoothstep(78.0, 114.0, r) * 0.42);
+        vec3 mortarCol = mix(vec3(0.055, 0.052, 0.088), vec3(0.14, 0.30, 0.16), mossMask);
         vec3 col = mix(slateTile, mortarCol, grout);
 
-        // Specular rainwater puddles with subtle living twilight shimmer!
-        float puddleMask = smoothstep(0.56, 0.74, noise(pos * 0.075 + vec2(11.2, 4.7)) + (1.0 - grout) * 0.08);
+        // Specular rainwater puddles catching golden-sunset & twilight violet sky reflections!
+        float puddleMask = smoothstep(0.55, 0.73, noise(pos * 0.075 + vec2(11.2, 4.7)) + (1.0 - grout) * 0.08);
         float ripple = sin(r * 1.4 - uTime * 2.2 + noise(pos * 0.4) * 4.0) * 0.5 + 0.5;
-        vec3 skyRefl = mix(vec3(0.16, 0.22, 0.38), vec3(0.34, 0.26, 0.48), ripple * 0.35);
-        col = mix(col, skyRefl, puddleMask * 0.28 * (1.0 - grout * 0.7));
+        vec3 skyRefl = mix(vec3(0.42, 0.25, 0.36), vec3(0.68, 0.38, 0.22), ripple * 0.45 + smoothstep(45.0, uRadius, r) * 0.25);
+        col = mix(col, skyRefl, puddleMask * 0.26 * (1.0 - grout * 0.7));
 
         // Four Cardinal Recessed Iron Drainage Channels (N / E / S / W) — razor sharp!
         float axisDist = min(abs(pos.x), abs(pos.y));
@@ -114,18 +115,18 @@ function createKyotoFlagstoneMaterial(b: WorldBuilder) {
           float along = abs(pos.x) < abs(pos.y) ? abs(pos.y) : abs(pos.x);
           float slat = smoothstep(0.28, 0.36, abs(fract(along * 0.72) - 0.5));
           float waterFlow = 0.65 + 0.35 * sin(along * 0.9 - uTime * 3.4);
-          vec3 ironCol = vec3(0.11, 0.14, 0.21);
-          vec3 warmWater = mix(vec3(0.08, 0.10, 0.16), vec3(0.62, 0.34, 0.14), (0.35 + smoothstep(60.0, uRadius, r) * 0.55) * waterFlow);
-          col = mix(col, vec3(0.17, 0.21, 0.30), curb);
-          col = mix(col, mix(warmWater, ironCol, slat * 0.82), channel);
+          vec3 ironCol = vec3(0.15, 0.15, 0.22);
+          vec3 warmWater = mix(vec3(0.18, 0.14, 0.22), vec3(0.84, 0.44, 0.16), (0.42 + smoothstep(55.0, uRadius, r) * 0.55) * waterFlow);
+          col = mix(col, vec3(0.24, 0.22, 0.30), curb);
+          col = mix(col, mix(warmWater, ironCol, slat * 0.80), channel);
         }
 
-        // Warm 8-Lantern Octagonal Perimeter Bounce Light + North Torii Glow!
+        // Warm 8-Lantern Octagonal Perimeter Bounce Light + Sunset Rim Warmth!
         float octAngle = mod(ang + 3.14159265 + 0.392699, 0.78539816) - 0.392699;
         vec2 lanternPos = vec2(cos(octAngle), sin(octAngle)) * (uRadius - 2.0);
         float lDist = length(vec2(r * cos(octAngle), r * sin(octAngle)) - lanternPos);
-        float lanternGlow = exp(-lDist * 0.085) * (0.65 + 0.35 * puddleMask);
-        col += vec3(0.62, 0.32, 0.11) * lanternGlow * 0.42;
+        float lanternGlow = exp(-lDist * 0.08) * (0.68 + 0.32 * puddleMask);
+        col += vec3(0.76, 0.38, 0.14) * lanternGlow * 0.44;
 
         // Subtle mossy granite perimeter curb band right along R = 112..115.5
         float outerCurb = smoothstep(uRadius - 3.4, uRadius - 2.6, r);
@@ -328,7 +329,7 @@ function buildDistantPagoda(b: WorldBuilder, parent: THREE.Group, scale = 1) {
   b.part(parent, 'cylinder', '#8f7248', 0, (tiers * 8.2 + 9.0) * scale, 0, 0.55 * scale, 11 * scale, 0.55 * scale, 'stone');
 }
 
-/** Kyoto twilight indigo-violet sky with brooding swirling Crimson Eclipse ultimate reaction! */
+/** Breathtaking Makoto Shinkai / Naruto Kyoto Golden-Hour Sunset Sky Dome (ZERO black void!). */
 function shrineSky(b: WorldBuilder) {
   const time = { value: 0 };
   const eclipse = { value: 0 };
@@ -346,36 +347,48 @@ function shrineSky(b: WorldBuilder) {
       void main(){
         vec3 d=normalize(direction);
         float height=max(0.,d.y);
-        vec3 baseHorizon = vec3(0.036, 0.022, 0.068);
-        vec3 baseZenith = vec3(0.008, 0.012, 0.038);
-        vec3 eclipseHorizon = vec3(0.16, 0.018, 0.024);
-        vec3 eclipseZenith = vec3(0.022, 0.004, 0.016);
-        vec3 c = mix(mix(baseHorizon, eclipseHorizon, uEclipse), mix(baseZenith, eclipseZenith, uEclipse), smoothstep(0., 0.55, height));
-        float horizon = exp(-abs(d.y) * 8.5);
-        c += mix(vec3(0.065, 0.026, 0.048), vec3(0.28, 0.045, 0.016), uEclipse) * horizon;
+        // Lush Golden-Hour Kyoto Sunset: molten amber-coral horizon -> sunset crimson-violet -> royal twilight indigo!
+        vec3 sunHorizon = vec3(0.84, 0.32, 0.16);
+        vec3 sunMid     = vec3(0.36, 0.15, 0.34);
+        vec3 sunZenith  = vec3(0.08, 0.10, 0.26);
+        vec3 baseSky = mix(sunHorizon, sunMid, smoothstep(0.0, 0.24, height));
+        baseSky = mix(baseSky, sunZenith, smoothstep(0.20, 0.68, height));
 
+        vec3 eclipseHorizon = vec3(0.26, 0.03, 0.03);
+        vec3 eclipseZenith  = vec3(0.03, 0.008, 0.025);
+        vec3 ecSky = mix(eclipseHorizon, eclipseZenith, smoothstep(0.0, 0.55, height));
+        vec3 c = mix(baseSky, ecSky, uEclipse);
+
+        // Warm glowing golden-peach sunset horizon glow band
+        float horizon = exp(-abs(d.y) * 7.2);
+        c += mix(vec3(0.42, 0.18, 0.08), vec3(0.36, 0.05, 0.02), uEclipse) * horizon;
+
+        // Backlit sunset-kissed anime cumulus cloud banks drifting across the sky!
         float swirlAng = atan(d.z, d.x) + uEclipse * (3.2 * (1.0 - height) + skyTime * 0.65);
-        vec3 cloudPoint = vec3(cos(swirlAng), d.y * 1.4, sin(swirlAng)) * 4.2 + vec3(skyTime * 0.008, 0., skyTime * 0.004);
-        float cloud = noise(cloudPoint) * 0.60 + noise(cloudPoint * 2.4) * 0.28 + noise(cloudPoint * 5.2) * 0.12;
-        float cover = smoothstep(0.36, 0.72, cloud) * smoothstep(-0.02, 0.26, d.y);
-        float rimBand = smoothstep(0.42, 0.56, cloud) * (1.0 - smoothstep(0.56, 0.72, cloud)) * smoothstep(0.0, 0.28, d.y);
-        vec3 cloudDark = mix(vec3(0.022, 0.018, 0.048), vec3(0.055, 0.008, 0.016), uEclipse);
-        vec3 cloudRim = mix(vec3(0.085, 0.052, 0.12), vec3(0.42, 0.065, 0.025), uEclipse);
-        c = mix(c, cloudDark, cover * 0.82);
-        c += cloudRim * rimBand * (0.55 + uEclipse * 0.85);
+        vec3 cloudPoint = vec3(cos(swirlAng), d.y * 1.45, sin(swirlAng)) * 3.8 + vec3(skyTime * 0.009, 0., skyTime * 0.005);
+        float cloud = noise(cloudPoint) * 0.58 + noise(cloudPoint * 2.3) * 0.28 + noise(cloudPoint * 4.8) * 0.14;
+        float cover = smoothstep(0.38, 0.72, cloud) * smoothstep(-0.02, 0.24, d.y);
+        float rimBand = smoothstep(0.40, 0.55, cloud) * (1.0 - smoothstep(0.55, 0.72, cloud)) * smoothstep(0.0, 0.30, d.y);
+        vec3 cloudDark = mix(vec3(0.22, 0.13, 0.28), vec3(0.06, 0.01, 0.02), uEclipse);
+        vec3 cloudRim  = mix(vec3(1.00, 0.56, 0.28), vec3(0.50, 0.08, 0.03), uEclipse);
+        c = mix(c, cloudDark, cover * 0.72);
+        c += cloudRim * rimBand * (0.72 + uEclipse * 0.65);
 
-        vec3 moonDir = normalize(vec3(0.38, 0.34, -0.86));
+        // Luminous Golden Harvest Moon / Sunset Disk rising over the North-East Kyoto peaks!
+        vec3 moonDir = normalize(vec3(0.32, 0.26, -0.91));
         float moonDist = length(d - moonDir);
-        float rim = 1.0 - smoothstep(0.024, 0.032, moonDist);
-        float eclipseCore = 1.0 - smoothstep(0.017, 0.024, length(d - normalize(moonDir + vec3(0.006, 0.004, 0.))));
-        float corona = exp(-moonDist * 14.0) * (1.0 - cover * 0.65);
-        c += vec3(0.95, 0.68, 0.34) * max(0., rim - eclipseCore * 0.85) * (1.0 - cover * 0.6) + mix(vec3(0.08, 0.04, 0.12), vec3(0.45, 0.06, 0.02), uEclipse) * corona;
+        float disc = 1.0 - smoothstep(0.042, 0.052, moonDist);
+        float eclipseCore = (1.0 - smoothstep(0.028, 0.038, length(d - normalize(moonDir + vec3(0.008, 0.005, 0.))))) * uEclipse;
+        float corona = exp(-moonDist * 8.5) * (1.0 - cover * 0.45);
+        c += vec3(1.0, 0.86, 0.54) * max(0., disc - eclipseCore * 0.90) * (1.0 - cover * 0.45)
+           + mix(vec3(0.55, 0.26, 0.12), vec3(0.55, 0.08, 0.02), uEclipse) * corona;
 
-        vec3 starGrid = floor(d * 320.);
-        float star = step(0.9980, hash(starGrid)) * pow(max(0., 1. - length(fract(d * 320.) - 0.5) * 2.), 6.);
-        c += vec3(0.28, 0.32, 0.48) * star * smoothstep(0.14, 0.65, d.y) * (1. - cover * 0.85) * (1.0 - uEclipse * 0.75);
+        // Crisp evening stars twinkling high in the indigo zenith
+        vec3 starGrid = floor(d * 290.);
+        float star = step(0.9972, hash(starGrid)) * pow(max(0., 1. - length(fract(d * 290.) - 0.5) * 2.), 5.);
+        c += vec3(0.75, 0.80, 0.98) * star * smoothstep(0.22, 0.68, d.y) * (1. - cover * 0.8) * (1.0 - uEclipse * 0.7);
 
-        c = mix(c, vec3(0.005, 0.007, 0.016), uBlackout);
+        c = mix(c, vec3(0.008, 0.008, 0.022), uBlackout);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -656,10 +669,128 @@ export function shrineWeather(b: WorldBuilder) {
 export function shrine(b: WorldBuilder) {
   const mobile = b.profile === 'mobile';
 
-  // 1. Dark Twilight Outer Surround Ground + Moonlit Shrine Moat Water Ring (R = 115.2..126)
-  const outsideRing = b.part(b.group, 'disk', '#0e1320', 0, -0.78, 0, 1, 1, 1, 'glow');
-  outsideRing.geometry = b.geo(new THREE.RingGeometry(RADIUS + 10.5, 2000, 96));
+  // 1. Lush Golden-Hour Kyoto Mountain Sanctuary Grounds (R = 127..700 — ZERO black empty void!)
+  const hillMat = b.material(new THREE.ShaderMaterial({
+    uniforms: {},
+    vertexShader: `
+      varying vec2 vW;
+      void main() {
+        vec4 lp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp;
+        #endif
+        vec4 wp = modelMatrix * lp;
+        vW = wp.xz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vW;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float n2(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      void main() {
+        float r = length(vW);
+        float a = atan(vW.y, vW.x);
+        float patchN = n2(vW * 0.032) * 0.65 + n2(vW * 0.095) * 0.35;
+        // Rich Kyoto temple moss terrace + warm fallen autumn maple leaf beds + pale stone garden walkway!
+        vec3 mossGreen = vec3(0.11, 0.22, 0.13);
+        vec3 forestDeep = vec3(0.09, 0.15, 0.14);
+        vec3 autumnCarpet = vec3(0.46, 0.18, 0.11);
+        vec3 stoneWalk = vec3(0.24, 0.22, 0.28);
+
+        vec3 col = mix(forestDeep, mossGreen, smoothstep(0.30, 0.72, patchN));
+        float leafPatch = smoothstep(0.56, 0.80, n2(vW * 0.055 + vec2(8.2, 3.1)));
+        col = mix(col, autumnCarpet, leafPatch * 0.62);
+
+        // Outer sanctuary stone walkway ring immediately outside the Koi moat (R = 126..140)
+        float walkRing = smoothstep(125.0, 127.5, r) * (1.0 - smoothstep(138.0, 143.0, r));
+        float walkPave = smoothstep(0.12, 0.24, abs(fract(a * 24.0 / 6.2831853) - 0.5));
+        col = mix(col, stoneWalk * (0.82 + 0.18 * walkPave), walkRing * 0.82);
+
+        // Warm golden lantern spill pools ringing the walkway every 15 degrees
+        float lAng = mod(a + 3.14159265, 0.261799) - 0.1309;
+        float lDist = length(vec2(r - 133.0, lAng * 133.0));
+        col += vec3(0.72, 0.36, 0.12) * exp(-lDist * 0.12) * 0.52;
+
+        // Warm atmospheric sunset-violet valley mist blending seamlessly into the mountain horizon!
+        float valleyMist = smoothstep(185.0, 420.0, r);
+        vec3 mistCol = mix(vec3(0.32, 0.18, 0.30), vec3(0.58, 0.28, 0.22), 0.45 + 0.35 * sin(a - 0.6));
+        col = mix(col, mistCol, valleyMist * 0.82);
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }));
+  const outsideRing = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 11.2, 680, mobile ? 48 : 80)), hillMat);
+  outsideRing.name = 'shrine-kyoto-hillside';
   outsideRing.rotation.x = -Math.PI / 2;
+  outsideRing.position.y = -0.74;
+  b.group.add(outsideRing);
+
+  // 1b. 360-Degree Layered Kyoto Sunset Mountain Range Silhouette encircling the horizon (ZERO void!)
+  const mtGeo = b.geo(new THREE.CylinderGeometry(330, 350, 96, mobile ? 48 : 84, 6, true));
+  const mtPos = mtGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < mtPos.count; i++) {
+    const x = mtPos.getX(i);
+    const y = mtPos.getY(i);
+    const z = mtPos.getZ(i);
+    const ang = Math.atan2(z, x);
+    const topFrac = Math.max(0, (y + 48) / 96);
+    const ridge =
+      Math.sin(ang * 5.0 + 0.4) * 22
+      + Math.cos(ang * 11.0 - 1.2) * 12
+      + Math.sin(ang * 19.0 + 2.1) * 6;
+    mtPos.setY(i, -6 + topFrac * (68 + ridge));
+  }
+  mtGeo.computeVertexNormals();
+  const mtMat = b.material(new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    uniforms: {},
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorld;
+      void main() {
+        vUv = uv;
+        vec4 lp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp;
+        #endif
+        vec4 wp = modelMatrix * lp;
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec3 vWorld;
+      void main() {
+        float h = clamp(vUv.y, 0.0, 1.0);
+        float a = atan(vWorld.z, vWorld.x);
+        float sunSide = 0.5 + 0.5 * cos(a + 1.2);
+        vec3 baseMist = mix(vec3(0.36, 0.20, 0.34), vec3(0.68, 0.34, 0.22), sunSide * 0.65);
+        vec3 peakCol  = mix(vec3(0.14, 0.12, 0.26), vec3(0.32, 0.18, 0.28), sunSide * 0.55);
+        vec3 col = mix(baseMist, peakCol, smoothstep(0.05, 0.85, h));
+        // Warm golden sunset rim lighting kissing the Kyoto mountain ridge!
+        float rim = smoothstep(0.84, 0.99, h);
+        col += vec3(0.92, 0.44, 0.20) * rim * (0.45 + 0.55 * sunSide);
+        float alpha = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.985, 1.0, h));
+        gl_FragColor = vec4(col, alpha * 0.96);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }));
+  const mountainRing = new THREE.Mesh(mtGeo, mtMat);
+  mountainRing.name = 'shrine-kyoto-mountains';
+  b.group.add(mountainRing);
 
   const moatTime = { value: 0 };
   const moatMat = b.material(new THREE.ShaderMaterial({
@@ -681,18 +812,18 @@ export function shrine(b: WorldBuilder) {
         float r = length(vW);
         float a = atan(vW.y, vW.x);
         float rip = sin(r * 2.4 - uTime * 2.1 + sin(a * 12.0) * 1.4) * 0.5 + 0.5;
-        float spec = pow(rip, 4.0) * 0.24;
-        vec3 deep = vec3(0.032, 0.064, 0.125);
-        vec3 sheen = vec3(0.24, 0.36, 0.54);
-        vec3 col = mix(deep, sheen, rip * 0.28 + spec);
-        // Warm reflection along outer wall edge
-        col += vec3(0.32, 0.16, 0.06) * smoothstep(118.0, 125.0, r) * 0.35;
+        float spec = pow(rip, 3.5) * 0.34;
+        // Luminous sunset-reflecting emerald-indigo Koi moat water!
+        vec3 deep = vec3(0.055, 0.115, 0.185);
+        vec3 sunsetRefl = vec3(0.68, 0.34, 0.24);
+        vec3 col = mix(deep, sunsetRefl, rip * 0.24 + spec * 0.65);
+        col += vec3(0.55, 0.26, 0.10) * smoothstep(118.0, 126.5, r) * 0.42;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   }));
-  const moatMesh = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 0.1, RADIUS + 11.0, mobile ? 48 : 80)), moatMat);
+  const moatMesh = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 0.1, RADIUS + 12.0, mobile ? 48 : 80)), moatMat);
   moatMesh.name = 'shrine-koi-moat';
   moatMesh.rotation.x = -Math.PI / 2;
   moatMesh.position.y = -0.64;
@@ -925,14 +1056,80 @@ export function shrine(b: WorldBuilder) {
     }
   }
 
-  // G. DISTANT ILLUMINATED 5-STORY KYOTO PAGODAS rising beyond the autumn grove for dramatic horizon depth!
-  const pagodaAngles = mobile ? [-Math.PI * 0.62, -Math.PI * 0.34] : [-Math.PI * 0.64, -Math.PI * 0.34, Math.PI * 0.22, Math.PI * 0.78];
+  // G. DENSE 360-DEGREE SCULPTED MULTI-TIER JAPANESE MAPLE & KYOTO CEDAR FOREST RING + CHŌCHIN FESTIVAL LANTERN WALKWAY
+  const forestCount = mobile ? 24 : 44;
+  const trunkGeo = b.geo(new THREE.CylinderGeometry(0.42, 0.78, 12.0, 6));
+  trunkGeo.translate(0, 6.0, 0);
+  // Sculpted 3-tier Japanese Momiji / Pagoda Pine foliage silhouette (NO toy lollipop spheres!)
+  const tier1 = new THREE.ConeGeometry(6.8, 3.8, 7); tier1.translate(0, 9.6, 0);
+  const tier2 = new THREE.ConeGeometry(5.6, 3.4, 7); tier2.translate(0.9, 12.6, -0.5);
+  const tier3 = new THREE.ConeGeometry(4.0, 2.8, 7); tier3.translate(-0.7, 15.2, 0.6);
+  const mergedCanopy = mergeGeometries([tier1, tier2, tier3], false)!;
+  tier1.dispose(); tier2.dispose(); tier3.dispose();
+  const canopyGeo = b.geo(mergedCanopy);
+  const forestTrunkMat = b.material(new THREE.MeshToonMaterial({ color: '#3b2824' }));
+  const forestCanopyMat = b.material(new THREE.MeshToonMaterial({ color: '#ffffff' }));
+  const forestTrunks = new THREE.InstancedMesh(trunkGeo, forestTrunkMat, forestCount);
+  const forestCanopies = new THREE.InstancedMesh(canopyGeo, forestCanopyMat, forestCount);
+  forestTrunks.name = 'shrine-forest-trunks';
+  forestCanopies.name = 'shrine-forest-canopies';
+  forestTrunks.frustumCulled = forestCanopies.frustumCulled = true;
+  forestTrunks.boundingSphere = forestCanopies.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), RADIUS + 135);
+  const fDummy = new THREE.Object3D();
+  const autumnColors = ['#d43222', '#eb5c24', '#f29a28', '#224634', '#be2424', '#2c543a'];
+  for (let i = 0; i < forestCount; i++) {
+    const a = (i / forestCount) * Math.PI * 2 + (i % 2) * 0.04;
+    // Keep cardinal North/East/South/West Torii approaches open while filling the entire surrounding hillside!
+    const nearCardinal = Math.abs(Math.sin(a * 2)) < 0.16;
+    const r = RADIUS + (nearCardinal ? 54 : 38) + (i % 4) * 16 + ((i * 7) % 13);
+    const s = 1.15 + (i % 4) * 0.34;
+    fDummy.position.set(Math.cos(a) * r, -0.7, Math.sin(a) * r);
+    fDummy.rotation.set(0, a * 2.1 + i, 0);
+    fDummy.scale.set(s, s * (0.92 + (i % 3) * 0.22), s);
+    fDummy.updateMatrix();
+    forestTrunks.setMatrixAt(i, fDummy.matrix);
+    forestCanopies.setMatrixAt(i, fDummy.matrix);
+    forestCanopies.setColorAt(i, new THREE.Color(autumnColors[i % autumnColors.length]));
+  }
+  b.group.add(forestTrunks, forestCanopies);
+
+  // 24 Glowing Vermilion-Gold Festival Chōchin Lanterns + 16 Floating Moat Water Lanterns (Tōrō Nagashi)
+  const chochinCount = mobile ? 16 : 24;
+  const chochinGeo = b.geo(new THREE.SphereGeometry(1.15, 8, 6));
+  chochinGeo.scale(0.82, 1.35, 0.82);
+  const chochinMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffae52' }));
+  const chochins = new THREE.InstancedMesh(chochinGeo, chochinMat, chochinCount + 16);
+  chochins.name = 'shrine-festival-lanterns';
+  chochins.frustumCulled = true;
+  chochins.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), RADIUS + 32);
+  for (let i = 0; i < chochinCount; i++) {
+    const a = ((i + 0.5) / chochinCount) * Math.PI * 2;
+    const r = RADIUS + 16.5;
+    fDummy.position.set(Math.cos(a) * r, 5.2, Math.sin(a) * r);
+    fDummy.rotation.set(0, a, 0);
+    fDummy.scale.setScalar(1.0);
+    fDummy.updateMatrix();
+    chochins.setMatrixAt(i, fDummy.matrix);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.14;
+    const r = RADIUS + 6.2 + (i % 3) * 1.4;
+    fDummy.position.set(Math.cos(a) * r, -0.34, Math.sin(a) * r);
+    fDummy.rotation.set(0, a, 0);
+    fDummy.scale.set(0.75, 0.55, 0.75);
+    fDummy.updateMatrix();
+    chochins.setMatrixAt(chochinCount + i, fDummy.matrix);
+  }
+  b.group.add(chochins);
+
+  // H. DISTANT ILLUMINATED 5-STORY KYOTO PAGODAS rising above the autumn forest hills around the horizon!
+  const pagodaAngles = mobile ? [-Math.PI * 0.62, -Math.PI * 0.34, Math.PI * 0.25] : [-Math.PI * 0.64, -Math.PI * 0.34, -Math.PI * 0.12, Math.PI * 0.22, Math.PI * 0.56, Math.PI * 0.82];
   for (let i = 0; i < pagodaAngles.length; i++) {
     const a = pagodaAngles[i];
-    const r = RADIUS + 88 + (i % 2) * 18;
+    const r = RADIUS + 86 + (i % 2) * 24;
     const pGroup = b.landmark(`shrine-pagoda-${i}`, Math.cos(a) * r, Math.sin(a) * r, -a);
     clusters[quadrantFor(a)].add(pGroup);
-    buildDistantPagoda(b, pGroup, 1.05 + (i % 2) * 0.25);
+    buildDistantPagoda(b, pGroup, 1.05 + (i % 2) * 0.28);
   }
 
   // H. Drifting Twilight Spirit Lanterns orbiting high outside the wall (6 mobile / 12 desktop)

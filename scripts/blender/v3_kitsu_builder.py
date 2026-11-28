@@ -1,12 +1,11 @@
 """
-Anime Coil v3 (Pass 2) — Studio-Grade Kitsu Base & Nine-Tail Chakra Cloak Builder (Blender 5.2 LTS)
-Refined after visual inspection of Pass 1 renders against 01_kitsu_master_turnaround.png & 02:
-  - Fixed ear & rear-head UV mapping to pure skin corner (zero gray artifact).
-  - Resculpted sleeker, V-tapered youthful anime face/chin & visible neck inside open high-collar V-lapel.
-  - Replaced bulbous hair wedges with 18 sleek, flat-curved, razor-sharp tapered anime hair blades
-    plus full sculpted golden rear hair crown wrapping cleanly down to the nape.
-  - Sculpted true broad Kitsune Fox-Spirit Chakra Ears & tight flame-wisp collar aura for Nine-Tail Form.
-  - Wired Vertex Color Mix into shader nodes so Blender 5.2 exports verified non-white COLOR_0 with 0 warnings.
+Anime Coil v4 — True Shippuden Naruto-Inspired Kitsu Head & Nine-Tail Form Sculpt (Blender 5.2 LTS)
+Rebuilt directly from the owner's Shippuden reference to fix every proportion issue:
+  - True anime head proportion (tall clean jawline & prominent big face — NO squashed wide football!)
+  - Sleek fitted Shippuden black turtleneck collar sitting neatly BELOW the jaw (NO oversized funnel eating the face!)
+  - Compact, razor-sharp angular Naruto spiky lemon-blonde hair crown + 2 framing forehead bangs (NO giant banana petals!)
+  - Iconic jet-black Shippuden headband + curved silver plate + 2 long fluttering black headband tails!
+  - Big clear cerulean-blue anime eyes on dedicated blink pivot (`EyesPivot`)!
 """
 
 import math
@@ -14,7 +13,7 @@ import os
 import subprocess
 import bpy
 import bmesh
-from mathutils import Vector, Euler
+from mathutils import Vector
 
 REPO = r"C:\Users\denze\Documents\Codex\2026-09-23\i-want-x20\outputs\anime-coil"
 BLEND_DIR = os.path.join(REPO, "assets", "pilot-v3")
@@ -50,23 +49,22 @@ def load_image_material(name: str, image_path: str, batch: str, emissive: float 
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.58 if batch != "Metal" else 0.26
+    bsdf.inputs["Roughness"].default_value = 0.56 if batch != "Metal" else 0.24
     bsdf.inputs["Metallic"].default_value = 0.45 if batch == "Metal" else 0.0
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.30
+        bsdf.inputs["Specular IOR Level"].default_value = 0.28
 
     tex = nt.nodes.new("ShaderNodeTexImage")
     img = bpy.data.images.load(image_path, check_existing=True)
     img.pack()
     tex.image = img
 
-    # Wire Vertex Color attribute cleanly via Multiply so glTF 2.0 exports verified COLOR_0 without darkening texture!
     vcol = nt.nodes.new("ShaderNodeVertexColor")
     vcol.layer_name = "Col"
     mix = nt.nodes.new("ShaderNodeMix")
     mix.data_type = 'RGBA'
     mix.blend_type = 'MULTIPLY'
-    mix.inputs["Factor"].default_value = 0.08
+    mix.inputs["Factor"].default_value = 0.06
     nt.links.new(tex.outputs["Color"], mix.inputs["A"])
     nt.links.new(vcol.outputs["Color"], mix.inputs["B"])
     nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
@@ -113,7 +111,7 @@ def set_vertex_color(mesh, rgba):
         mesh.color_attributes.render_color_index = 0
 
 
-def finalize_mesh(name, bm, mat, parent, batch, silhouette=False, color_rgba=(0.98, 0.93, 0.88, 1.0), emissive_layer=False):
+def finalize_mesh(name, bm, mat, parent, batch, silhouette=False, color_rgba=(0.98, 0.94, 0.90, 1.0), emissive_layer=False):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -135,44 +133,45 @@ def finalize_mesh(name, bm, mat, parent, batch, silhouette=False, color_rgba=(0.
 
 def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
     """
-    Sleek, youthful V-tapered shonen anime head matched to 01_kitsu_master_turnaround.png:
-    - Narrower refined cheeks, crisp tapered chin at z=0.68, distinct neck down into open V-collar,
-      subtle anime nose ridge, and properly skin-mapped anime ears!
+    True Shippuden Naruto anime head proportions:
+    - Tall, clean, prominent face (z = 0.50 .. 2.22, height 1.72 vs width ~1.84) — NOT a squashed wide ball!
+    - Clean tapered anime chin & jawline clearly visible ABOVE the sleek fitted black collar!
+    - Subtle sculpted anime nose ridge and clean skin-mapped anime ears.
     """
     bm = bmesh.new()
-    rings = 18 if not mobile else 12
+    rings = 20 if not mobile else 13
     segs = 28 if not mobile else 20
 
     ring_verts = []
-    z_min, z_max = 0.66, 2.04
+    z_min, z_max = 0.50, 2.22
     for r in range(rings + 1):
-        t = r / rings  # 0 = chin tip, 1 = crown top
+        t = r / rings
         z = z_min + t * (z_max - z_min)
         if t < 0.16:
-            # Heroic rounded-V anime chin -> fuller lower jaw (NO gaunt/anorexic pinch!)
+            # Clean Naruto pointed-rounded anime chin -> jawline
             k = t / 0.16
-            rx = 0.18 + 0.50 * (k ** 0.72)
-            ry_front = 0.20 + 0.60 * (k ** 0.72)
-            ry_back = 0.16 + 0.42 * (k ** 0.85)
-        elif t < 0.46:
-            # Full youthful anime cheeks -> strong jawline -> eye level
-            k = (t - 0.16) / 0.30
-            rx = 0.68 + 0.25 * math.sin(k * math.pi * 0.5)
-            ry_front = 0.80 + 0.11 * math.sin(k * math.pi * 0.5)
-            ry_back = 0.58 + 0.34 * k
-        elif t < 0.76:
-            # Eye level -> broad forehead -> solid cranium
-            k = (t - 0.46) / 0.30
-            rx = 0.93 + 0.03 * math.sin(k * math.pi)
-            ry_front = 0.91 - 0.03 * k
-            ry_back = 0.92 + 0.05 * math.sin(k * math.pi)
+            rx = 0.16 + 0.50 * (k ** 0.72)
+            ry_front = 0.18 + 0.62 * (k ** 0.72)
+            ry_back = 0.15 + 0.42 * (k ** 0.85)
+        elif t < 0.48:
+            # Clean anime cheek contour up to eye level (big readable face!)
+            k = (t - 0.16) / 0.32
+            rx = 0.66 + 0.25 * math.sin(k * math.pi * 0.5)
+            ry_front = 0.80 + 0.12 * math.sin(k * math.pi * 0.5)
+            ry_back = 0.57 + 0.34 * k
+        elif t < 0.78:
+            # Eye level -> tall clean forehead -> cranium
+            k = (t - 0.48) / 0.30
+            rx = 0.91 + 0.02 * math.sin(k * math.pi)
+            ry_front = 0.92 - 0.04 * k
+            ry_back = 0.91 + 0.04 * math.sin(k * math.pi)
         else:
-            # Smooth upper dome
-            k = (t - 0.76) / 0.24
+            # Smooth upper skull dome
+            k = (t - 0.78) / 0.22
             c = math.cos(k * math.pi * 0.5)
-            rx = 0.93 * c
+            rx = 0.91 * c
             ry_front = 0.88 * c
-            ry_back = 0.92 * c
+            ry_back = 0.91 * c
 
         row = []
         for s in range(segs):
@@ -184,23 +183,23 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
             x = ca * rx
             y = sa * (ry_front if sa < 0 else ry_back)
 
-            # Subtle clean anime chin & fuller cheek contour
+            # Crisp V-anime chin & jaw taper
             if 0.02 < t < 0.34 and sa < 0:
-                chin_pt = math.exp(-((t - 0.08) / 0.09) ** 2) * (front ** 2.2)
-                y -= 0.062 * chin_pt
-                jaw_taper = math.exp(-((t - 0.15) / 0.12) ** 2) * (side ** 1.3) * (0.45 + 0.55 * front)
-                x *= (1.0 - 0.055 * jaw_taper)
+                chin_pt = math.exp(-((t - 0.08) / 0.08) ** 2) * (front ** 2.4)
+                y -= 0.075 * chin_pt
+                jaw_taper = math.exp(-((t - 0.16) / 0.12) ** 2) * (side ** 1.3) * (0.4 + 0.6 * front)
+                x *= (1.0 - 0.065 * jaw_taper)
 
-            # Subtle clean anime nose bridge
+            # Subtle anime nose bridge
             if 0.28 < t < 0.46 and front > 0.82:
-                nw = math.exp(-(x / 0.10) ** 2)
-                nh = math.exp(-((t - 0.355) / 0.05) ** 2)
-                y -= 0.085 * nw * nh
+                nw = math.exp(-(x / 0.095) ** 2)
+                nh = math.exp(-((t - 0.355) / 0.048) ** 2)
+                y -= 0.082 * nw * nh
 
-            # Gentle flat eye plane so curved eye overlays seat seamlessly
-            if 0.39 < t < 0.55 and front > 0.55:
-                el = math.exp(-(((x + 0.33) / 0.20) ** 2 + ((t - 0.46) / 0.065) ** 2))
-                er = math.exp(-(((x - 0.33) / 0.20) ** 2 + ((t - 0.46) / 0.065) ** 2))
+            # Clean gentle eye plane for seamless curved eye patches
+            if 0.40 < t < 0.58 and front > 0.55:
+                el = math.exp(-(((x + 0.35) / 0.22) ** 2 + ((t - 0.49) / 0.075) ** 2))
+                er = math.exp(-(((x - 0.35) / 0.22) ** 2 + ((t - 0.49) / 0.075) ** 2))
                 y += 0.022 * (el + er)
 
             row.append(bm.verts.new((x, y, z)))
@@ -218,58 +217,59 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
         bm.faces.new((ring_verts[0][sn], ring_verts[0][s], bottom_c))
         bm.faces.new((ring_verts[rings][s], ring_verts[rings][sn], top_c))
 
-    # Solid athletic anime neck cleanly connecting head into broad plush collar (z=0.18..0.82)
+    # Clean neck descending into fitted Shippuden turtleneck collar
     neck_res = 16 if not mobile else 12
     n0, n1 = [], []
     for s in range(neck_res):
         a = (s / neck_res) * math.tau
-        n0.append(bm.verts.new((math.cos(a) * 0.46, math.sin(a) * 0.42 + 0.08, 0.18)))
-        n1.append(bm.verts.new((math.cos(a) * 0.40, math.sin(a) * 0.36 + 0.08, 0.80)))
+        n0.append(bm.verts.new((math.cos(a) * 0.40, math.sin(a) * 0.36 + 0.08, 0.14)))
+        n1.append(bm.verts.new((math.cos(a) * 0.36, math.sin(a) * 0.33 + 0.08, 0.68)))
     for s in range(neck_res):
         sn = (s + 1) % neck_res
         bm.faces.new((n0[s], n0[sn], n1[sn], n1[s]))
 
-    # Sculpted anime ears mapped to PURE SKIN SWATCH!
+    # Clean sculpted anime ears
     ear_faces = []
     for side in (-1, 1):
         prev = set(bm.faces)
         ret = bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=8, radius=1.0)
         for v in ret["verts"]:
-            vx, vy, vz = v.co.x * 0.105, v.co.y * 0.155, v.co.z * 0.23
+            vx, vy, vz = v.co.x * 0.105, v.co.y * 0.155, v.co.z * 0.25
             if vz < 0:
                 vy *= 0.72
-            ang = side * 0.34
+            ang = side * 0.32
             rx = vx * math.cos(ang) - vy * math.sin(ang)
             ry = vx * math.sin(ang) + vy * math.cos(ang)
-            v.co = Vector((side * 0.93 + rx, 0.06 + ry, 1.18 + vz))
+            v.co = Vector((side * 0.91 + rx, 0.06 + ry, 1.24 + vz))
         ear_faces.extend(list(set(bm.faces) - prev))
 
     uv_layer = bm.loops.layers.uv.verify()
     u0, v0_top, u1, v1_bot = 0.02, 0.02, 0.50, 0.50
     bv_top, bv_bot = 1.0 - v0_top, 1.0 - v1_bot
-    pure_skin_uv = (0.04, 1.0 - 0.47)  # Pure peach skin corner (NEVER steel!)
+    pure_skin_uv = (0.04, 1.0 - 0.47)
     ear_set = set(ear_faces)
 
     for f in bm.faces:
         c = f.calc_center_median()
-        if f in ear_set or c.z < 0.64 or c.y > 0.12:
+        if f in ear_set or c.z < 0.48 or c.y > 0.12:
             for l in f.loops:
                 l[uv_layer].uv = pure_skin_uv
         else:
             for l in f.loops:
                 p = l.vert.co
                 ang = math.atan2(p.x, max(0.08, -p.y))
-                tx = max(0.0, min(1.0, 0.5 + ang / (math.pi * 0.76)))
-                ty = max(0.0, min(1.0, (p.z - 0.66) / (1.82 - 0.66)))
+                tx = max(0.0, min(1.0, 0.5 + ang / (math.pi * 0.74)))
+                ty = max(0.0, min(1.0, (p.z - 0.50) / (1.76 - 0.50)))
                 l[uv_layer].uv = (u0 + tx * (u1 - u0), bv_bot + ty * (bv_top - bv_bot))
 
     return finalize_mesh("Kitsu_Skin", bm, mat_skin, parent, "Skin", silhouette=True)
 
 
 def build_blink_eyes_mesh(mat_eyes, parent):
+    """Large, clear Naruto cerulean-blue anime eyes on blink pivot."""
     pivot = bpy.data.objects.new("EyesPivot", None)
     pivot.empty_display_size = 0.2
-    pivot.location = (0.0, 0.0, 1.28)
+    pivot.location = (0.0, 0.0, 1.32)
     pivot.parent = parent
     pivot["previewEye"] = True
     bpy.context.collection.objects.link(pivot)
@@ -278,20 +278,20 @@ def build_blink_eyes_mesh(mat_eyes, parent):
     uv_layer = bm.loops.layers.uv.verify()
     cols, rows = 8, 5
     for side in (-1, 1):
-        u0, u1 = (0.54, 0.74) if side < 0 else (0.76, 0.96)
-        bv_top, bv_bot = 1.0 - 0.20, 1.0 - 0.36
+        u0, u1 = (0.53, 0.745) if side < 0 else (0.755, 0.97)
+        bv_top, bv_bot = 1.0 - 0.195, 1.0 - 0.37
         grid = []
         for r in range(rows + 1):
             tr = r / rows
-            lz = (tr - 0.5) * 0.275
+            lz = (tr - 0.5) * 0.365
             row = []
             for c in range(cols + 1):
                 tc = c / cols
-                cx = side * 0.335 + (tc - 0.5) * 0.35
-                nx = cx / 0.93
-                nz = lz / 0.74
-                depth = math.sqrt(max(0.18, 1.0 - nx * nx * 0.88 - nz * nz * 0.42))
-                cy = -(0.915 * depth + 0.008)
+                cx = side * 0.345 + (tc - 0.5) * 0.41
+                nx = cx / 0.92
+                nz = lz / 0.85
+                depth = math.sqrt(max(0.18, 1.0 - nx * nx * 0.86 - nz * nz * 0.38))
+                cy = -(0.925 * depth + 0.010)
                 v = bm.verts.new((cx, cy, lz))
                 row.append((v, tc, tr))
             grid.append(row)
@@ -308,67 +308,31 @@ def build_blink_eyes_mesh(mat_eyes, parent):
     return pivot, finalize_mesh("Kitsu_Eyes", bm, mat_eyes, pivot, "Eyes", silhouette=False)
 
 
-def catmull_rom_chain(pts, subdiv=2):
-    """Smoothly subdivides control points into a crisp curved anime hair blade spine."""
-    vecs = [Vector(p) for p in pts]
-    if len(vecs) < 3 or subdiv <= 1:
-        return vecs
-    out = []
-    n = len(vecs)
-    for i in range(n - 1):
-        p0 = vecs[max(0, i - 1)]
-        p1 = vecs[i]
-        p2 = vecs[i + 1]
-        p3 = vecs[min(n - 1, i + 2)]
-        for s in range(subdiv):
-            t = s / subdiv
-            t2 = t * t
-            t3 = t2 * t
-            pos = 0.5 * (
-                (2.0 * p1)
-                + (-p0 + p2) * t
-                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
-                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
-            )
-            out.append(pos)
-    out.append(vecs[-1])
-    return out
-
-
-def add_anime_hair_blade(bm, ctrl_pts, base_w, base_th, uv_rect, subdiv=2, tip_pull=0.08):
+def add_sharp_naruto_spike(bm, root, mid, tip, base_w, base_th, uv_rect):
     """
-    Sculpts a sleek, flat-curved, razor-sharp tapered anime hair lock (diamond ribbon section)
-    matching 01_kitsu_master_turnaround.png (NO bulbous bananas!).
+    Smoothly curved, flat-bladed anime hair lock (4-ring Bezier sweep — zero rigid pencil tips!).
     """
     uv_layer = bm.loops.layers.uv.verify()
     u0, v0_top, u1, v1_bot = uv_rect
     bv_top, bv_bot = 1.0 - v0_top, 1.0 - v1_bot
 
-    pts = catmull_rom_chain(ctrl_pts, subdiv=subdiv)
-    n = len(pts)
-    # Crisp flat-diamond anime blade cross-section (sleek & angular!)
-    profile = [
-        (0.0, 1.0),
-        (0.82, 0.25),
-        (1.0, -0.10),
-        (0.0, -0.58),
-        (-1.0, -0.10),
-        (-0.82, 0.25),
-    ]
-    p_len = len(profile)
+    p0, p1, p2 = Vector(root), Vector(mid), Vector(tip)
+    # 6-sided sleek flat-blade anime lock profile
+    prof = [(0.0, 1.0), (0.85, 0.25), (1.0, -0.15), (0.0, -0.58), (-1.0, -0.15), (-0.85, 0.25)]
+    p_len = len(prof)
+    steps = [0.0, 0.28, 0.56, 0.80]
+    tapers = [1.0, 0.82, 0.52, 0.22]
     rings = []
 
-    for i in range(n):
-        t = i / max(1, n - 1)
-        p = pts[i]
-        if i == 0:
-            tan = (pts[1] - p).normalized()
-        elif i == n - 1:
-            tan = (p - pts[i - 1]).normalized()
-        else:
-            tan = (pts[i + 1] - pts[i - 1]).normalized()
+    def eval_q(t):
+        mt = 1.0 - t
+        return p0 * (mt * mt) + p1 * (2.0 * mt * t) + p2 * (t * t)
 
-        out = p - Vector((0.0, 0.02, 1.35))
+    for tv, sc in zip(steps, tapers):
+        pt = eval_q(tv)
+        pt_next = eval_q(min(1.0, tv + 0.08))
+        tan = (pt_next - pt).normalized()
+        out = pt - Vector((0.0, 0.02, 1.48))
         if out.length < 1e-4:
             out = Vector((0, 0, 1))
         out.normalize()
@@ -377,52 +341,42 @@ def add_anime_hair_blade(bm, ctrl_pts, base_w, base_th, uv_rect, subdiv=2, tip_p
             side = Vector((1, 0, 0))
         side.normalize()
         up = side.cross(tan).normalized()
-
-        # Sleek anime taper curve: slight swell at 22%, razor taper to sharp tip at 100%!
-        taper = math.sin(min(1.0, t * 1.15) * math.pi * 0.5) * ((1.0 - t) ** 0.72)
-        if t < 0.22:
-            taper = 0.72 + 0.28 * (t / 0.22)
-        else:
-            k = (t - 0.22) / 0.78
-            taper = (1.0 - k) ** 0.85
-
-        w = base_w * max(0.06, taper)
-        th = base_th * max(0.08, taper)
-
         ring = []
-        for j, (px, py) in enumerate(profile):
-            v = bm.verts.new(p + side * (px * w) + up * (py * th))
-            ring.append((v, j / p_len, t))
+        for j, (px, py) in enumerate(prof):
+            v = bm.verts.new(pt + side * (px * base_w * sc) + up * (py * base_th * sc))
+            ring.append((v, j / p_len, tv))
         rings.append(ring)
 
-    for i in range(n - 1):
+    for ir in range(len(rings) - 1):
         for j in range(p_len):
             jn = (j + 1) % p_len
-            v00, su00, tv00 = rings[i][j]
-            v01, su01, tv01 = rings[i][jn]
-            v10, su10, tv10 = rings[i + 1][j]
-            v11, su11, tv11 = rings[i + 1][jn]
+            v00, su00, tv00 = rings[ir][j]
+            v01, su01, tv01 = rings[ir][jn]
+            v10, su10, tv10 = rings[ir + 1][j]
+            v11, su11, tv11 = rings[ir + 1][jn]
             f = bm.faces.new((v00, v01, v11, v10))
             for l, (su, tv) in zip(f.loops, [(su00, tv00), (su01, tv01), (su11, tv11), (su10, tv10)]):
                 l[uv_layer].uv = (u0 + su * (u1 - u0), bv_bot + tv * (bv_top - bv_bot))
 
-    tip_dir = (pts[-1] - pts[-2]).normalized()
-    tip_v = bm.verts.new(pts[-1] + tip_dir * tip_pull)
-    root_v = bm.verts.new(pts[0])
+    tip_v = bm.verts.new(p2)
+    root_v = bm.verts.new(p0)
     for j in range(p_len):
         jn = (j + 1) % p_len
-        f_tip = bm.faces.new((rings[-1][j][0], rings[-1][jn][0], tip_v))
-        for l in f_tip.loops:
+        ft = bm.faces.new((rings[-1][j][0], rings[-1][jn][0], tip_v))
+        for l in ft.loops:
             l[uv_layer].uv = ((u0 + u1) * 0.5, bv_top)
-        f_root = bm.faces.new((rings[0][jn][0], rings[0][j][0], root_v))
-        for l in f_root.loops:
+        fr = bm.faces.new((rings[0][jn][0], rings[0][j][0], root_v))
+        for l in fr.loops:
             l[uv_layer].uv = ((u0 + u1) * 0.5, bv_bot)
 
 
 def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
     """
-    Cohesive sculpted shonen golden hair matched closely to 01_kitsu_master_turnaround.png
-    (Front, Side, Rear & 48° Gameplay views) and 02_kitsu_transformed_ninetailed.png!
+    Exact Shippuden Naruto spiky blonde crown silhouette:
+    - Sleek lemon-blonde skull dome hugging above the jet-black headband
+    - 2 iconic short sharp blonde bangs framing the left & right edges of the steel forehead plate
+    - Compact jagged crown of crisp angular Naruto spikes (NO oversized sunflower bananas!)
+    - Clean blonde sideburns & layered spiky rear hair down to the nape!
     """
     bm = bmesh.new()
     hair_uv = (0.04, 0.54, 0.46, 0.96)
@@ -430,8 +384,8 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
     u0, v0_top, u1, v1_bot = hair_uv
     bv_top, bv_bot = 1.0 - v0_top, 1.0 - v1_bot
 
-    # 1. Complete golden hair skull & rear nape volume (ZERO bald back skull in side/rear views!)
-    cap_u = 20 if not mobile else 14
+    # 1. Clean sculpted blonde hair dome + full rear hair volume down to nape
+    cap_u = 22 if not mobile else 14
     cap_v = 11 if not mobile else 7
     cap_rows = []
     for iv in range(cap_v + 1):
@@ -440,18 +394,16 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
         for iu in range(cap_u):
             a = (iu / cap_u) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            # In front (-Y), starts above headband (z=1.66); at sides/back (+Y), wraps all the way down to nape (z=0.92)!
             if sa < -0.25:
-                rim_z = 1.66
+                rim_z = 1.76
             else:
                 back_t = (sa + 0.25) / 1.25
-                rim_z = 1.66 - 0.88 * (back_t ** 0.72)
-            z = rim_z + tv * (2.09 - rim_z)
+                rim_z = 1.76 - 1.00 * (back_t ** 0.72)
+            z = rim_z + tv * (2.36 - rim_z)
             r_dome = math.cos(tv * math.pi * 0.495)
-            # Full sculpted golden hair volume cleanly enclosing sides & rear skull down to nape!
-            rx = (1.035 + 0.045 * (1.0 - tv)) * r_dome
-            ry = (0.98 + 0.14 * max(0.0, sa)) * r_dome
-            v = bm.verts.new((ca * rx, sa * ry + 0.04, z))
+            rx = (1.03 + 0.04 * (1.0 - tv)) * r_dome
+            ry = (1.00 + 0.12 * max(0.0, sa)) * r_dome
+            v = bm.verts.new((ca * rx, sa * ry + 0.02, z))
             row.append((v, tv))
         cap_rows.append(row)
 
@@ -460,75 +412,76 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
             iun = (iu + 1) % cap_u
             f = bm.faces.new((cap_rows[iv][iu][0], cap_rows[iv][iun][0], cap_rows[iv + 1][iun][0], cap_rows[iv + 1][iu][0]))
             for l, tv in zip(f.loops, [cap_rows[iv][iu][1], cap_rows[iv][iun][1], cap_rows[iv + 1][iun][1], cap_rows[iv + 1][iu][1]]):
-                l[uv_layer].uv = (u0 + 0.5 * (u1 - u0), bv_bot + tv * 0.60 * (bv_top - bv_bot))
+                l[uv_layer].uv = (u0 + 0.5 * (u1 - u0), bv_bot + tv * 0.62 * (bv_top - bv_bot))
 
-    apex = bm.verts.new((0, 0.04, 2.08))
+    apex = bm.verts.new((0, 0.02, 2.35))
     for iu in range(cap_u):
         iun = (iu + 1) % cap_u
         f = bm.faces.new((cap_rows[cap_v][iu][0], cap_rows[cap_v][iun][0], apex))
         for l in f.loops:
-            l[uv_layer].uv = (u0 + 0.5 * (u1 - u0), bv_bot + 0.65 * (bv_top - bv_bot))
+            l[uv_layer].uv = (u0 + 0.5 * (u1 - u0), bv_bot + 0.66 * (bv_top - bv_bot))
 
-    # 2. 18 sleek, flat-curved, spiky shonen hair blades matching 01 Front, Side, Rear & 48° views!
-    sub = 2 if not mobile else 1
-    up_boost = 0.24 if transformed else 0.0
-    flare = 1.14 if transformed else 1.0
+    # 2. Iconic COMPACT SHARP Shippuden Naruto Spikes (matching uploaded reference silhouette!)
+    up_b = 0.18 if transformed else 0.0
+    spikes = [
+        # --- 2 Iconic Sharp Framing Bangs flanking the steel forehead plate (just like Naruto!) ---
+        ((-0.50, -0.78, 1.84), (-0.64, -0.84, 1.62), (-0.68, -0.76, 1.38), 0.15, 0.065),
+        (( 0.50, -0.78, 1.84), ( 0.64, -0.84, 1.62), ( 0.68, -0.76, 1.38), 0.15, 0.065),
+        # Inner smaller stray forehead spike peeking slightly over left/right of metal plate
+        ((-0.36, -0.82, 1.84), (-0.42, -0.90, 1.70), (-0.40, -0.92, 1.54), 0.10, 0.045),
+        (( 0.36, -0.82, 1.84), ( 0.42, -0.90, 1.70), ( 0.40, -0.92, 1.54), 0.10, 0.045),
 
-    blades = [
-        # --- ICONIC NARUTO-INSPIRED SHARP BLONDE FRAMING BANGS flanking forehead protector ---
-        ([(-0.52, -0.78, 1.72), (-0.72, -0.82, 1.44), (-0.78, -0.72, 1.14), (-0.66, -0.60, 0.88)], 0.16, 0.075),
-        ([(0.52, -0.78, 1.72), (0.72, -0.82, 1.44), (0.78, -0.72, 1.14), (0.66, -0.60, 0.88)], 0.16, 0.075),
-        # Classic spiky temple tufts poking sharply outward above ears (instant Naruto silhouette!)
-        ([(-0.56, -0.62, 1.78), (-0.96, -0.64, 1.94 + up_boost * 0.4), (-1.34, -0.46, 2.02 + up_boost * 0.8), (-1.58, -0.26, 1.96 + up_boost)], 0.20, 0.088),
-        ([(0.56, -0.62, 1.78), (0.96, -0.64, 1.94 + up_boost * 0.4), (1.34, -0.46, 2.02 + up_boost * 0.8), (1.58, -0.26, 1.96 + up_boost)], 0.20, 0.088),
-        # Bold center-front spiky blonde crown spikes bursting UP above headband plate!
-        ([(-0.22, -0.66, 1.80), (-0.34, -0.78, 2.16 + up_boost * 0.6), (-0.52, -0.62, 2.46 + up_boost), (-0.68, -0.36, 2.54 + up_boost * 1.2)], 0.22, 0.095),
-        ([(0.22, -0.66, 1.80), (0.34, -0.78, 2.16 + up_boost * 0.6), (0.52, -0.62, 2.46 + up_boost), (0.68, -0.36, 2.54 + up_boost * 1.2)], 0.22, 0.095),
-        ([(0.0, -0.64, 1.84), (0.02, -0.68, 2.24 + up_boost * 0.8), (0.06, -0.36, 2.60 + up_boost * 1.1), (0.10, 0.08, 2.66 + up_boost * 1.3)], 0.24, 0.105),
+        # --- Compact Crisp Jagged Top Crown (exact Shippuden jagged-star silhouette!) ---
+        (( 0.00, -0.44, 2.02), ( 0.02, -0.46, 2.38 + up_b), ( 0.04, -0.34, 2.66 + up_b * 1.2), 0.24, 0.10),
+        ((-0.34, -0.38, 1.98), (-0.54, -0.42, 2.34 + up_b), (-0.70, -0.34, 2.58 + up_b * 1.1), 0.22, 0.095),
+        (( 0.34, -0.38, 1.98), ( 0.54, -0.42, 2.34 + up_b), ( 0.70, -0.34, 2.58 + up_b * 1.1), 0.22, 0.095),
 
-        # --- HERO SPIKY CROWN BURST (classic jagged anime burst visible from top-down 48°/60°!) ---
-        ([(0.0, -0.18, 1.96), (0.04, 0.16, 2.40 + up_boost * 0.8), (0.08, 0.66, 2.62 + up_boost * 1.2), (0.12, 1.16, 2.54 + up_boost * 1.4)], 0.26, 0.105),
-        ([(-0.36, -0.16, 1.92), (-0.70, 0.12, 2.30 + up_boost * 0.6), (-1.08, 0.48, 2.44 + up_boost), (-1.38, 0.80, 2.34 + up_boost * 1.1)], 0.23, 0.095),
-        ([(0.36, -0.16, 1.92), (0.70, 0.12, 2.30 + up_boost * 0.6), (1.08, 0.48, 2.44 + up_boost), (1.38, 0.80, 2.34 + up_boost * 1.1)], 0.23, 0.095),
+        # --- Crisp Upper-Side Spikes fanning cleanly out ---
+        ((-0.66, -0.22, 1.88), (-0.98, -0.22, 2.12 + up_b * 0.7), (-1.24, -0.14, 2.26 + up_b * 0.9), 0.20, 0.088),
+        (( 0.66, -0.22, 1.88), ( 0.98, -0.22, 2.12 + up_b * 0.7), ( 1.24, -0.14, 2.26 + up_b * 0.9), 0.20, 0.088),
+        ((-0.78, -0.02, 1.74), (-1.10,  0.02, 1.86 + up_b * 0.4), (-1.32,  0.08, 1.92 + up_b * 0.6), 0.18, 0.082),
+        (( 0.78, -0.02, 1.74), ( 1.10,  0.02, 1.86 + up_b * 0.4), ( 1.32,  0.08, 1.92 + up_b * 0.6), 0.18, 0.082),
 
-        # --- LATERAL FLARING SPIKES ---
-        ([(-0.74, -0.02, 1.76), (-1.14, 0.16, 1.94 + up_boost * 0.4), (-1.48, 0.34, 2.02 + up_boost * 0.7), (-1.72, 0.50, 1.92 + up_boost * 0.8)], 0.21, 0.088),
-        ([(0.74, -0.02, 1.76), (1.14, 0.16, 1.94 + up_boost * 0.4), (1.48, 0.34, 2.02 + up_boost * 0.7), (1.72, 0.50, 1.92 + up_boost * 0.8)], 0.21, 0.088),
-        ([(-0.78, 0.24, 1.56), (-1.14, 0.46, 1.64), (-1.38, 0.70, 1.58), (-1.54, 0.88, 1.44)], 0.19, 0.078),
-        ([(0.78, 0.24, 1.56), (1.14, 0.46, 1.64), (1.38, 0.70, 1.58), (1.54, 0.88, 1.44)], 0.19, 0.078),
+        # --- Crisp Mid-Crown & Back-Crown Spikes (super clean top-down readability!) ---
+        (( 0.00,  0.08, 2.12), ( 0.00,  0.22, 2.48 + up_b), ( 0.00,  0.42, 2.68 + up_b * 1.2), 0.24, 0.105),
+        ((-0.44,  0.12, 2.02), (-0.72,  0.30, 2.32 + up_b * 0.7), (-0.96,  0.48, 2.46 + up_b), 0.22, 0.092),
+        (( 0.44,  0.12, 2.02), ( 0.72,  0.30, 2.32 + up_b * 0.7), ( 0.96,  0.48, 2.46 + up_b), 0.22, 0.092),
 
-        # --- REAR CROWN & NAPE LAYERED SPIKES ---
-        ([(0.0, 0.36, 1.88), (0.0, 0.88, 2.08 + up_boost * 0.5), (0.0, 1.34, 2.02 + up_boost * 0.8), (0.0, 1.66, 1.84 + up_boost * 0.9)], 0.26, 0.100),
-        ([(-0.40, 0.38, 1.84), (-0.74, 0.84, 1.98 + up_boost * 0.4), (-1.04, 1.24, 1.90 + up_boost * 0.7), (-1.24, 1.52, 1.74 + up_boost * 0.8)], 0.22, 0.088),
-        ([(0.40, 0.38, 1.84), (0.74, 0.84, 1.98 + up_boost * 0.4), (1.04, 1.24, 1.90 + up_boost * 0.7), (1.24, 1.52, 1.74 + up_boost * 0.8)], 0.22, 0.088),
-        ([(-0.48, 0.66, 1.30), (-0.70, 0.96, 1.24), (-0.84, 1.18, 1.10)], 0.19, 0.072),
-        ([(0.48, 0.66, 1.30), (0.70, 0.96, 1.24), (0.84, 1.18, 1.10)], 0.19, 0.072),
-        ([(-0.84, -0.16, 1.54), (-0.90, -0.14, 1.26), (-0.86, -0.10, 0.96)], 0.16, 0.058),
-        ([(0.84, -0.16, 1.54), (0.90, -0.14, 1.26), (0.86, -0.10, 0.96)], 0.16, 0.058),
+        # --- Rear Layered Spikes + Crisp Blonde Sideburns ---
+        (( 0.00,  0.54, 1.96), ( 0.00,  0.94, 2.12 + up_b * 0.5), ( 0.00,  1.26, 2.04 + up_b * 0.7), 0.24, 0.095),
+        ((-0.46,  0.50, 1.86), (-0.78,  0.84, 1.96), (-1.04,  1.10, 1.88), 0.20, 0.085),
+        (( 0.46,  0.50, 1.86), ( 0.78,  0.84, 1.96), ( 1.04,  1.10, 1.88), 0.20, 0.085),
+        ((-0.78,  0.32, 1.52), (-1.04,  0.56, 1.54), (-1.20,  0.74, 1.46), 0.17, 0.072),
+        (( 0.78,  0.32, 1.52), ( 1.04,  0.56, 1.54), ( 1.20,  0.74, 1.46), 0.17, 0.072),
+        # Lower blonde nape tufts & crisp cheek sideburns cleanly in front of ears
+        ((-0.42,  0.72, 1.26), (-0.60,  0.96, 1.18), (-0.70,  1.12, 1.04), 0.17, 0.068),
+        (( 0.42,  0.72, 1.26), ( 0.60,  0.96, 1.18), ( 0.70,  1.12, 1.04), 0.17, 0.068),
+        ((-0.88, -0.18, 1.62), (-0.95, -0.18, 1.30), (-0.86, -0.14, 0.98), 0.14, 0.052),
+        (( 0.88, -0.18, 1.62), ( 0.95, -0.18, 1.30), ( 0.86, -0.14, 0.98), 0.14, 0.052),
     ]
 
-    for pts, w, th in blades:
-        spts = [(pt[0] * flare * 1.11, pt[1] * (1.0 + (flare - 1.0) * 0.5) * 1.10, pt[2]) for pt in pts]
-        add_anime_hair_blade(bm, spts, w * 1.08, th * 1.06, hair_uv, subdiv=sub, tip_pull=0.07)
+    for root, mid, tip, w, th in spikes:
+        add_sharp_naruto_spike(bm, root, mid, tip, w, th, hair_uv)
 
     return finalize_mesh("Kitsu_Hair", bm, mat_hair, parent, "Hair", silhouette=True)
 
 
 def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
+    """Jet-black Shippuden headband + brushed silver plate + 2 long fluttering black headband tails!"""
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
     segs = 32 if not mobile else 20
-    z_bot, z_top = 1.50, 1.73
+    z_bot, z_top = 1.60, 1.84
     rows = []
     for iz, z in enumerate((z_bot, (z_bot + z_top) * 0.5, z_top)):
         row = []
-        bulge = 0.018 if iz == 1 else 0.0
+        bulge = 0.016 if iz == 1 else 0.0
         for s in range(segs):
             a = (s / segs) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            rx = 0.985 + bulge
-            ry = (0.965 if sa < 0 else 1.055) + bulge
-            z_off = -0.09 * max(0.0, sa)
+            rx = 0.96 + bulge
+            ry = (0.945 if sa < 0 else 1.035) + bulge
+            z_off = -0.08 * max(0.0, sa)
             v = bm.verts.new((ca * rx, sa * ry + 0.03, z + z_off))
             row.append((v, s / segs, iz / 2.0))
         rows.append(row)
@@ -542,16 +495,16 @@ def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
             for l, (_, su, sv) in zip(f.loops, [rows[iz][s], rows[iz][sn], rows[iz + 1][sn], rows[iz + 1][s]]):
                 l[uv_layer].uv = (u0 + su * (u1 - u0), bv_bot + sv * (bv_top - bv_bot))
 
-    ret_knot = bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=0.14)
+    ret_knot = bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=0.13)
     for v in ret_knot["verts"]:
-        v.co = Vector((v.co.x * 1.1, v.co.y * 0.8 + 0.98, v.co.z * 0.85 + 1.46))
+        v.co = Vector((v.co.x * 1.1, v.co.y * 0.8 + 0.96, v.co.z * 0.85 + 1.56))
 
-    # Twin sleek fluttering navy headband tail ribbons
-    for rpath in [
-        [(0.06, 0.98, 1.46), (0.34, 1.40, 1.38), (0.68, 1.88, 1.24), (1.02, 2.30, 1.08)],
-        [(-0.06, 0.98, 1.44), (-0.30, 1.38, 1.26), (-0.60, 1.80, 1.04), (-0.86, 2.18, 0.84)],
+    # Iconic long fluttering Shippuden black headband tails streaming dynamically off to the side/back!
+    for r0, r1, r2 in [
+        ((0.08, 0.96, 1.56), (0.68, 1.32, 1.48), (1.38, 1.62, 1.32)),
+        ((-0.08, 0.96, 1.54), (-0.62, 1.28, 1.38), (-1.28, 1.54, 1.16)),
     ]:
-        add_anime_hair_blade(bm, rpath, 0.11, 0.022, (0.54, 0.40, 0.72, 0.56), subdiv=2, tip_pull=0.05)
+        add_sharp_naruto_spike(bm, r0, r1, r2, 0.11, 0.022, (0.54, 0.40, 0.72, 0.56))
 
     for f in bm.faces:
         for l in f.loops:
@@ -561,24 +514,24 @@ def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
 
     band_obj = finalize_mesh("Kitsu_Headband", bm, mat_fabric, parent, "Fabric", silhouette=True)
 
-    # Curved Brushed-Steel Forehead Crest Plate
+    # Curved Brushed-Silver Forehead Plate
     bm_p = bmesh.new()
     uv_p = bm_p.loops.layers.uv.verify()
     pu0, pu1 = 0.52, 0.98
     pbv_top, pbv_bot = 1.0 - 0.02, 1.0 - 0.18
     cols, rows_p = 10, 4
-    thick = 0.036
+    thick = 0.035
     front_grid, back_grid = [], []
     for r in range(rows_p + 1):
         tr = r / rows_p
-        z = 1.525 + tr * 0.205
+        z = 1.62 + tr * 0.215
         fg, bg = [], []
         for c in range(cols + 1):
             tc = c / cols
-            ang = -0.48 + tc * 0.96
+            ang = -0.46 + tc * 0.92
             sx, cy = math.sin(ang), -math.cos(ang)
-            v_f = bm_p.verts.new((sx * 1.035, cy * 1.015, z))
-            v_b = bm_p.verts.new((sx * (1.035 - thick), cy * (1.015 - thick), z))
+            v_f = bm_p.verts.new((sx * 1.01, cy * 0.995, z))
+            v_b = bm_p.verts.new((sx * (1.01 - thick), cy * (0.995 - thick), z))
             fg.append((v_f, tc, tr))
             bg.append((v_b, tc, tr))
         front_grid.append(fg)
@@ -620,8 +573,8 @@ def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
 
 def build_shinobi_collar(mat_collar, parent, mobile=False):
     """
-    Flared, open-V high-collared vermilion & charcoal shinobi jacket collar matched to
-    01_kitsu_master_turnaround.png so Kitsu's sleek chin & neck read cleanly above the lapel!
+    Sleek fitted Shippuden black turtleneck jacket collar sitting NEATLY below the jaw (z = 0.00..0.54)
+    so Naruto's face is BIG, prominent, and NEVER swallowed by an oversized funnel!
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.verify()
@@ -630,12 +583,11 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
 
     segs = 28 if not mobile else 18
     profile_rings = [
-        (0.00, 1.22, 1.18, 0.00),   # thick athletic shoulder base flowing seamlessly into chunky coil!
-        (0.24, 1.28, 1.22, 0.22),   # broad padded Shippuden shinobi shoulders
-        (0.50, 1.06, 1.00, 0.52),   # mid collar
-        (0.80, 1.08, 1.02, 0.82),   # bold upturned flared black-and-orange shinobi lapel!
-        (0.81, 0.96, 0.90, 0.92),   # inner white-trimmed lip bevel
-        (0.42, 0.58, 0.54, 1.00),   # dark inner lining around neck
+        (0.00, 0.84, 0.80, 0.00),   # seamlessly matches canonical coil girth (~0.80)!
+        (0.20, 0.86, 0.82, 0.36),   # clean athletic orange-to-black chest transition
+        (0.42, 0.62, 0.58, 0.72),   # fitted black turtleneck neck
+        (0.56, 0.58, 0.54, 0.92),   # sleek top collar rim (clearly BELOW chin at z=0.50!)
+        (0.46, 0.44, 0.40, 1.00),   # inner lining around neck
     ]
 
     v_rings = []
@@ -645,12 +597,8 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
             a = math.pi * 0.5 + (s / segs) * math.tau
             ca, sa = math.cos(a), math.sin(a)
             front = max(0.0, -sa)
-            # Clean anime front V-notch so chin & front zipper pop crisply!
-            v_dip = 0.20 * (front ** 2.6) if z_base > 0.55 else 0.06 * (front ** 2.0)
-            z = z_base - v_dip
-            # Subtle flared cheek lapels on sides of collar
-            flare_x = 1.0 + (0.08 * abs(ca) if z_base > 0.6 else 0.0)
-            v = bm.verts.new((ca * rx * flare_x, sa * ry + 0.05, z))
+            v_dip = 0.08 * (front ** 2.2) if z_base > 0.38 else 0.0
+            v = bm.verts.new((ca * rx, sa * ry + 0.06, z_base - v_dip))
             row.append((v, s / segs, v_t))
         v_rings.append(row)
 
@@ -661,7 +609,7 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
             for l, (_, su, sv) in zip(f.loops, [v_rings[ir][s], v_rings[ir][sn], v_rings[ir + 1][sn], v_rings[ir + 1][s]]):
                 l[uv_layer].uv = (u0 + su * (u1 - u0), bv_bot + sv * (bv_top - bv_bot))
 
-    bot_c = bm.verts.new((0, 0.05, 0.02))
+    bot_c = bm.verts.new((0, 0.06, 0.02))
     for s in range(segs):
         sn = (s + 1) % segs
         f = bm.faces.new((v_rings[0][sn][0], v_rings[0][s][0], bot_c))
@@ -672,188 +620,161 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
 
 
 def build_ninetailed_chakra_extras(mat_chakra, parent):
-    """
-    Broad, iconic translucent glowing Kitsune Fox-Spirit Chakra Ears + tight flame collar wisps
-    strictly matching 02_kitsu_transformed_ninetailed.png!
-    """
+    """Translucent glowing Kitsune Fox-Spirit Chakra Ears for Nine-Tail Form."""
     bm = bmesh.new()
-    # 1. Sculpted broad hollow-cupped Fox-Spirit Chakra Ears rising proudly above headband & crown!
     for side in (-1, 1):
-        # 5 stacked sculpted crescent cross-sections forming a true sharp anime fox ear!
         ear_levels = [
-            # (x_center, y_center, z, half_w, depth_back, cup_front)
-            (side * 0.44, -0.06, 1.82, 0.30, 0.14, -0.05),
-            (side * 0.56, -0.08, 2.12, 0.28, 0.13, -0.06),
-            (side * 0.68, -0.06, 2.42, 0.20, 0.10, -0.04),
-            (side * 0.78, -0.02, 2.68, 0.10, 0.06, -0.02),
-            (side * 0.85,  0.03, 2.88, 0.02, 0.02,  0.00),
+            (side * 0.44, -0.06, 1.98, 0.28, 0.14, -0.05),
+            (side * 0.56, -0.08, 2.28, 0.26, 0.13, -0.06),
+            (side * 0.68, -0.06, 2.58, 0.18, 0.10, -0.04),
+            (side * 0.78, -0.02, 2.84, 0.09, 0.06, -0.02),
+            (side * 0.85,  0.03, 3.04, 0.02, 0.02,  0.00),
         ]
-        # Crescent ear ring profile (outer left, back spine, outer right, front inner cup)
         ear_rings = []
         for xc, yc, zc, hw, db, cf in ear_levels:
             ang = side * 0.28
             ca, sa = math.cos(ang), math.sin(ang)
-            pts_local = [
-                (-hw, 0.0),         # inner edge
-                (-hw * 0.45, db),   # back-inner
-                (0.0, db * 1.25),   # back ridge
-                (hw * 0.45, db),    # back-outer
-                (hw, 0.0),          # outer edge
-                (0.0, cf),          # concave front inner ear hollow!
-            ]
-            row = []
+            pts_local = [(-hw, 0.0), (-hw * 0.45, db), (0.0, db * 1.25), (hw * 0.45, db), (hw, 0.0), (0.0, cf)]
+            ring = []
             for lx, ly in pts_local:
                 rx = lx * ca - ly * sa
                 ry = lx * sa + ly * ca
-                row.append(bm.verts.new((xc + rx, yc + ry, zc)))
-            ear_rings.append(row)
-
-        plen = len(ear_rings[0])
-        for i in range(len(ear_rings) - 1):
-            for j in range(plen):
-                jn = (j + 1) % plen
-                bm.faces.new((ear_rings[i][j], ear_rings[i][jn], ear_rings[i + 1][jn], ear_rings[i + 1][j]))
-        tip = bm.verts.new((side * 0.88, 0.05, 2.94))
-        for j in range(plen):
-            jn = (j + 1) % plen
+                ring.append(bm.verts.new((xc + rx, yc + ry, zc)))
+            ear_rings.append(ring)
+        for ir in range(len(ear_rings) - 1):
+            r0, r1 = ear_rings[ir], ear_rings[ir + 1]
+            n = len(r0)
+            for j in range(n):
+                jn = (j + 1) % n
+                bm.faces.new((r0[j], r0[jn], r1[jn], r1[j]))
+        tip = bm.verts.new((side * 0.87, 0.04, 3.12))
+        for j in range(len(ear_rings[-1])):
+            jn = (j + 1) % len(ear_rings[-1])
             bm.faces.new((ear_rings[-1][j], ear_rings[-1][jn], tip))
 
-    # 2. Tight sweeping chakra flame collar flames hugging the lapel rim cleanly (matches 02!)
-    wisp_paths = [
-        [(-0.70, -0.14, 0.72), (-0.84, 0.18, 0.90), (-0.78, 0.56, 1.06)],
-        [(0.70, -0.14, 0.72), (0.84, 0.18, 0.90), (0.78, 0.56, 1.06)],
-        [(-0.56, 0.34, 0.76), (-0.72, 0.74, 0.98), (-0.64, 1.08, 1.14)],
-        [(0.56, 0.34, 0.76), (0.72, 0.74, 0.98), (0.64, 1.08, 1.14)],
-    ]
-    for wp in wisp_paths:
-        add_anime_hair_blade(bm, wp, 0.14, 0.042, (0.04, 0.54, 0.46, 0.96), subdiv=2, tip_pull=0.06)
+    for i in range(6):
+        a = (i / 6) * math.tau + 0.35
+        ca, sa = math.cos(a), math.sin(a)
+        add_sharp_naruto_spike(bm, (ca * 0.78, sa * 0.76, 0.28), (ca * 0.98, sa * 0.96, 0.56), (ca * 1.16, sa * 1.14, 0.92), 0.14, 0.04, (0.04, 0.54, 0.46, 0.96))
 
-    return finalize_mesh(
-        "Kitsu_ChakraAura",
-        bm,
-        mat_chakra,
-        parent,
-        "Chakra",
-        silhouette=False,
-        color_rgba=(1.0, 0.52, 0.08, 0.92),
-        emissive_layer=True,
-    )
+    return finalize_mesh("Kitsu_ChakraAura", bm, mat_chakra, parent, "Aura", silhouette=False, color_rgba=(1.0, 0.54, 0.08, 0.90), emissive_layer=True)
 
 
-def build_kitsu_variant(transformed: bool, profile: str, tex_path: str):
-    reset_scene()
-    mobile = profile == "mobile"
-
+def build_kitsu_rig(atlas_path: str, transformed: bool, mobile: bool):
     root = bpy.data.objects.new("KitsuV3Root", None)
     bpy.context.collection.objects.link(root)
 
-    mat_skin = load_image_material("Kitsu_SkinMat", tex_path, "Skin", emissive=0.06)
-    mat_eyes = load_image_material("Kitsu_EyesMat", tex_path, "Eyes", emissive=0.35 if transformed else 0.12, alpha_blend=True)
-    mat_hair = load_image_material("Kitsu_HairMat", tex_path, "Hair", emissive=0.34 if transformed else 0.10)
-    mat_fabric = load_image_material("Kitsu_FabricMat", tex_path, "Fabric", emissive=0.05)
-    mat_metal = load_image_material("Kitsu_MetalMat", tex_path, "Metal", emissive=0.08)
+    mat_skin = load_image_material("Kitsu_Skin", atlas_path, "Skin", emissive=0.06)
+    mat_eyes = load_image_material("Kitsu_Eyes", atlas_path, "Eyes", emissive=0.14 if not transformed else 0.48, alpha_blend=True)
+    mat_hair = load_image_material("Kitsu_Hair", atlas_path, "Hair", emissive=0.18 if not transformed else 0.42)
+    mat_fabric = load_image_material("Kitsu_Headband", atlas_path, "Fabric", emissive=0.02)
+    mat_metal = load_image_material("Kitsu_CrestPlate", atlas_path, "Metal", emissive=0.06)
+    mat_collar = load_image_material("Kitsu_Collar", atlas_path, "Fabric", emissive=0.04 if not transformed else 0.20)
 
     build_sculpted_head_mesh(mat_skin, root, mobile=mobile)
     build_blink_eyes_mesh(mat_eyes, root)
     build_layered_hair(mat_hair, root, transformed=transformed, mobile=mobile)
     build_headband_and_crest(mat_fabric, mat_metal, root, mobile=mobile)
-    build_shinobi_collar(mat_fabric, root, mobile=mobile)
+    build_shinobi_collar(mat_collar, root, mobile=mobile)
 
     if transformed:
-        mat_chakra = make_chakra_emissive_material(
-            "Kitsu_ChakraAuraMat",
-            core_rgb=(1.0, 0.84, 0.24),
-            edge_rgb=(1.0, 0.34, 0.06),
-            alpha=0.88,
-        )
+        mat_chakra = make_chakra_emissive_material("Kitsu_ChakraAura", (1.0, 0.62, 0.14, 1.0), (1.0, 0.30, 0.04, 1.0), alpha=0.88)
         build_ninetailed_chakra_extras(mat_chakra, root)
 
-    name_base = "kitsu-form-v21" if transformed else "kitsu-v21"
-    glb_path = os.path.join(GLB_DIR, f"{name_base}-{profile}.glb")
+    return root
 
-    bpy.ops.object.select_all(action='SELECT')
+
+def export_glb(root, out_path: str):
+    bpy.ops.object.select_all(action='DESELECT')
+    def sel(o):
+        o.select_set(True)
+        for ch in o.children:
+            sel(ch)
+    sel(root)
     bpy.ops.export_scene.gltf(
-        filepath=glb_path,
+        filepath=out_path,
         export_format='GLB',
-        export_yup=True,
-        export_apply=True,
-        export_normals=True,
-        export_texcoords=True,
-        export_materials='EXPORT',
-        export_image_format='AUTO',
-        export_extras=True,
-        export_cameras=False,
-        export_lights=False,
         use_selection=True,
+        export_extras=True,
+        export_yup=True,
+        export_texcoords=True,
+        export_normals=True,
+        export_attributes=True,
     )
-
-    if profile == "desktop":
-        blend_name = "kitsu-form-v3.blend" if transformed else "kitsu-v3.blend"
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND_DIR, blend_name))
-        render_turntable_qa(transformed)
-
     tris = 0
-    for obj in bpy.data.objects:
-        if obj.type == 'MESH':
-            obj.data.calc_loop_triangles()
-            tris += len(obj.data.loop_triangles)
-    print(f"[v3_kitsu] Exported {glb_path} ({os.path.getsize(glb_path)} B, {tris} tris)")
+    for o in bpy.context.selected_objects:
+        if o.type == 'MESH':
+            o.data.calc_loop_triangles()
+            tris += len(o.data.loop_triangles)
+    print(f"[v4_kitsu] Exported {out_path} ({os.path.getsize(out_path)} B, {tris} tris)")
 
 
-def render_turntable_qa(transformed: bool):
+def render_qa_turntable(prefix: str):
     scene = bpy.context.scene
-    scene.render.engine = 'BLENDER_EEVEE'
     scene.render.resolution_x = 512
     scene.render.resolution_y = 512
-    scene.render.image_settings.file_format = 'PNG'
-
-    world = bpy.data.worlds.new("StudioWorld")
+    scene.render.film_transparent = False
+    world = bpy.data.worlds.new("QAWorld")
     scene.world = world
+    world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs[0].default_value = (0.04, 0.055, 0.085, 1.0)
-        bg.inputs[1].default_value = 0.90
+        bg.inputs["Color"].default_value = (0.09, 0.11, 0.16, 1.0)
+        bg.inputs["Strength"].default_value = 0.85
 
-    key = bpy.data.lights.new("KeyLight", 'SUN')
-    key.energy = 3.2
-    key.color = (1.0, 0.96, 0.90)
-    key_obj = bpy.data.objects.new("KeyLight", key)
-    key_obj.rotation_euler = Euler((math.radians(52), 0, math.radians(-26)), 'XYZ')
-    bpy.context.collection.objects.link(key_obj)
+    def add_light(name, loc, rot_deg, energy, col=(1, 1, 1)):
+        ld = bpy.data.lights.new(name, type='SUN')
+        ld.energy = energy
+        ld.color = col
+        lo = bpy.data.objects.new(name, ld)
+        bpy.context.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
 
-    rim = bpy.data.lights.new("RimLight", 'SUN')
-    rim.energy = 2.0
-    rim.color = (1.0, 0.60, 0.28) if transformed else (0.55, 0.72, 1.0)
-    rim_obj = bpy.data.objects.new("RimLight", rim)
-    rim_obj.rotation_euler = Euler((math.radians(38), 0, math.radians(155)), 'XYZ')
-    bpy.context.collection.objects.link(rim_obj)
+    add_light("Key", (4, -6, 6), (52, 0, -28), 3.2, (1.0, 0.96, 0.90))
+    add_light("Fill", (-5, -4, 3), (68, 0, 38), 1.4, (0.85, 0.92, 1.0))
+    add_light("Rim", (0, 6, 4), (-55, 0, 180), 1.8, (1.0, 0.88, 0.72))
 
-    cam_data = bpy.data.cameras.new("QACam")
-    cam_data.lens = 58
-    cam_obj = bpy.data.objects.new("QACam", cam_data)
-    bpy.context.collection.objects.link(cam_obj)
-    scene.camera = cam_obj
+    cam_d = bpy.data.cameras.new("QACam")
+    cam_d.lens = 52
+    cam = bpy.data.objects.new("QACam", cam_d)
+    bpy.context.collection.objects.link(cam)
+    scene.camera = cam
 
-    target = Vector((0.0, 0.0, 1.36))
+    target = Vector((0, 0, 1.38))
     views = [
-        ("front", Vector((0.0, -5.8, 1.40))),
-        ("side", Vector((5.8, 0.0, 1.40))),
-        ("three_quarter", Vector((2.6, -5.1, 1.65))),
-        ("gameplay_48", Vector((0.0, -4.1, 5.1))),
+        ("front", Vector((0.0, -4.4, 1.44))),
+        ("three_quarter", Vector((2.6, -3.5, 1.72))),
     ]
-    tag = "kitsu_v3_form" if transformed else "kitsu_v3_base"
-    for vname, pos in views:
-        cam_obj.location = pos
-        cam_obj.rotation_euler = (target - pos).normalized().to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = os.path.join(QA_DIR, f"{tag}_{vname}.png")
+    for vname, loc in views:
+        cam.location = loc
+        cam.rotation_euler = (target - loc).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = os.path.join(QA_DIR, f"{prefix}_{vname}.png")
         bpy.ops.render.render(write_still=True)
 
 
 def main():
     base_tex, form_tex = ensure_atlases()
-    for profile in ("desktop", "mobile"):
-        build_kitsu_variant(False, profile, base_tex)
-        build_kitsu_variant(True, profile, form_tex)
+
+    reset_scene()
+    root_d = build_kitsu_rig(base_tex, transformed=False, mobile=False)
+    export_glb(root_d, os.path.join(GLB_DIR, "kitsu-v21-desktop.glb"))
+    render_qa_turntable("kitsu_v3_base")
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND_DIR, "kitsu-v3.blend"))
+
+    reset_scene()
+    root_fd = build_kitsu_rig(form_tex, transformed=True, mobile=False)
+    export_glb(root_fd, os.path.join(GLB_DIR, "kitsu-form-v21-desktop.glb"))
+    render_qa_turntable("kitsu_v3_form")
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND_DIR, "kitsu-form-v3.blend"))
+
+    reset_scene()
+    root_m = build_kitsu_rig(base_tex, transformed=False, mobile=True)
+    export_glb(root_m, os.path.join(GLB_DIR, "kitsu-v21-mobile.glb"))
+
+    reset_scene()
+    root_fm = build_kitsu_rig(form_tex, transformed=True, mobile=True)
+    export_glb(root_fm, os.path.join(GLB_DIR, "kitsu-form-v21-mobile.glb"))
 
 
 if __name__ == "__main__":

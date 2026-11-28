@@ -1,20 +1,19 @@
 import * as THREE from 'three';
-import { bodyRadiusAt, serpentScale, type Serpent } from './simulation';
+import { bodyRadiusAt, serpentScale, type CharacterId, type Serpent } from './simulation';
 import { breathing } from './presentation';
 
 const RADIAL_SEGS = 10;
 const MAX_RINGS = 110;
 const VERTS_PER_RING = RADIAL_SEGS + 1;
 
-/** Shared 3-band crisp cel-shading gradient map matching 01_kitsu_master_turnaround.png. */
+/** Shared 4-step crisp anime cel-shading ramp for all 4 fighters' unified smooth coils. */
 let sharedToonRamp: THREE.DataTexture | undefined;
 export function getAnimeToonRamp(): THREE.DataTexture {
   if (!sharedToonRamp) {
-    // 4-step crisp anime cel ramp: deep shadow -> warm mid-shadow -> main lit -> bright rim
     const data = new Uint8Array([
-      138, 138, 138, 255,
-      196, 196, 196, 255,
-      238, 238, 238, 255,
+      146, 146, 146, 255,
+      202, 202, 202, 255,
+      240, 240, 240, 255,
       255, 255, 255, 255,
     ]);
     sharedToonRamp = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
@@ -26,21 +25,13 @@ export function getAnimeToonRamp(): THREE.DataTexture {
   return sharedToonRamp;
 }
 
-/**
- * Generates Kitsu's painted seamless coil texture matching 01_kitsu_master_turnaround.png
- * and 02_kitsu_transformed_ninetailed.png:
- * - Rich vermilion-orange dorsal plates (#e65924) with crisp subtle charcoal band dividers
- * - Warm golden-amber ventral belly scutes (#f5ba4a) along underside (u near 0.0/1.0)
- * - Luminous golden-amber stylized fox-flame spiral energy markings along dorsal/flank panels!
- */
-let kitsuCoilBaseTex: THREE.Texture | undefined;
-let kitsuCoilFormTex: THREE.Texture | undefined;
+const coilTextureCache = new Map<string, THREE.Texture>();
 
-function buildKitsuCoilTexture(transformed: boolean): THREE.Texture {
+function buildCharacterCoilTexture(character: CharacterId, form?: 'nine-tail' | 'skybreaker'): THREE.Texture {
   const w = 512;
   const h = 512;
   if (typeof document === 'undefined') {
-    const px = new Uint8Array([232, 92, 36, 255]);
+    const px = new Uint8Array([242, 116, 44, 255]);
     const tex = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
@@ -50,80 +41,142 @@ function buildKitsuCoilTexture(transformed: boolean): THREE.Texture {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    const tex = new THREE.DataTexture(new Uint8Array([232, 92, 36, 255]), 1, 1, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(new Uint8Array([242, 116, 44, 255]), 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
   }
 
-  // u = 0.0..1.0 around circumference:
-  // u ~ 0.5 = TOP dorsal spine (vermilion-orange), u ~ 0.0 / 1.0 = BOTTOM ventral belly (warm gold scutes!)
+  // u = 0.0 / 1.0 -> ventral belly; u = 0.5 -> dorsal spine (top of coil)
   const grad = ctx.createLinearGradient(0, 0, w, 0);
-  if (transformed) {
-    grad.addColorStop(0.00, '#ffdf64');
-    grad.addColorStop(0.16, '#ffa828');
-    grad.addColorStop(0.24, '#1b1822');
-    grad.addColorStop(0.29, '#ff6c16');
+  if (form === 'nine-tail') {
+    grad.addColorStop(0.00, '#ffe268');
+    grad.addColorStop(0.18, '#ffae28');
+    grad.addColorStop(0.26, '#1f1820');
+    grad.addColorStop(0.32, '#ff6814');
     grad.addColorStop(0.50, '#ff9824');
-    grad.addColorStop(0.71, '#ff6c16');
-    grad.addColorStop(0.76, '#1b1822');
-    grad.addColorStop(0.84, '#ffa828');
-    grad.addColorStop(1.00, '#ffdf64');
+    grad.addColorStop(0.68, '#ff6814');
+    grad.addColorStop(0.74, '#1f1820');
+    grad.addColorStop(0.82, '#ffae28');
+    grad.addColorStop(1.00, '#ffe268');
+  } else if (form === 'skybreaker') {
+    grad.addColorStop(0.00, '#ffffff');
+    grad.addColorStop(0.24, '#e6e2f2');
+    grad.addColorStop(0.50, '#fffaf4');
+    grad.addColorStop(0.76, '#e6e2f2');
+    grad.addColorStop(1.00, '#ffffff');
+  } else if (character === 'ember') {
+    // Shippuden Naruto outfit: vibrant orange + sleek jet-black flank panels + pale orange belly!
+    grad.addColorStop(0.00, '#f7aa62');
+    grad.addColorStop(0.16, '#ea8238');
+    grad.addColorStop(0.22, '#22252d');
+    grad.addColorStop(0.30, '#272b34');
+    grad.addColorStop(0.33, '#ee6d26');
+    grad.addColorStop(0.50, '#f88032');
+    grad.addColorStop(0.67, '#ee6d26');
+    grad.addColorStop(0.70, '#272b34');
+    grad.addColorStop(0.78, '#22252d');
+    grad.addColorStop(0.84, '#ea8238');
+    grad.addColorStop(1.00, '#f7aa62');
+  } else if (character === 'nova') {
+    // Kairo: vibrant cobalt-azure martial gi + fiery orange flank trim
+    grad.addColorStop(0.00, '#78c4ff');
+    grad.addColorStop(0.18, '#2b7be0');
+    grad.addColorStop(0.24, '#f58824');
+    grad.addColorStop(0.31, '#f58824');
+    grad.addColorStop(0.34, '#2466cc');
+    grad.addColorStop(0.50, '#3688f2');
+    grad.addColorStop(0.66, '#2466cc');
+    grad.addColorStop(0.69, '#f58824');
+    grad.addColorStop(0.76, '#f58824');
+    grad.addColorStop(0.82, '#2b7be0');
+    grad.addColorStop(1.00, '#78c4ff');
+  } else if (character === 'cloud') {
+    // Pomu: vibrant Straw-Hat pirate crimson vest + golden sash flank stripes
+    grad.addColorStop(0.00, '#ffe08a');
+    grad.addColorStop(0.18, '#f0ba42');
+    grad.addColorStop(0.24, '#222434');
+    grad.addColorStop(0.28, '#222434');
+    grad.addColorStop(0.31, '#dc353a');
+    grad.addColorStop(0.50, '#f24c48');
+    grad.addColorStop(0.69, '#dc353a');
+    grad.addColorStop(0.72, '#222434');
+    grad.addColorStop(0.76, '#222434');
+    grad.addColorStop(0.82, '#f0ba42');
+    grad.addColorStop(1.00, '#ffe08a');
   } else {
-    // Iconic Shippuden bright orange + jet-black shinobi flank stripes + golden belly!
-    grad.addColorStop(0.00, '#ffd15c');
-    grad.addColorStop(0.15, '#efa838');
-    grad.addColorStop(0.21, '#181a24');
-    grad.addColorStop(0.29, '#1c1f2b');
-    grad.addColorStop(0.32, '#f05c16');
-    grad.addColorStop(0.50, '#ff7b22');
-    grad.addColorStop(0.68, '#f05c16');
-    grad.addColorStop(0.71, '#1c1f2b');
-    grad.addColorStop(0.79, '#181a24');
-    grad.addColorStop(0.85, '#efa838');
-    grad.addColorStop(1.00, '#ffd15c');
+    // Shiro: sleek Jujutsu obsidian-navy uniform + electric violet-lavender infinity trim
+    grad.addColorStop(0.00, '#d8d0ff');
+    grad.addColorStop(0.16, '#8462e8');
+    grad.addColorStop(0.24, '#1b1f34');
+    grad.addColorStop(0.50, '#2a3050');
+    grad.addColorStop(0.76, '#1b1f34');
+    grad.addColorStop(0.84, '#8462e8');
+    grad.addColorStop(1.00, '#d8d0ff');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle repeating charcoal shinobi plate seams & ventral belly ridges (spaced cleanly — NOT caterpillar beads!)
+  // Clean subtle repeating anime outfit seams & character crest accents (consistent across ALL 4 fighters!)
   const bands = 4;
   const bandH = h / bands;
   for (let i = 0; i < bands; i++) {
     const y = i * bandH;
-    // Crisp charcoal dorsal band divider
-    ctx.fillStyle = transformed ? 'rgba(64, 24, 16, 0.85)' : 'rgba(34, 38, 50, 0.86)';
-    ctx.fillRect(w * 0.22, y, w * 0.56, 8);
-    // Warm golden edge highlight beside divider
-    ctx.fillStyle = transformed ? 'rgba(255, 224, 118, 0.55)' : 'rgba(255, 198, 92, 0.35)';
-    ctx.fillRect(w * 0.24, y + 8, w * 0.52, 4);
-
-    // Ventral belly scute lines
-    ctx.fillStyle = 'rgba(130, 74, 24, 0.45)';
-    ctx.fillRect(0, y + bandH * 0.5, w * 0.21, 5);
-    ctx.fillRect(w * 0.79, y + bandH * 0.5, w * 0.21, 5);
-
-    // Signature luminous Fox-Flame Spiral energy mark alternating left/right along dorsal flanks!
-    const sx = i % 2 === 0 ? w * 0.42 : w * 0.58;
-    const sy = y + bandH * 0.54;
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.strokeStyle = transformed ? '#fff3a8' : '#ffd262';
-    ctx.lineWidth = transformed ? 11 : 8;
-    ctx.lineCap = 'round';
-    ctx.shadowColor = transformed ? '#ffae24' : '#ff8c28';
-    ctx.shadowBlur = transformed ? 18 : 10;
-    ctx.beginPath();
-    for (let s = 0; s <= 24; s++) {
-      const t = s / 24;
-      const a = t * Math.PI * 2.5 * (i % 2 === 0 ? 1 : -1);
-      const r = 6 + t * 34;
-      const px = Math.cos(a) * r * 1.1;
-      const py = Math.sin(a) * r * 0.88;
-      if (s === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    if (character === 'ember' && !form) {
+      // Sleek Shippuden center zipper stripe + subtle black divider + red-white Uzumaki swirl!
+      ctx.fillStyle = 'rgba(24, 26, 34, 0.85)';
+      ctx.fillRect(w * 0.22, y, w * 0.56, 7);
+      ctx.fillStyle = 'rgba(220, 226, 234, 0.42)';
+      ctx.fillRect(w * 0.492, y, w * 0.016, bandH);
+      // Iconic small Uzumaki-inspired crimson-white swirl patch alternating neatly
+      if (i % 2 === 0) {
+        const sx = w * 0.50;
+        const sy = y + bandH * 0.52;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = '#dfe4ec';
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c83424';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let s = 0; s <= 24; s++) {
+          const t = s / 24;
+          const a = t * Math.PI * 3.4;
+          const r = 3 + t * 18;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (form === 'nine-tail') {
+      ctx.fillStyle = 'rgba(64, 24, 16, 0.82)';
+      ctx.fillRect(w * 0.22, y, w * 0.56, 7);
+      ctx.fillStyle = 'rgba(255, 232, 128, 0.72)';
+      ctx.fillRect(w * 0.24, y + 7, w * 0.52, 5);
+    } else if (form === 'skybreaker') {
+      ctx.fillStyle = 'rgba(180, 174, 212, 0.55)';
+      ctx.fillRect(w * 0.20, y, w * 0.60, 6);
+    } else if (character === 'nova') {
+      ctx.fillStyle = 'rgba(245, 146, 40, 0.88)';
+      ctx.fillRect(w * 0.24, y, w * 0.52, 12);
+      ctx.fillStyle = 'rgba(16, 26, 52, 0.75)';
+      ctx.fillRect(w * 0.24, y + 12, w * 0.52, 5);
+    } else if (character === 'cloud') {
+      ctx.fillStyle = 'rgba(248, 206, 74, 0.92)';
+      ctx.fillRect(w * 0.24, y, w * 0.52, 14);
+      ctx.fillStyle = 'rgba(32, 20, 24, 0.75)';
+      ctx.fillRect(w * 0.24, y + 14, w * 0.52, 5);
+    } else {
+      ctx.fillStyle = 'rgba(176, 134, 255, 0.82)';
+      ctx.fillRect(w * 0.24, y, w * 0.52, 8);
+      ctx.fillStyle = 'rgba(220, 240, 255, 0.55)';
+      ctx.fillRect(w * 0.24, y + 8, w * 0.52, 3);
     }
-    ctx.stroke();
-    ctx.restore();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -135,19 +188,24 @@ function buildKitsuCoilTexture(transformed: boolean): THREE.Texture {
   return tex;
 }
 
-export function getKitsuCoilTexture(transformed: boolean): THREE.Texture {
-  if (transformed) {
-    if (!kitsuCoilFormTex) kitsuCoilFormTex = buildKitsuCoilTexture(true);
-    return kitsuCoilFormTex;
+export function getCharacterCoilTexture(character: CharacterId, form?: 'nine-tail' | 'skybreaker'): THREE.Texture {
+  const key = `${character}:${form ?? 'base'}`;
+  let tex = coilTextureCache.get(key);
+  if (!tex) {
+    tex = buildCharacterCoilTexture(character, form);
+    coilTextureCache.set(key, tex);
   }
-  if (!kitsuCoilBaseTex) kitsuCoilBaseTex = buildKitsuCoilTexture(false);
-  return kitsuCoilBaseTex;
+  return tex;
+}
+
+export function getKitsuCoilTexture(transformed: boolean): THREE.Texture {
+  return getCharacterCoilTexture('ember', transformed ? 'nine-tail' : undefined);
 }
 
 /**
- * Continuous smooth tapered tubular coil mesh with seamless outer ink silhouette
- * and optional Nine-Tail Chakra Cloak streaming tail ribbons.
- * Eliminates beaded sphere segmentation completely while staying ultra-fast (zero per-frame allocs).
+ * Unified, consistent continuous tubular anime coil mesh used across ALL FOUR fighters
+ * (Kitsu, Kairo, Pomu, Shiro) — exact canonical hitbox-matched girth (zero oversized sausage,
+ * zero beaded sphere inconsistency, zero per-frame allocations).
  */
 export class SmoothCoilMesh {
   readonly group = new THREE.Group();
@@ -167,7 +225,6 @@ export class SmoothCoilMesh {
   private readonly outlineMat: THREE.MeshBasicMaterial;
   private readonly cloakMat: THREE.ShaderMaterial;
 
-  // Scratch vectors (zero GC)
   private readonly pts: THREE.Vector3[] = [];
   private readonly radii: number[] = [];
   private readonly tan = new THREE.Vector3();
@@ -175,10 +232,12 @@ export class SmoothCoilMesh {
   private readonly up = new THREE.Vector3();
   private readonly worldUp = new THREE.Vector3(0, 1, 0);
   private readonly norm = new THREE.Vector3();
-  private transformed = false;
+  private readonly character: CharacterId;
+  private form?: 'nine-tail' | 'skybreaker';
 
-  constructor(outlineColor = '#211c2c') {
-    this.group.name = 'kitsu-smooth-coil';
+  constructor(outlineColor = '#211c2c', character: CharacterId = 'ember') {
+    this.character = character;
+    this.group.name = `${character}-smooth-coil`;
 
     const maxVerts = MAX_RINGS * VERTS_PER_RING;
     this.positions = new Float32Array(maxVerts * 3);
@@ -229,19 +288,23 @@ export class SmoothCoilMesh {
     this.outlineGeo.setIndex(new THREE.BufferAttribute(this.indices, 1));
     this.outlineGeo.setDrawRange(0, 0);
 
+    const emissiveHex =
+      character === 'ember' ? '#ff7020'
+      : character === 'nova' ? '#3088ff'
+      : character === 'cloud' ? '#f04242'
+      : '#8c64ff';
     this.bodyMat = new THREE.MeshToonMaterial({
       color: '#ffffff',
-      map: getKitsuCoilTexture(false),
+      map: getCharacterCoilTexture(character),
       gradientMap: getAnimeToonRamp(),
-      emissive: '#ff7020',
-      emissiveIntensity: 0.14,
+      emissive: emissiveHex,
+      emissiveIntensity: 0.12,
     });
     this.outlineMat = new THREE.MeshBasicMaterial({
       color: outlineColor,
       side: THREE.BackSide,
     });
 
-    // Translucent Additive Fresnel Chakra Cloak Shell (only visible in Nine-Tail Form!)
     this.cloakMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -254,7 +317,7 @@ export class SmoothCoilMesh {
         varying vec3 vViewPos;
         void main() {
           vUv = uv;
-          vec3 displaced = position + normal * 0.14;
+          vec3 displaced = position + normal * 0.12;
           vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
           vViewPos = -mv.xyz;
           vNormalView = normalize(normalMatrix * normal);
@@ -291,29 +354,40 @@ export class SmoothCoilMesh {
     this.group.add(this.outlineMesh, this.bodyMesh, this.cloakMesh);
   }
 
-  setTransformed(transformed: boolean, outlineColor?: string) {
-    if (this.transformed !== transformed) {
-      this.transformed = transformed;
-      this.bodyMat.map = getKitsuCoilTexture(transformed);
-      this.bodyMat.emissive.set(transformed ? '#ff8820' : '#ff7020');
-      this.bodyMat.emissiveIntensity = transformed ? 0.36 : 0.14;
+  setForm(form: 'nine-tail' | 'skybreaker' | undefined, outlineColor?: string) {
+    if (this.form !== form) {
+      this.form = form;
+      this.bodyMat.map = getCharacterCoilTexture(this.character, form);
+      this.bodyMat.emissive.set(
+        form === 'nine-tail' ? '#ff8820'
+        : form === 'skybreaker' ? '#e8e0ff'
+        : this.character === 'ember' ? '#ff7020'
+        : this.character === 'nova' ? '#3088ff'
+        : this.character === 'cloud' ? '#f04242'
+        : '#8c64ff',
+      );
+      this.bodyMat.emissiveIntensity = form === 'nine-tail' ? 0.36 : form === 'skybreaker' ? 0.28 : 0.12;
       this.bodyMat.needsUpdate = true;
-      this.cloakMesh.visible = transformed;
+      this.cloakMesh.visible = form === 'nine-tail';
     }
     if (outlineColor) this.outlineMat.color.set(outlineColor);
   }
 
-  /** Builds a smooth continuous coil for the Lobby Hero Showcase matching 01_kitsu_master_turnaround.png. */
+  setTransformed(transformed: boolean, outlineColor?: string) {
+    this.setForm(transformed ? 'nine-tail' : undefined, outlineColor);
+  }
+
+  /** Builds a clean, balanced lobby coil identical in girth across all 4 fighters! */
   buildLobbyCoil(points: readonly THREE.Vector3[], radii: readonly number[]) {
     const count = Math.min(MAX_RINGS, points.length);
     for (let i = 0; i < count; i++) {
       this.pts[i].copy(points[i]);
       this.radii[i] = radii[i];
     }
-    this.writeTube(count, 0.075);
+    this.writeTube(count, 0.068);
   }
 
-  /** Updates live gameplay smooth coil directly from Serpent spine with zero per-frame allocations. */
+  /** Updates live gameplay coil with exact canonical simulation girth (consistent for EVERY snake!). */
   updateFromSerpent(s: Serpent, time: number, still: boolean, compression: number) {
     const srcLen = s.body.length;
     if (srcLen < 2) {
@@ -334,19 +408,16 @@ export class SmoothCoilMesh {
       const p1 = s.body[i1];
       const x = p0.x + (p1.x - p0.x) * frac;
       const z = p0.z + (p1.z - p0.z) * frac;
-      const y = (0.56 + breathing(time - fIdx * 0.14, s.id, s.boosting, still)) * size;
+      const y = (0.50 + breathing(time - fIdx * 0.14, s.id, s.boosting, still)) * size;
       this.pts[r].set(x, y, z);
 
-      // Plush, chunky, substantial anime coil girth (NEVER skinny/anorexic!)
-      const tTail = r / Math.max(1, ringCount - 1);
-      const fullRad = 1.16 * size;
-      const tipTaper = tTail > 0.90 ? Math.max(0.42, 1.0 - ((tTail - 0.90) / 0.10) ** 1.3 * 0.58) : 1.0;
-      const shoulderSwell = r < 4 ? 1.0 + (1.0 - r / 4) * 0.14 : 1.0;
-      this.radii[r] = fullRad * tipTaper * shoulderSwell * compression;
+      // EXACT canonical bodyRadiusAt() sizing so ALL 4 fighters match 1:1 in scale & gameplay hitboxes!
+      const rad = bodyRadiusAt(fIdx, srcLen, s.mass) * 1.06;
+      this.radii[r] = rad * compression;
     }
 
-    if (this.transformed) this.cloakMat.uniforms.uTime.value = time;
-    this.writeTube(ringCount, 0.068 * size);
+    if (this.form === 'nine-tail') this.cloakMat.uniforms.uTime.value = time;
+    this.writeTube(ringCount, 0.056 * size);
   }
 
   private writeTube(ringCount: number, outlineOffset: number) {
@@ -369,12 +440,11 @@ export class SmoothCoilMesh {
       this.up.crossVectors(this.tan, this.right).normalize();
 
       const rx = this.radii[r];
-      const ry = rx * 0.98;
-      const vCoord = arcLen * 0.12;
+      const ry = rx * 0.88;
+      const vCoord = arcLen * 0.14;
 
       for (let s = 0; s <= RADIAL_SEGS; s++) {
         const u = s / RADIAL_SEGS;
-        // u=0.0 -> bottom (-up), u=0.5 -> top (+up) so texture maps gold belly underneath & vermilion dorsal on top!
         const ang = -Math.PI * 0.5 + u * Math.PI * 2;
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
