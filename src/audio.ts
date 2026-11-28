@@ -3,10 +3,17 @@ import type { UltimateCue, UltimateKind } from './ultimate-presentation';
 import type { MapId } from './maps';
 import {
   DEFAULT_AUDIO,
+  DEFAULT_MUSIC_VOLUME,
   volume,
   type AudioChannel,
   type AudioPreferences,
 } from "./audio-settings";
+
+export type MusicMode = "none" | "lobby" | "battle";
+const MUSIC_TRACK_FILE: Record<Exclude<MusicMode, "none">, string> = {
+  lobby: "lobby-kyoto-cyber",
+  battle: "battle-shonen-shamisen",
+};
 
 type Clip = CharacterId | "purple" | "spirit" | "fox";
 export type SfxStemId =
@@ -60,6 +67,13 @@ export class AudioEngine {
   private limiter?: DynamicsCompressorNode;
   private captureDest?: MediaStreamAudioDestinationNode;
   private channels?: Record<AudioChannel, GainNode>;
+  private musicBus?: GainNode;
+  private musicBuffers = new Map<Exclude<MusicMode, "none">, Promise<AudioBuffer | undefined>>();
+  private musicActive?: { mode: Exclude<MusicMode, "none">; source: AudioBufferSourceNode; gain: GainNode };
+  private musicMode: MusicMode = "none";
+  private musicToken = 0;
+  private musicDucked = false;
+  musicVolume = DEFAULT_MUSIC_VOLUME;
   private buffers = new Map<Clip, Promise<AudioBuffer | undefined>>();
   private sfxBuffers = new Map<SfxStemId, AudioBuffer>();
   private sfxLoads = new Map<SfxStemId, Promise<AudioBuffer | undefined>>();
@@ -90,7 +104,23 @@ export class AudioEngine {
   }
   set enabled(on: boolean) {
     this.prefs.enabled = on;
-    if (!on) { this.stopVoices(); this.stopBoost(true); this.stopAmbience(); }
+    if (!on) { this.stopVoices(); this.stopBoost(true); this.stopAmbience(); this.stopMusic(); }
+    else if (this.musicMode !== "none") { this.setMusicMode(this.musicMode); }
+    this.applyVolumes();
+  }
+
+  setMusicVolume(value: number) {
+    this.musicVolume = volume(value, this.musicVolume);
+    if (this.musicVolume === 0) this.stopMusic();
+    else if (this.enabled && !this.hidden && this.musicMode !== "none" && !this.musicActive) {
+      this.setMusicMode(this.musicMode);
+    }
+    this.applyVolumes();
+  }
+
+  setMusicDucked(ducked: boolean) {
+    if (this.musicDucked === ducked) return;
+    this.musicDucked = ducked;
     this.applyVolumes();
   }
 
@@ -125,6 +155,8 @@ export class AudioEngine {
           voices: this.ctx.createGain(),
         };
         Object.values(this.channels).forEach((g) => g.connect(this.master!));
+        this.musicBus = this.ctx.createGain();
+        this.musicBus.connect(this.master!);
         for (const clip of [
           "ember",
           "nova",
@@ -234,14 +266,92 @@ export class AudioEngine {
     this.master.gain.setTargetAtTime(this.enabled ? 1 : 0, t, 0.03);
     this.channels.effects.gain.setTargetAtTime(this.prefs.effects, t, 0.03);
     this.channels.voices.gain.setTargetAtTime(this.prefs.voices, t, 0.03);
+    if (this.musicBus) {
+      const duck = this.musicDucked ? 0.22 : 1.0;
+      this.musicBus.gain.setTargetAtTime(this.musicVolume * duck, t, 0.08);
+    }
+  }
+
+  private loadMusic(mode: Exclude<MusicMode, "none">): Promise<AudioBuffer | undefined> {
+    if (!this.musicBuffers.has(mode)) {
+      this.musicBuffers.set(
+        mode,
+        (async () => {
+          const base = `${import.meta.env?.BASE_URL ?? "/"}audio/music/${MUSIC_TRACK_FILE[mode]}`;
+          for (const ext of [".mp3", ".wav"]) {
+            try {
+              const res = await this.fetcher(`${base}${ext}`);
+              if (!res.ok) continue;
+              return await this.ctx!.decodeAudioData(await res.arrayBuffer());
+            } catch {
+              /* try next format */
+            }
+          }
+          return undefined;
+        })(),
+      );
+    }
+    return this.musicBuffers.get(mode)!;
+  }
+
+  private stopMusic() {
+    this.musicToken++;
+    const cur = this.musicActive;
+    this.musicActive = undefined;
+    if (!cur) return;
+    cur.source.onended = null;
+    try { cur.source.stop(); } catch {}
+    cur.source.disconnect();
+    cur.gain.disconnect();
+  }
+
+  /** Seamless looping anime soundtrack controller (lobby vs high-energy battle). Never runs on unlock(). */
+  setMusicMode(mode: MusicMode) {
+    this.musicMode = mode;
+    if (mode === "none" || !this.ctx || !this.musicBus || !this.enabled || this.hidden || this.musicVolume === 0) {
+      this.stopMusic();
+      return;
+    }
+    if (this.musicActive?.mode === mode) return;
+    this.stopMusic();
+    const token = ++this.musicToken;
+    void this.loadMusic(mode).then((buffer) => {
+      if (
+        !buffer ||
+        token !== this.musicToken ||
+        this.musicMode !== mode ||
+        !this.ctx ||
+        !this.musicBus ||
+        !this.enabled ||
+        this.hidden ||
+        this.musicVolume === 0
+      ) {
+        return;
+      }
+      const t = this.ctx.currentTime;
+      const source = this.ctx.createBufferSource();
+      const gain = this.ctx.createGain();
+      source.buffer = buffer;
+      source.loop = true;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.setTargetAtTime(1.0, t, 0.35);
+      source.connect(gain);
+      gain.connect(this.musicBus);
+      this.musicActive = { mode, source, gain };
+      source.start(t);
+    });
   }
 
   setHidden(hidden: boolean) {
     this.hidden = hidden;
     if (hidden) {
       this.resetTransient();
+      this.stopMusic();
       void this.ctx?.suspend().catch(() => {});
-    } else void this.ctx?.resume().catch(() => {});
+    } else {
+      void this.ctx?.resume().catch(() => {});
+      if (this.musicMode !== "none") this.setMusicMode(this.musicMode);
+    }
   }
 
   stopVoices() {
@@ -624,6 +734,13 @@ export class AudioEngine {
         g.exponentialRampToValueAtTime(0.0001, t + 0.03);
         g.setValueAtTime(0.0001, t + 0.19);
         g.exponentialRampToValueAtTime(level, t + 0.215);
+        if (this.musicBus && this.musicVolume > 0) {
+          const mg = this.musicBus.gain;
+          mg.setValueAtTime(Math.max(0.0001, this.musicVolume * 0.22), t);
+          mg.exponentialRampToValueAtTime(0.0001, t + 0.025);
+          mg.setValueAtTime(0.0001, t + 0.20);
+          mg.exponentialRampToValueAtTime(Math.max(0.0001, this.musicVolume * 0.22), t + 0.35);
+        }
       }
       if (cue === 'release') this.tone(320, 140, .6, .035, 'sine');
     } else if (kind === 'purple' && cue === 'converge') {

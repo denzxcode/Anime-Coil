@@ -91,9 +91,9 @@ def draw_curved_anime_eye(img, box, side: int, transformed: bool):
         mid_col = (248, 148, 20, 255)
         glow_col = (255, 244, 134, 255)
     else:
-        ring_col = (18, 52, 122, 255)
-        mid_col = (36, 132, 232, 255)
-        glow_col = (128, 224, 255, 255)
+        ring_col = (10, 56, 152, 255)
+        mid_col = (28, 156, 255, 255)
+        glow_col = (146, 238, 255, 255)
 
     idraw.ellipse([icx - ir_x, icy - ir_y, icx + ir_x, icy + ir_y], fill=ring_col)
     idraw.ellipse([icx - ir_x * 0.86, icy - ir_y * 0.88, icx + ir_x * 0.86, icy + ir_y * 0.88], fill=mid_col)
@@ -184,7 +184,7 @@ def draw_original_fox_coil_crest(draw, cx, cy, r):
 
 
 def paint_atlas(out_path: str, transformed: bool):
-    skin_light = (255, 214, 178) if not transformed else (255, 204, 162)
+    skin_light = (255, 224, 192) if not transformed else (255, 210, 170)
     img = Image.new("RGBA", (S, S), (*skin_light, 255))
     draw = ImageDraw.Draw(img)
 
@@ -205,70 +205,61 @@ def paint_atlas(out_path: str, transformed: bool):
     img.alpha_composite(blush)
     draw = ImageDraw.Draw(img)
 
-    # Determined curved shonen eyebrows (cleanly above eye line, crisp dark ink!)
-    brow_col = (158, 86, 24, 255) if not transformed else (196, 54, 14, 255)
+    # Determined blonde-gold shonen eyebrows (crisp dark ink!)
+    brow_col = (206, 146, 26, 255) if not transformed else (218, 62, 14, 255)
     brow_ink = (26, 20, 26, 255)
     for side in (-1, 1):
         cx = 0.26 + side * 0.078
         top_b = cubic_bezier(p(cx - side * 0.048, 0.205), p(cx - side * 0.01, 0.188), p(cx + side * 0.025, 0.175), p(cx + side * 0.056, 0.182), 14)
-        bot_b = list(reversed(cubic_bezier(p(cx - side * 0.046, 0.219), p(cx - side * 0.01, 0.200), p(cx + side * 0.025, 0.187), p(cx + side * 0.052, 0.192), 14)))
+        bot_b = list(reversed(cubic_bezier(p(cx - side * 0.046, 0.221), p(cx - side * 0.01, 0.202), p(cx + side * 0.025, 0.189), p(cx + side * 0.052, 0.194), 14)))
         draw.polygon(top_b + bot_b, fill=brow_col, outline=brow_ink)
-        draw.line(top_b + bot_b + [top_b[0]], fill=brow_ink, width=4)
+        draw.line(top_b + bot_b + [top_b[0]], fill=brow_ink, width=5)
 
-    # Minimal crisp anime nose shadow dot/dash (subtle & clean, NOT a heavy brown triangle!)
+    # Minimal crisp anime nose shadow dot/dash
     draw.polygon([p(0.258, 0.312), p(0.268, 0.330), p(0.255, 0.333)], fill=(214, 152, 120, 255))
     draw.line([p(0.260, 0.314), p(0.266, 0.329)], fill=(138, 84, 62, 220), width=4)
 
-    # Twin crisp fox-whisker cheek marks
-    w_col = (142, 74, 48, 255) if not transformed else (40, 18, 16, 255)
-    w_thick = 7 if not transformed else 13
+    # ICONIC BOLD 3-WHISKER CHEEK MARKS on each cheek (Naruto-inspired unmistakable shonen identity!)
+    w_col = (62, 34, 26, 255) if not transformed else (30, 12, 12, 255)
+    w_thick = 11 if not transformed else 16
     for side in (-1, 1):
-        bx = 0.26 + side * 0.118
-        for row_i, vy in enumerate((0.318, 0.350)):
-            x_a = bx - side * 0.032
-            x_b = bx + side * 0.038
-            y_a = vy + row_i * 0.004
-            y_b = vy - 0.012 + row_i * 0.004
-            draw.line([p(x_a, y_a), p(x_b, y_b)], fill=w_col, width=w_thick)
+        bx = 0.26 + side * 0.120
+        for row_i, (vy, tilt) in enumerate(((0.304, -0.014), (0.334, -0.004), (0.364, 0.008))):
+            x_a = bx - side * 0.036
+            x_b = bx + side * 0.044
+            draw.line([p(x_a, vy), p(x_b, vy + tilt)], fill=w_col, width=w_thick)
 
-    # Expressive anime mouth (confident shonen smirk / fierce Nine-Tail battle grin!)
+    # Big confident energetic shonen grin!
     if transformed:
-        top_m = cubic_bezier(p(0.202, 0.398), p(0.242, 0.394), p(0.285, 0.386), p(0.324, 0.374), 16)
-        bot_m = list(reversed(cubic_bezier(p(0.214, 0.412), p(0.255, 0.422), p(0.292, 0.416), p(0.316, 0.394), 16)))
+        top_m = cubic_bezier(p(0.198, 0.396), p(0.242, 0.392), p(0.285, 0.384), p(0.326, 0.372), 16)
+        bot_m = list(reversed(cubic_bezier(p(0.210, 0.416), p(0.255, 0.428), p(0.294, 0.422), p(0.320, 0.394), 16)))
         draw.polygon(top_m + bot_m, fill=(255, 252, 246, 255))
-        draw.line(top_m + bot_m + [top_m[0]], fill=(24, 16, 22, 255), width=6)
+        draw.line(top_m + bot_m + [top_m[0]], fill=(24, 16, 22, 255), width=7)
     else:
-        smirk_top = cubic_bezier(p(0.214, 0.402), p(0.248, 0.406), p(0.284, 0.398), p(0.312, 0.382), 18)
-        smirk_bot = list(reversed(cubic_bezier(p(0.232, 0.405), p(0.258, 0.417), p(0.286, 0.412), p(0.302, 0.392), 16)))
-        draw.polygon(smirk_top[4:] + smirk_bot, fill=(255, 252, 248, 255))
-        draw.line(smirk_top, fill=(44, 24, 24, 255), width=7)
-        draw.line(smirk_bot, fill=(58, 32, 30, 255), width=5)
-        draw.line([p(0.252, 0.428), p(0.270, 0.428)], fill=(208, 148, 118, 255), width=5)
+        grin_top = cubic_bezier(p(0.204, 0.396), p(0.242, 0.402), p(0.282, 0.396), p(0.318, 0.380), 18)
+        grin_bot = list(reversed(cubic_bezier(p(0.216, 0.402), p(0.252, 0.428), p(0.292, 0.422), p(0.312, 0.392), 16)))
+        draw.polygon(grin_top + grin_bot, fill=(255, 253, 248, 255))
+        draw.line(grin_top + grin_bot + [grin_top[0]], fill=(32, 20, 22, 255), width=7)
+        draw.line([p(0.250, 0.436), p(0.272, 0.436)], fill=(204, 144, 114, 255), width=5)
 
     # ------------------------------------------------------------------
-    # REGION 2: SOLID PURE SKIN CORNER [0.02, 0.44, 0.08, 0.50] (for ears/neck!)
-    # (Already filled with pure skin_light!)
+    # REGION 3: BRUSHED-STEEL FOREHEAD PLATE & BOLD SHINOBI COIL CREST
     # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # REGION 3: BRUSHED-STEEL FOREHEAD PLATE & ORIGINAL FOX-COIL CREST
-    #           [0.52, 0.02, 0.98, 0.18]
-    # ------------------------------------------------------------------
-    draw_linear_grad(img, (0.52, 0.02, 0.98, 0.18), (226, 234, 244), (162, 174, 192))
-    draw.polygon([p(0.57, 0.02), p(0.64, 0.02), p(0.58, 0.18), p(0.53, 0.18)], fill=(248, 251, 255, 195))
-    draw.polygon([p(0.83, 0.02), p(0.87, 0.02), p(0.82, 0.18), p(0.79, 0.18)], fill=(244, 249, 255, 165))
-    draw.rectangle([p(0.525, 0.025), p(0.975, 0.175)], outline=(34, 40, 54, 255), width=8)
-    for rx in (0.555, 0.945):
-        for ry in (0.055, 0.145):
-            r_px = 13
+    draw_linear_grad(img, (0.52, 0.02, 0.98, 0.18), (234, 240, 248), (166, 178, 196))
+    draw.polygon([p(0.57, 0.02), p(0.64, 0.02), p(0.58, 0.18), p(0.53, 0.18)], fill=(252, 254, 255, 210))
+    draw.polygon([p(0.83, 0.02), p(0.87, 0.02), p(0.82, 0.18), p(0.79, 0.18)], fill=(248, 252, 255, 180))
+    draw.rectangle([p(0.525, 0.025), p(0.975, 0.175)], outline=(24, 28, 40, 255), width=9)
+    # Iconic 6 steel rivets (3 left, 3 right)
+    for rx in (0.552, 0.948):
+        for ry in (0.048, 0.100, 0.152):
+            r_px = 11
             cx_px, cy_px = p(rx, ry)
-            draw.ellipse([cx_px - r_px, cy_px - r_px, cx_px + r_px, cy_px + r_px], fill=(124, 134, 152, 255), outline=(30, 36, 48, 255), width=4)
+            draw.ellipse([cx_px - r_px, cy_px - r_px, cx_px + r_px, cy_px + r_px], fill=(116, 126, 146, 255), outline=(22, 26, 36, 255), width=4)
     c_px, c_py = p(0.75, 0.100)
-    draw_original_fox_coil_crest(draw, c_px, c_py, int(0.052 * S))
+    draw_original_fox_coil_crest(draw, c_px, c_py, int(0.058 * S))
 
     # ------------------------------------------------------------------
     # REGION 4: SMOOTH CURVED ANIME EYES CUTOUTS (TRANSPARENT ALPHA!)
-    #           Left Eye [0.54, 0.20, 0.74, 0.36] | Right Eye [0.76, 0.20, 0.96, 0.36]
     # ------------------------------------------------------------------
     draw.rectangle([p(0.52, 0.19), p(0.98, 0.38)], fill=(0, 0, 0, 0))
     draw_curved_anime_eye(img, (0.54, 0.20, 0.74, 0.36), side=-1, transformed=transformed)
@@ -276,52 +267,48 @@ def paint_atlas(out_path: str, transformed: bool):
     draw = ImageDraw.Draw(img)
 
     # ------------------------------------------------------------------
-    # REGION 5: NAVY HEADBAND CLOTH [0.52, 0.39, 0.74, 0.58]
+    # REGION 5: ICONIC NARUTO ROYAL-NAVY / SHINOBI HEADBAND CLOTH
     # ------------------------------------------------------------------
-    draw_linear_grad(img, (0.52, 0.39, 0.74, 0.58), (56, 74, 128), (30, 42, 78))
-    draw.line([p(0.52, 0.415), p(0.74, 0.415)], fill=(88, 110, 172, 255), width=5)
-    draw.line([p(0.52, 0.555), p(0.74, 0.555)], fill=(18, 26, 52, 255), width=6)
+    draw_linear_grad(img, (0.52, 0.39, 0.74, 0.58), (34, 62, 134), (16, 30, 74))
+    draw.line([p(0.52, 0.415), p(0.74, 0.415)], fill=(68, 108, 198, 255), width=5)
+    draw.line([p(0.52, 0.555), p(0.74, 0.555)], fill=(10, 18, 44, 255), width=6)
 
     # ------------------------------------------------------------------
-    # REGION 6: CLEAN GOLDEN SHONEN HAIR GRADIENT [0.02, 0.52, 0.48, 0.98]
-    #           Smooth warm root-to-tip cel gradient (NO ugly tip stripe!)
+    # REGION 6: PURE VIBRANT SUNNY NARUTO-BLONDE YELLOW HAIR GRADIENT!
     # ------------------------------------------------------------------
     if transformed:
-        # Blazing fiery Nine-Tail flame hair: crimson-orange root -> bright gold mid -> glowing pale-gold tip
-        draw_linear_grad(img, (0.02, 0.52, 0.48, 0.72), (255, 240, 152), (255, 162, 30))
-        draw_linear_grad(img, (0.02, 0.72, 0.48, 0.98), (255, 162, 30), (206, 54, 16))
+        draw_linear_grad(img, (0.02, 0.52, 0.48, 0.72), (255, 250, 172), (255, 182, 34))
+        draw_linear_grad(img, (0.02, 0.72, 0.48, 0.98), (255, 182, 34), (228, 68, 16))
     else:
-        # Matched to 01_kitsu_master_turnaround.png GOLDEN HAIR cel ramp:
-        # Shadow #B45A16 -> Base #F29824 -> Highlight #FFD260 (clean smooth root-to-tip gradient!)
-        draw_linear_grad(img, (0.02, 0.52, 0.48, 0.70), (255, 214, 96), (242, 152, 34))
-        draw_linear_grad(img, (0.02, 0.70, 0.48, 0.98), (242, 152, 34), (186, 98, 22))
-        # Subtle delicate warm anime highlight sheen along mid-strand (soft, NOT a hard band!)
+        # Pure bright Naruto sunny-blonde yellow (#FFF052 -> #FFD41C -> #E09E14)!
+        draw_linear_grad(img, (0.02, 0.52, 0.48, 0.70), (255, 244, 92), (255, 214, 28))
+        draw_linear_grad(img, (0.02, 0.70, 0.48, 0.98), (255, 214, 28), (226, 162, 18))
         sheen = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-        ImageDraw.Draw(sheen).rectangle([p(0.02, 0.64), p(0.48, 0.69)], fill=(255, 236, 152, 105))
-        sheen = sheen.filter(ImageFilter.GaussianBlur(radius=28))
+        ImageDraw.Draw(sheen).rectangle([p(0.02, 0.58), p(0.48, 0.68)], fill=(255, 255, 206, 165))
+        sheen = sheen.filter(ImageFilter.GaussianBlur(radius=22))
         img.alpha_composite(sheen)
         draw = ImageDraw.Draw(img)
 
     # ------------------------------------------------------------------
-    # REGION 7: VERMILION & CHARCOAL HIGH-COLLARED SHINOBI JACKET [0.52, 0.60, 0.98, 0.98]
-    #           Crisp narrow metallic zipper + gold fox-flame clasp + charcoal inner lapel
+    # REGION 7: ICONIC SHIPPUDEN ORANGE & JET-BLACK HIGH-COLLAR SHINOBI JACKET!
     # ------------------------------------------------------------------
-    c_hi = (238, 86, 36) if not transformed else (255, 104, 32)
-    c_lo = (188, 56, 24) if not transformed else (216, 58, 18)
+    c_hi = (255, 112, 28) if not transformed else (255, 128, 36)
+    c_lo = (224, 72, 18) if not transformed else (238, 76, 18)
     draw_linear_grad(img, (0.52, 0.67, 0.98, 0.98), c_hi, c_lo)
-    # Charcoal inner lining (top band)
-    draw.rectangle([p(0.52, 0.60), p(0.98, 0.675)], fill=(34, 38, 50, 255))
-    # Crisp charcoal outer piping trim along collar lip & lower trim
-    draw.rectangle([p(0.52, 0.668), p(0.98, 0.684)], fill=(24, 26, 36, 255))
-    draw.rectangle([p(0.52, 0.922), p(0.98, 0.946)], fill=(34, 38, 50, 255))
-    # Narrow, sleek vertical silver front zipper at u=0.75 (3x slimmer than draft 1!)
-    draw.rectangle([p(0.741, 0.67), p(0.759, 0.98)], fill=(34, 38, 50, 255))
-    draw.rectangle([p(0.745, 0.675), p(0.755, 0.98)], fill=(208, 216, 228, 255))
+    # Iconic jet-black upper shoulder & high collar rim band (classic Shippuden track jacket!)
+    draw.rectangle([p(0.52, 0.60), p(0.98, 0.735)], fill=(24, 26, 34, 255))
+    # Crisp bright white inner lapel edge highlight
+    draw.rectangle([p(0.52, 0.652), p(0.98, 0.668)], fill=(242, 244, 248, 255))
+    # Crisp black piping between black upper collar and vibrant orange lower jacket + bottom hem
+    draw.rectangle([p(0.52, 0.735), p(0.98, 0.752)], fill=(14, 16, 22, 255))
+    draw.rectangle([p(0.52, 0.922), p(0.98, 0.948)], fill=(24, 26, 34, 255))
+    # Clean sleek silver vertical front zipper at u=0.75
+    draw.rectangle([p(0.740, 0.665), p(0.760, 0.98)], fill=(22, 24, 32, 255))
+    draw.rectangle([p(0.745, 0.670), p(0.755, 0.98)], fill=(218, 224, 234, 255))
     for zt in range(16):
-        vy = 0.686 + zt * 0.018
+        vy = 0.684 + zt * 0.018
         draw.line([p(0.744, vy), p(0.756, vy)], fill=(64, 72, 88, 255), width=3)
-    # Sleek gold zipper pull tag
-    draw.polygon([p(0.750, 0.708), p(0.759, 0.725), p(0.750, 0.746), p(0.741, 0.725)], fill=(255, 208, 86, 255), outline=(36, 24, 18, 255))
+    draw.polygon([p(0.750, 0.708), p(0.760, 0.728), p(0.750, 0.748), p(0.740, 0.728)], fill=(255, 222, 88, 255), outline=(28, 22, 18, 255))
 
     final = img.resize((1024, 1024), Image.Resampling.LANCZOS)
     final.save(out_path, "PNG", optimize=True)

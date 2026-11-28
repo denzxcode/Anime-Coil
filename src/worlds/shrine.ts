@@ -8,16 +8,154 @@ import { pilotAssets } from '../pilot-assets';
 const TORII_GLYPHS = ['神', '火', '星', '風', '空', '月', '龍', '狐'] as const;
 
 /**
- * Generates the authored Wet Kyoto Slate Courtyard Floor texture matched directly to:
- *   - 05_torii_courtyard_architecture_layout.png
- *   - 06_torii_modular_assets_breakdown.png (Panel 05 Sacred Medallion & Panel 04 Drain/Curb)
- *   - 07_torii_materials_lighting_atmosphere.png (18%-30% dark slate luminance for 85%-100% orb/coil contrast!)
+ * Infinite-Resolution Analytical GLSL Wet Kyoto Slate Courtyard Shader!
+ * Eliminates stretched bitmap blur completely: crisp concentric hand-cut flagstones,
+ * micro stone grain, damp moss seams, live shimmering rain puddles, flush cardinal
+ * iron drainage grates with warm lantern reflections, and perimeter crimson leaf drift.
  */
-function createKyotoCourtyardTexture(mobile: boolean): THREE.Texture {
+function createKyotoFlagstoneMaterial(b: WorldBuilder) {
+  const uTime = { value: 0 };
+  const uFlash = { value: 0 };
+  const mat = b.material(new THREE.ShaderMaterial({
+    uniforms: {
+      uTime,
+      uFlash,
+      uRadius: { value: RADIUS },
+    },
+    vertexShader: `
+      varying vec2 vWorldXZ;
+      void main() {
+        vec4 lp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp;
+        #endif
+        vec4 wp = modelMatrix * lp;
+        vWorldXZ = wp.xz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uFlash;
+      uniform float uRadius;
+      varying vec2 vWorldXZ;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      void main() {
+        vec2 pos = vWorldXZ;
+        float r = length(pos);
+        float ang = atan(pos.y, pos.x); // -pi..pi
+
+        // Concentric hand-cut Kyoto slate flagstones (crisp at ANY camera zoom!)
+        float ringWidth = 5.4;
+        float rInner = 14.8;
+        float ringF = max(0.0, (r - rInner) / ringWidth);
+        float ringIdx = floor(ringF);
+        float ringLocal = fract(ringF);
+
+        float ringMidR = rInner + (ringIdx + 0.5) * ringWidth;
+        float segCount = max(14.0, floor((6.2831853 * ringMidR) / 7.8));
+        float stagger = mod(ringIdx, 2.0) * 0.5;
+        float angNorm = (ang + 3.14159265) / 6.2831853;
+        float segF = angNorm * segCount + stagger;
+        float segIdx = floor(mod(segF, segCount));
+        float segLocal = fract(segF);
+
+        float tileSeed = hash21(vec2(ringIdx * 17.3, segIdx * 31.7));
+        float grain = noise(pos * 0.65) * 0.55 + noise(pos * 2.4) * 0.30 + noise(pos * 7.5) * 0.15;
+
+        // Crisp bevel & mortar grout lines (zero pixelation!)
+        float radEdge = min(ringLocal, 1.0 - ringLocal) * ringWidth;
+        float arcEdge = min(segLocal, 1.0 - segLocal) * (6.2831853 * ringMidR / segCount);
+        float edgeDist = min(radEdge, arcEdge);
+        float grout = 1.0 - smoothstep(0.08, 0.24, edgeDist);
+        float bevelHi = smoothstep(0.18, 0.36, edgeDist) * (1.0 - smoothstep(0.36, 0.72, edgeDist));
+
+        // Damp Kyoto slate palette (18%-30% luminance so coils & orbs pop cleanly!)
+        vec3 slateDark = vec3(0.085, 0.105, 0.165);
+        vec3 slateMid  = vec3(0.135, 0.165, 0.240);
+        vec3 slateTile = mix(slateDark, slateMid, tileSeed * 0.7 + grain * 0.3);
+        slateTile += vec3(0.032, 0.042, 0.064) * bevelHi;
+
+        // Organic damp Kyoto moss growing selectively in mortar seams
+        float mossNoise = noise(pos * 0.14 + vec2(3.1, 7.4));
+        float mossMask = grout * smoothstep(0.46, 0.78, mossNoise + smoothstep(82.0, 114.0, r) * 0.38);
+        vec3 mortarCol = mix(vec3(0.028, 0.036, 0.062), vec3(0.11, 0.23, 0.14), mossMask);
+        vec3 col = mix(slateTile, mortarCol, grout);
+
+        // Specular rainwater puddles with subtle living twilight shimmer!
+        float puddleMask = smoothstep(0.56, 0.74, noise(pos * 0.075 + vec2(11.2, 4.7)) + (1.0 - grout) * 0.08);
+        float ripple = sin(r * 1.4 - uTime * 2.2 + noise(pos * 0.4) * 4.0) * 0.5 + 0.5;
+        vec3 skyRefl = mix(vec3(0.16, 0.22, 0.38), vec3(0.34, 0.26, 0.48), ripple * 0.35);
+        col = mix(col, skyRefl, puddleMask * 0.28 * (1.0 - grout * 0.7));
+
+        // Four Cardinal Recessed Iron Drainage Channels (N / E / S / W) — razor sharp!
+        float axisDist = min(abs(pos.x), abs(pos.y));
+        float inDrainZone = step(rInner + 0.6, r) * step(r, uRadius - 1.2);
+        if (inDrainZone > 0.5 && axisDist < 2.6) {
+          float curb = smoothstep(2.6, 2.35, axisDist) * smoothstep(1.45, 1.70, axisDist);
+          float channel = smoothstep(1.55, 1.38, axisDist);
+          float along = abs(pos.x) < abs(pos.y) ? abs(pos.y) : abs(pos.x);
+          float slat = smoothstep(0.28, 0.36, abs(fract(along * 0.72) - 0.5));
+          float waterFlow = 0.65 + 0.35 * sin(along * 0.9 - uTime * 3.4);
+          vec3 ironCol = vec3(0.11, 0.14, 0.21);
+          vec3 warmWater = mix(vec3(0.08, 0.10, 0.16), vec3(0.62, 0.34, 0.14), (0.35 + smoothstep(60.0, uRadius, r) * 0.55) * waterFlow);
+          col = mix(col, vec3(0.17, 0.21, 0.30), curb);
+          col = mix(col, mix(warmWater, ironCol, slat * 0.82), channel);
+        }
+
+        // Warm 8-Lantern Octagonal Perimeter Bounce Light + North Torii Glow!
+        float octAngle = mod(ang + 3.14159265 + 0.392699, 0.78539816) - 0.392699;
+        vec2 lanternPos = vec2(cos(octAngle), sin(octAngle)) * (uRadius - 2.0);
+        float lDist = length(vec2(r * cos(octAngle), r * sin(octAngle)) - lanternPos);
+        float lanternGlow = exp(-lDist * 0.085) * (0.65 + 0.35 * puddleMask);
+        col += vec3(0.62, 0.32, 0.11) * lanternGlow * 0.42;
+
+        // Subtle mossy granite perimeter curb band right along R = 112..115.5
+        float outerCurb = smoothstep(uRadius - 3.4, uRadius - 2.6, r);
+        float curbMoss = smoothstep(0.38, 0.75, noise(pos * 0.35));
+        vec3 curbCol = mix(vec3(0.20, 0.24, 0.31), vec3(0.15, 0.29, 0.17), curbMoss * 0.72);
+        col = mix(col, curbCol, outerCurb);
+        // Subtle warm crimson sanctuary boundary accent line right at R = 114.6
+        float edgeGlow = exp(-abs(r - (uRadius - 0.45)) * 2.2);
+        col += vec3(0.75, 0.22, 0.12) * edgeGlow * 0.55;
+
+        // Subtle warm bounce during ultimate detonation
+        col += vec3(0.35, 0.14, 0.06) * uFlash;
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  }));
+  return { mat, uTime, uFlash };
+}
+
+/**
+ * Dedicated ULTRA-SHARP 1024px Central Bronze Kitsune-Lotus Sanctuary Medallion Texture
+ * mapped ONLY onto R = 14.8u (35 px/world-unit — 8x higher resolution than the old floor!).
+ */
+function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
   const size = mobile ? 512 : 1024;
   if (typeof document === 'undefined') {
-    const px = new Uint8Array([32, 39, 54, 255]);
-    const tex = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(new Uint8Array([92, 74, 52, 255]), 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
   }
@@ -26,221 +164,118 @@ function createKyotoCourtyardTexture(mobile: boolean): THREE.Texture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    const tex = new THREE.DataTexture(new Uint8Array([32, 39, 54, 255]), 1, 1, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(new Uint8Array([92, 74, 52, 255]), 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
   }
 
   const cx = size * 0.5;
   const cy = size * 0.5;
-  const maxR = size * 0.495;
+  const R = size * 0.485;
 
-  // 1. Deep rain-darkened Kyoto slate base (#1b2231)
-  ctx.fillStyle = '#1b2231';
+  // Deep recessed granite surround ring
+  ctx.fillStyle = '#181e2c';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle deterministic hash
-  const hash = (a: number, b: number) => {
-    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
+  // Tarnished temple bronze base gradient with subtle verdigris patina outer ring
+  const bg = ctx.createRadialGradient(cx, cy, R * 0.06, cx, cy, R);
+  bg.addColorStop(0.0, '#5a4632');
+  bg.addColorStop(0.56, '#3e3329');
+  bg.addColorStop(0.82, '#2a3c3b');
+  bg.addColorStop(0.95, '#6e5538');
+  bg.addColorStop(1.0, '#222838');
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
 
-  // 2. Concentric rings of hand-cut Kyoto slate flagstones (18%-30% luminance!)
-  const ringCount = mobile ? 14 : 20;
-  const innerMedallionR = maxR * (14.5 / RADIUS);
-  const ringStep = (maxR - innerMedallionR) / ringCount;
-
-  for (let rIdx = 0; rIdx < ringCount; rIdx++) {
-    const r0 = innerMedallionR + rIdx * ringStep;
-    const r1 = r0 + ringStep;
-    const circumference = Math.PI * 2 * (r0 + ringStep * 0.5);
-    const stones = Math.max(12, Math.round(circumference / (ringStep * 1.55)));
-    const offset = (rIdx % 2) * (Math.PI / stones);
-
-    for (let s = 0; s < stones; s++) {
-      const a0 = offset + (s / stones) * Math.PI * 2;
-      const a1 = offset + ((s + 1) / stones) * Math.PI * 2;
-      const n = hash(rIdx * 19 + s, s * 7 + rIdx);
-      const wet = hash(rIdx * 5 + 3, s * 13 + 11) > 0.68;
-
-      // Keep slate cool dark indigo-slate so bright coils & orbs pop cleanly
-      const baseL = 29 + Math.floor(n * 15) + (wet ? 8 : 0);
-      const rCol = Math.min(62, baseL);
-      const gCol = Math.min(72, baseL + 6 + (wet ? 4 : 0));
-      const bCol = Math.min(92, baseL + 18 + (wet ? 8 : 0));
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, r1 - 1.2, a0 + 0.004, a1 - 0.004);
-      ctx.arc(cx, cy, r0 + 1.2, a1 - 0.004, a0 + 0.004, true);
-      ctx.closePath();
-      ctx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
-      ctx.fill();
-
-      // Subtle mossy dark mortar grout & subtle rainwater bevel rim
-      ctx.strokeStyle = n > 0.72 ? 'rgba(54, 78, 56, 0.52)' : 'rgba(13, 17, 26, 0.82)';
-      ctx.lineWidth = mobile ? 1.2 : 2.1;
-      ctx.stroke();
-
-      // Selective wet rainwater sheen glint on damp flagstones
-      if (wet) {
-        const am = 0.5 * (a0 + a1);
-        const rm = 0.5 * (r0 + r1);
-        ctx.fillStyle = 'rgba(128, 156, 206, 0.08)';
-        ctx.beginPath();
-        ctx.ellipse(cx + Math.cos(am) * rm, cy + Math.sin(am) * rm, ringStep * 0.42, ringStep * 0.24, am, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+  // Concentric engraved bronze sanctuary rings & sacred filigree ticks
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (const [frac, col, lw] of [
+    [0.95, '#191518', 7],
+    [0.91, '#b68d52', 5],
+    [0.78, '#201a18', 6],
+    [0.74, '#9a7542', 4],
+    [0.64, '#1b1718', 4],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, R * frac, 0, Math.PI * 2);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = mobile ? lw * 0.5 : lw;
+    ctx.stroke();
   }
 
-  // 3. Four Cardinal Flush Stone Drainage Channels (N / E / S / W) with iron grates & warm reflection!
-  const drainW = size * 0.024;
-  for (let d = 0; d < 4; d++) {
+  // 32 engraved radial compass notches + 8 cardinal diamond studs
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const major = i % 4 === 0;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * R * 0.78, Math.sin(a) * R * 0.78);
+    ctx.lineTo(Math.cos(a) * R * 0.90, Math.sin(a) * R * 0.90);
+    ctx.strokeStyle = major ? '#d8ad66' : '#6e5538';
+    ctx.lineWidth = mobile ? (major ? 4 : 2) : (major ? 8 : 3.5);
+    ctx.stroke();
+  }
+
+  // Crisp calligraphic 8-petal blooming lotus backdrop
+  for (let i = 0; i < 8; i++) {
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate((d * Math.PI) / 2);
-    // Flush stone curb lining the drain
-    ctx.fillStyle = '#2f384c';
-    ctx.fillRect(innerMedallionR * 1.04, -drainW * 0.72, maxR - innerMedallionR * 1.06, drainW * 1.44);
-    // Recessed dark wet iron channel
-    ctx.fillStyle = '#121622';
-    ctx.fillRect(innerMedallionR * 1.05, -drainW * 0.46, maxR - innerMedallionR * 1.08, drainW * 0.92);
-    // Warm amber reflection glow tracing the wet drain slats (05 & 07!)
-    const drainGrad = ctx.createLinearGradient(innerMedallionR, 0, maxR, 0);
-    drainGrad.addColorStop(0.0, 'rgba(255, 168, 72, 0.14)');
-    drainGrad.addColorStop(0.55, 'rgba(255, 148, 54, 0.18)');
-    drainGrad.addColorStop(1.0, 'rgba(255, 174, 82, 0.42)');
-    ctx.fillStyle = drainGrad;
-    ctx.fillRect(innerMedallionR * 1.05, -drainW * 0.34, maxR - innerMedallionR * 1.08, drainW * 0.68);
-    // Crisp transverse iron grate bars
-    ctx.fillStyle = '#242c3e';
-    const grateStep = mobile ? 5 : 9;
-    for (let gx = innerMedallionR * 1.08; gx < maxR - 4; gx += grateStep) {
-      ctx.fillRect(gx, -drainW * 0.48, mobile ? 2 : 3.2, drainW * 0.96);
-    }
+    ctx.rotate((i / 8) * Math.PI * 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -R * 0.24);
+    ctx.quadraticCurveTo(R * 0.14, -R * 0.44, 0, -R * 0.62);
+    ctx.quadraticCurveTo(-R * 0.14, -R * 0.44, 0, -R * 0.24);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(176, 134, 74, 0.36)' : 'rgba(128, 96, 54, 0.26)';
+    ctx.fill();
+    ctx.strokeStyle = '#241c17';
+    ctx.lineWidth = mobile ? 2 : 4;
+    ctx.stroke();
     ctx.restore();
   }
 
-  // 4. Flush Central Carved Granite & Tarnished Temple Bronze Kitsune-Lotus Sacred Medallion (R = 14.5u!)
-  ctx.save();
-  ctx.translate(cx, cy);
-  // Outer recessed dark granite collar
+  // Razor-sharp sculpted Kitsune Twin-Tail Crest Relief in center!
+  const mr = R * 0.48;
+  ctx.fillStyle = '#c49854';
+  ctx.strokeStyle = '#1b1512';
+  ctx.lineWidth = mobile ? 3 : 6;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0, innerMedallionR * 1.04, 0, Math.PI * 2);
-  ctx.fillStyle = '#252c3c';
-  ctx.fill();
-  ctx.lineWidth = mobile ? 2 : 4;
-  ctx.strokeStyle = '#141824';
-  ctx.stroke();
-
-  // Tarnished temple bronze disc with verdigris recesses
-  const medGrad = ctx.createRadialGradient(0, 0, innerMedallionR * 0.1, 0, 0, innerMedallionR);
-  medGrad.addColorStop(0.0, '#4f3f31');
-  medGrad.addColorStop(0.65, '#3b332c');
-  medGrad.addColorStop(0.88, '#2d3b3a'); // subtle verdigris patina ring!
-  medGrad.addColorStop(1.0, '#6c5337');
-  ctx.beginPath();
-  ctx.arc(0, 0, innerMedallionR * 0.94, 0, Math.PI * 2);
-  ctx.fillStyle = medGrad;
-  ctx.fill();
-
-  // Concentric engraved bronze sanctuary rings
-  for (const frac of [0.92, 0.78, 0.72]) {
-    ctx.beginPath();
-    ctx.arc(0, 0, innerMedallionR * frac, 0, Math.PI * 2);
-    ctx.strokeStyle = frac === 0.78 ? '#9c7848' : '#241e1b';
-    ctx.lineWidth = mobile ? 1.5 : 3;
-    ctx.stroke();
-  }
-  // 8-point subtle sacred compass ticks around outer bronze band
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * innerMedallionR * 0.78, Math.sin(a) * innerMedallionR * 0.78);
-    ctx.lineTo(Math.cos(a) * innerMedallionR * 0.91, Math.sin(a) * innerMedallionR * 0.91);
-    ctx.strokeStyle = i % 2 === 0 ? '#b68c52' : '#584836';
-    ctx.lineWidth = mobile ? 1.5 : 2.6;
-    ctx.stroke();
-  }
-  // Carved stylized Kitsune Fox & Lotus relief in center of bronze medallion!
-  const mr = innerMedallionR * 0.58;
-  ctx.fillStyle = '#9e7a49';
-  ctx.strokeStyle = '#231d19';
-  ctx.lineWidth = mobile ? 1.5 : 2.8;
-  // Stylized fox silhouette (pointed ears + sweeping snout + curled tail arc)
-  ctx.beginPath();
-  ctx.moveTo(-mr * 0.45, -mr * 0.12);
-  ctx.lineTo(-mr * 0.12, -mr * 0.34);
-  ctx.lineTo(-mr * 0.04, -mr * 0.76); // left ear
-  ctx.lineTo(mr * 0.16, -mr * 0.38);
-  ctx.lineTo(mr * 0.38, -mr * 0.68);  // right ear
-  ctx.lineTo(mr * 0.44, -mr * 0.16);
-  ctx.quadraticCurveTo(mr * 0.56, mr * 0.24, mr * 0.18, mr * 0.42);
-  ctx.quadraticCurveTo(-mr * 0.14, mr * 0.22, -mr * 0.45, -mr * 0.12);
+  ctx.moveTo(-mr * 0.52, -mr * 0.08);
+  ctx.lineTo(-mr * 0.14, -mr * 0.34);
+  ctx.lineTo(-mr * 0.04, -mr * 0.82); // left pointed kitsune ear
+  ctx.lineTo(mr * 0.15, -mr * 0.40);
+  ctx.lineTo(mr * 0.44, -mr * 0.74);  // right pointed kitsune ear
+  ctx.lineTo(mr * 0.48, -mr * 0.14);
+  ctx.quadraticCurveTo(mr * 0.64, mr * 0.28, mr * 0.20, mr * 0.48);
+  ctx.quadraticCurveTo(-mr * 0.16, mr * 0.28, -mr * 0.52, -mr * 0.08);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Blooming lotus petals at lower rim of medallion
-  for (let lp = -2; lp <= 2; lp++) {
-    ctx.save();
-    ctx.translate(0, mr * 0.68);
-    ctx.rotate(lp * 0.36);
-    ctx.beginPath();
-    ctx.ellipse(0, -mr * 0.14, mr * 0.13, mr * 0.28, 0, 0, Math.PI * 2);
-    ctx.fillStyle = lp === 0 ? '#b88f54' : '#8d6c40';
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
 
-  // 5. Swept Perimeter Carpets of Fallen Crimson, Scarlet & Amber Momiji Maple Leaves (r = 94..113)
-  const leafPalette = ['#b82b22', '#d84524', '#e86e28', '#d99630', '#8f221e'];
-  const leafCount = mobile ? 220 : 520;
-  for (let i = 0; i < leafCount; i++) {
-    const h1 = hash(i * 13.7, 4.1);
-    const h2 = hash(i * 7.3, 19.3);
-    const h3 = hash(i * 23.1, 2.9);
-    // Cluster leaves organically near octagonal corners & perimeter curb (keeping central arena clean!)
-    const a = h1 * Math.PI * 2;
-    const cornerPull = 0.5 + 0.5 * Math.cos(a * 8);
-    const rNorm = 0.80 + (1.0 - h2 * h2 * (0.42 + 0.58 * cornerPull)) * 0.18;
-    const lx = cx + Math.cos(a) * maxR * rNorm;
-    const ly = cy + Math.sin(a) * maxR * rNorm;
-    const lSize = (mobile ? 2.2 : 3.8) * (0.7 + h3 * 0.9);
-    ctx.save();
-    ctx.translate(lx, ly);
-    ctx.rotate(h3 * Math.PI * 2);
-    ctx.fillStyle = leafPalette[i % leafPalette.length];
-    ctx.beginPath();
-    ctx.moveTo(0, -lSize);
-    ctx.lineTo(lSize * 0.55, -lSize * 0.15);
-    ctx.lineTo(lSize * 0.9, lSize * 0.15);
-    ctx.lineTo(lSize * 0.25, lSize * 0.55);
-    ctx.lineTo(0, lSize * 0.95);
-    ctx.lineTo(-lSize * 0.25, lSize * 0.55);
-    ctx.lineTo(-lSize * 0.9, lSize * 0.15);
-    ctx.lineTo(-lSize * 0.55, -lSize * 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 6. Mossy Perimeter Curb Border Band right at the R = 115 edge
+  // Sharp inner engraved eye slit & nose highlight on bronze kitsune
+  ctx.fillStyle = '#261b14';
   ctx.beginPath();
-  ctx.arc(cx, cy, maxR * 0.992, 0, Math.PI * 2);
-  ctx.strokeStyle = '#3b533b';
+  ctx.moveTo(-mr * 0.06, -mr * 0.14);
+  ctx.lineTo(mr * 0.18, -mr * 0.22);
+  ctx.lineTo(mr * 0.08, -mr * 0.06);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sweeping yin-yang flame coil tail hugging bottom rim
+  ctx.beginPath();
+  ctx.arc(0, mr * 0.08, mr * 0.76, Math.PI * 0.18, Math.PI * 0.82);
+  ctx.strokeStyle = '#d4a65c';
   ctx.lineWidth = mobile ? 5 : 10;
+  ctx.lineCap = 'round';
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, maxR * 0.978, 0, Math.PI * 2);
-  ctx.strokeStyle = '#475162';
-  ctx.lineWidth = mobile ? 2 : 4;
-  ctx.stroke();
+
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -252,7 +287,6 @@ function buildTorii(b: WorldBuilder, parent: THREE.Group, scale = 1, glyph = '�
   const gold = '#f0be64';
   const span = 7.4 * scale;
   const h = 15.0 * scale;
-
   for (const side of [-1, 1]) {
     b.part(parent, 'cylinder', baseStone, side * span, 1.2 * scale, 0, 1.3 * scale, 2.4 * scale, 1.3 * scale, 'stone');
     b.part(parent, 'cylinder', lacquer, side * span, h * 0.52, 0, 0.88 * scale, h, 0.88 * scale, 'wood');
@@ -276,7 +310,25 @@ function buildLantern(b: WorldBuilder, parent: THREE.Group, scale = 1) {
   b.shadow(parent, 0, 0, 2.1 * scale, 2.1 * scale);
 }
 
-/** Kyoto twilight indigo-violet sky with swirling Crimson Eclipse ultimate reaction (04a Panel 1 & 3)! */
+/** Distant illuminated 5-story Kyoto Pagoda silhouette rising beyond the shrine walls for horizon depth! */
+function buildDistantPagoda(b: WorldBuilder, parent: THREE.Group, scale = 1) {
+  const wood = '#1a1e2d';
+  const roof = '#131926';
+  const glow = '#ffaa4a';
+  const tiers = 5;
+  for (let i = 0; i < tiers; i++) {
+    const s = (1 - i * 0.14) * scale;
+    const y = (i * 8.2 + 4.0) * scale;
+    b.box(parent, wood, 0, y, 0, 11 * s, 5.4 * scale, 11 * s, 'stone');
+    b.box(parent, glow, 0, y, 0, 11.4 * s, 2.2 * scale, 5.5 * s, 'glow');
+    b.box(parent, glow, 0, y, 0, 5.5 * s, 2.2 * scale, 11.4 * s, 'glow');
+    const eave = b.part(parent, 'cone', roof, 0, y + 4.0 * scale, 0, 11.8 * s, 3.6 * scale, 11.8 * s, 'roof');
+    eave.rotation.y = Math.PI / 4;
+  }
+  b.part(parent, 'cylinder', '#8f7248', 0, (tiers * 8.2 + 9.0) * scale, 0, 0.55 * scale, 11 * scale, 0.55 * scale, 'stone');
+}
+
+/** Kyoto twilight indigo-violet sky with brooding swirling Crimson Eclipse ultimate reaction! */
 function shrineSky(b: WorldBuilder) {
   const time = { value: 0 };
   const eclipse = { value: 0 };
@@ -294,7 +346,6 @@ function shrineSky(b: WorldBuilder) {
       void main(){
         vec3 d=normalize(direction);
         float height=max(0.,d.y);
-        // Deep brooding Kyoto twilight indigo-violet sky -> dramatic swirling Crimson Eclipse storm (linear RGB!)
         vec3 baseHorizon = vec3(0.036, 0.022, 0.068);
         vec3 baseZenith = vec3(0.008, 0.012, 0.038);
         vec3 eclipseHorizon = vec3(0.16, 0.018, 0.024);
@@ -303,7 +354,6 @@ function shrineSky(b: WorldBuilder) {
         float horizon = exp(-abs(d.y) * 8.5);
         c += mix(vec3(0.065, 0.026, 0.048), vec3(0.28, 0.045, 0.016), uEclipse) * horizon;
 
-        // High-contrast swirling twilight / crimson eclipse vortex clouds (04a Panel 1!)
         float swirlAng = atan(d.z, d.x) + uEclipse * (3.2 * (1.0 - height) + skyTime * 0.65);
         vec3 cloudPoint = vec3(cos(swirlAng), d.y * 1.4, sin(swirlAng)) * 4.2 + vec3(skyTime * 0.008, 0., skyTime * 0.004);
         float cloud = noise(cloudPoint) * 0.60 + noise(cloudPoint * 2.4) * 0.28 + noise(cloudPoint * 5.2) * 0.12;
@@ -325,7 +375,6 @@ function shrineSky(b: WorldBuilder) {
         float star = step(0.9980, hash(starGrid)) * pow(max(0., 1. - length(fract(d * 320.) - 0.5) * 2.), 6.);
         c += vec3(0.28, 0.32, 0.48) * star * smoothstep(0.14, 0.65, d.y) * (1. - cover * 0.85) * (1.0 - uEclipse * 0.75);
 
-        // Collapse ambient sky into stark ink-navy during Dead Silence Singularity (3.15s-3.35s)!
         c = mix(c, vec3(0.005, 0.007, 0.016), uBlackout);
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
@@ -356,7 +405,6 @@ function shrineSky(b: WorldBuilder) {
     const foxUlt = f.ultimate?.kind === 'fox' ? f.ultimate : undefined;
     if (foxUlt && !f.reducedMotion) {
       const t = foxUlt.time;
-      // Swirling crimson eclipse build (0.0 -> 3.15s), blackout singularity (3.15 -> 3.35s), fade out after blast
       const build = THREE.MathUtils.smoothstep(t, 0.0, 1.0) * (1.0 - THREE.MathUtils.smoothstep(t, 4.4, NUKE_DURATION));
       const sil = t >= 3.12 && t < 3.38 ? THREE.MathUtils.smoothstep(t, 3.12, 3.18) * (1.0 - THREE.MathUtils.smoothstep(t, 3.33, 3.38)) : 0;
       eclipse.value = build;
@@ -369,10 +417,11 @@ function shrineSky(b: WorldBuilder) {
 }
 
 /**
- * Atmospheric Layer matched to 07_torii_materials_lighting_atmosphere.png:
- *   A) Sparse 3D Drifting Autumn Momiji Maple Leaf Cards (fluttering gently, radially blasted during Fox Ult!)
- *   B) Warm Tungsten Lantern Reflection Pools on wet Kyoto slate + dynamic Fox Ult crimson bounce!
- *   C) Sparse Golden Ember / Firefly Motes rising softly around shrine eaves!
+ * Living Kyoto Courtyard Atmospheric Layer:
+ *   A) Swirling 3D Autumn Momiji Maple Leaves (dense near perimeter, levitating during Fox Ult!)
+ *   B) Swimming 3D Koi Fish orbiting gracefully inside moonlit perimeter shrine moat ponds (R = 119u)!
+ *   C) Warm Tungsten Lantern Reflection Pools on wet Kyoto slate + dynamic Fox Ult crimson bounce!
+ *   D) Twinkling Golden Spirit Fireflies / Embers drifting gently above courtyard!
  */
 export function shrineWeather(b: WorldBuilder) {
   const mobile = b.profile === 'mobile';
@@ -381,7 +430,7 @@ export function shrineWeather(b: WorldBuilder) {
   const phases = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const a = i * 2.39996;
-    const r = 14 + (i * 19) % 98;
+    const r = 12 + (i * 19) % 102;
     positions[i * 3] = Math.cos(a) * r;
     positions[i * 3 + 1] = (i * 0.67) % 20;
     positions[i * 3 + 2] = Math.sin(a) * r;
@@ -390,7 +439,7 @@ export function shrineWeather(b: WorldBuilder) {
   const emberGeo = b.geo(new THREE.BufferGeometry());
   emberGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   emberGeo.setAttribute('emberPhase', new THREE.BufferAttribute(phases, 1));
-  emberGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 112);
+  emberGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 115);
 
   const time = { value: 0 };
   const focus = { value: new THREE.Vector2() };
@@ -404,23 +453,24 @@ export function shrineWeather(b: WorldBuilder) {
       void main() {
         vec3 pos = position;
         pos.xz += emberFocus;
-        float speed = 1.15 + uLevitate * 4.8 + 0.35 * sin(emberPhase);
+        float speed = 1.05 + uLevitate * 5.0 + 0.35 * sin(emberPhase);
         float lift = mod(pos.y + emberTime * speed, 20.0);
-        pos.x += sin(emberTime * 0.85 + emberPhase) * (1.35 + uLevitate * 0.8);
-        pos.z += cos(emberTime * 0.72 + emberPhase * 1.3) * (1.35 + uLevitate * 0.8);
+        pos.x += sin(emberTime * 0.95 + emberPhase) * (1.8 + uLevitate * 0.8);
+        pos.z += cos(emberTime * 0.78 + emberPhase * 1.3) * (1.8 + uLevitate * 0.8);
         pos.y = lift;
-        vGlow = sin((lift / 20.0) * 3.14159265);
+        float twinkle = 0.55 + 0.45 * sin(emberTime * 3.8 + emberPhase * 5.0);
+        vGlow = sin((lift / 20.0) * 3.14159265) * twinkle;
         vPhase = emberPhase;
         vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-        gl_PointSize = clamp((3.2 + 2.0 * sin(emberPhase * 3.0) + uLevitate * 2.2) * (46.0 / max(12.0, -mv.z)), 1.5, 7.5);
+        gl_PointSize = clamp((4.2 + 2.4 * sin(emberPhase * 3.0) + uLevitate * 2.4) * (46.0 / max(12.0, -mv.z)), 2.0, 9.0);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `varying float vGlow; varying float vPhase;
       void main() {
         float d = length(gl_PointCoord - vec2(0.5));
-        float alpha = (1.0 - smoothstep(0.16, 0.5, d)) * vGlow * 0.62;
+        float alpha = (1.0 - smoothstep(0.12, 0.5, d)) * vGlow * 0.78;
         if (alpha < 0.01) discard;
-        vec3 col = mix(vec3(0.98, 0.42, 0.22), vec3(1.0, 0.84, 0.46), fract(vPhase * 1.7));
+        vec3 col = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.92, 0.52), fract(vPhase * 1.7));
         gl_FragColor = vec4(col, alpha);
       }`,
   }));
@@ -429,26 +479,26 @@ export function shrineWeather(b: WorldBuilder) {
   embers.frustumCulled = true;
   b.group.add(embers);
 
-  // Sparse 3D Drifting Autumn Momiji Maple Leaf Cards (07 Atmospheric Layer A!)
-  const leafCount = mobile ? 22 : 48;
+  // Rich 3D Drifting Autumn Momiji Maple Leaf Cards (fluttering organically!)
+  const leafCount = mobile ? 34 : 78;
   const leafShape = new THREE.Shape();
-  leafShape.moveTo(0, 0.46);
-  leafShape.lineTo(0.24, 0.14);
-  leafShape.lineTo(0.46, 0.08);
-  leafShape.lineTo(0.16, -0.14);
-  leafShape.lineTo(0.22, -0.44);
-  leafShape.lineTo(0, -0.26);
-  leafShape.lineTo(-0.22, -0.44);
-  leafShape.lineTo(-0.16, -0.14);
-  leafShape.lineTo(-0.46, 0.08);
-  leafShape.lineTo(-0.24, 0.14);
+  leafShape.moveTo(0, 0.50);
+  leafShape.lineTo(0.26, 0.16);
+  leafShape.lineTo(0.50, 0.08);
+  leafShape.lineTo(0.18, -0.15);
+  leafShape.lineTo(0.24, -0.46);
+  leafShape.lineTo(0, -0.28);
+  leafShape.lineTo(-0.24, -0.46);
+  leafShape.lineTo(-0.18, -0.15);
+  leafShape.lineTo(-0.50, 0.08);
+  leafShape.lineTo(-0.26, 0.16);
   leafShape.closePath();
   const leafGeo = b.geo(new THREE.ShapeGeometry(leafShape, 1));
   const leafMat = b.material(new THREE.MeshBasicMaterial({
     color: '#ffffff',
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.88,
     depthWrite: false,
   }));
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
@@ -456,54 +506,81 @@ export function shrineWeather(b: WorldBuilder) {
   leaves.frustumCulled = true;
   leaves.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 8, 0), RADIUS + 28);
   leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  const leafColors = ['#d83424', '#ee5c24', '#f2982c', '#b9261e'];
+  const leafColors = ['#e03220', '#f45e22', '#f7a428', '#bf221c'];
   for (let i = 0; i < leafCount; i++) {
     leaves.setColorAt(i, new THREE.Color(leafColors[i % leafColors.length]));
   }
   b.group.add(leaves);
 
+  // Living 3D Koi Fish swimming gently in the moonlit perimeter shrine moat (R = 119.5u, outside playable R = 115!)
+  const koiCount = mobile ? 8 : 16;
+  const koiGeo = b.geo(new THREE.ConeGeometry(0.45, 2.3, 6));
+  koiGeo.rotateX(Math.PI / 2);
+  const koiMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  const koi = new THREE.InstancedMesh(koiGeo, koiMat, koiCount);
+  koi.name = 'shrine-moat-koi';
+  koi.frustumCulled = true;
+  koi.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), RADIUS + 12);
+  koi.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const koiPalette = ['#ff5526', '#fff6e8', '#ffb838', '#ff3d22'];
+  for (let i = 0; i < koiCount; i++) {
+    koi.setColorAt(i, new THREE.Color(koiPalette[i % koiPalette.length]));
+  }
+  b.group.add(koi);
+
   const leafDummy = new THREE.Object3D();
-  const updateLeaves = (t: number, reduced: boolean, blastWave: number, blastX: number, blastZ: number, ultLift: number) => {
+  const updateLiving = (t: number, reduced: boolean, blastWave: number, blastX: number, blastZ: number, ultLift: number) => {
     for (let i = 0; i < leafCount; i++) {
       const seed = i * 2.399963;
-      const baseR = 26 + ((i * 31) % 86);
-      const a = seed + (reduced ? 0 : t * (0.045 + (i % 5) * 0.01));
-      let x = Math.cos(a) * baseR + (reduced ? 0 : Math.sin(t * 0.9 + i) * 3.5);
-      let z = Math.sin(a) * baseR + (reduced ? 0 : Math.cos(t * 0.75 + i * 1.3) * 3.5);
-      // Gentle downward autumn flutter normally; levitates UPWARD during Fox Ult Suspense (04a Panel 1)!
-      const cycle = ((i * 0.27) + (reduced ? 0 : t * (ultLift > 0.05 ? -0.32 : 0.075))) % 1;
+      const baseR = 20 + ((i * 29) % 94);
+      const a = seed + (reduced ? 0 : t * (0.048 + (i % 5) * 0.011));
+      let x = Math.cos(a) * baseR + (reduced ? 0 : Math.sin(t * 0.95 + i) * 3.8);
+      let z = Math.sin(a) * baseR + (reduced ? 0 : Math.cos(t * 0.78 + i * 1.3) * 3.8);
+      const cycle = ((i * 0.27) + (reduced ? 0 : t * (ultLift > 0.05 ? -0.34 : 0.078))) % 1;
       const norm = cycle < 0 ? cycle + 1 : cycle;
-      let y = 1.2 + (1.0 - norm) * 14.5 + ultLift * 4.2;
-
-      // Radial maple leaf outward gust on Fox Ult Detonation (04b Environmental Interaction Spec!)
+      let y = 0.8 + (1.0 - norm) * 14.8 + ultLift * 4.6;
       if (blastWave > 0.01 && !reduced) {
         const dx = x - blastX;
         const dz = z - blastZ;
         const dist = Math.hypot(dx, dz) || 1;
-        const push = blastWave * 28.0 * Math.exp(-dist * 0.015);
+        const push = blastWave * 32.0 * Math.exp(-dist * 0.014);
         x += (dx / dist) * push;
         z += (dz / dist) * push;
-        y += blastWave * 6.5;
+        y += blastWave * 7.2;
       }
-
       leafDummy.position.set(x, y, z);
       leafDummy.rotation.set(
-        reduced ? 0.5 : t * (1.2 + (i % 3) * 0.35) + i,
-        reduced ? i : t * (0.85 + (i % 4) * 0.25) + i * 0.7,
-        reduced ? 0.3 : Math.sin(t * 1.4 + i) * 0.9,
+        reduced ? 0.5 : t * (1.25 + (i % 3) * 0.35) + i,
+        reduced ? i : t * (0.9 + (i % 4) * 0.25) + i * 0.7,
+        reduced ? 0.3 : Math.sin(t * 1.5 + i) * 0.95,
       );
-      const s = 0.75 + (i % 4) * 0.22;
-      leafDummy.scale.setScalar(s);
+      leafDummy.scale.setScalar(0.82 + (i % 4) * 0.22);
       leafDummy.updateMatrix();
       leaves.setMatrixAt(i, leafDummy.matrix);
     }
     leaves.instanceMatrix.needsUpdate = true;
-  };
-  updateLeaves(0, true, 0, 0, 0, 0);
 
-  // Warm Tungsten Lantern Reflection Pools on wet perimeter slate + subtle cardinal drain glows!
+    for (let i = 0; i < koiCount; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const ka = (i / koiCount) * Math.PI * 2 + (reduced ? 0 : t * 0.036 * dir);
+      const kr = RADIUS + 4.4 + Math.sin(ka * 6 + i) * 1.2;
+      const kx = Math.cos(ka) * kr;
+      const kz = Math.sin(ka) * kr;
+      const heading = Math.atan2(-Math.sin(ka) * dir, Math.cos(ka) * dir);
+      const wiggle = reduced ? 0 : Math.sin(t * 7.5 + i * 1.9) * 0.16;
+      leafDummy.position.set(kx, -0.58, kz);
+      leafDummy.rotation.set(0, Math.PI * 0.5 - heading + wiggle, 0);
+      leafDummy.scale.set(0.95 + (i % 3) * 0.18, 0.75, 1.15 + (i % 2) * 0.2);
+      leafDummy.updateMatrix();
+      koi.setMatrixAt(i, leafDummy.matrix);
+    }
+    koi.instanceMatrix.needsUpdate = true;
+  };
+  updateLiving(0, true, 0, 0, 0, 0);
+
+  // Warm Tungsten Lantern Reflection Pools on wet perimeter slate!
   const shape = b.geo(new THREE.CircleGeometry(1, mobile ? 14 : 22));
-  const poolOpacity = { value: 0.26 };
+  const poolOpacity = { value: 0.28 };
   const sheen = b.material(new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -517,24 +594,22 @@ export function shrineWeather(b: WorldBuilder) {
   pools.name = 'shrine-lantern-reflections';
   pools.frustumCulled = true;
   const dummy = new THREE.Object3D();
-  // 8 octagonal perimeter lantern pools matching the 8 Ishi-doro stone lanterns!
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
     const r = RADIUS - 7;
     dummy.position.set(Math.cos(a) * r, -0.44, Math.sin(a) * r);
     dummy.rotation.set(-Math.PI / 2, 0, a);
-    dummy.scale.set(17, 17, 1);
+    dummy.scale.set(18, 18, 1);
     dummy.updateMatrix();
     pools.setMatrixAt(i, dummy.matrix);
-    pools.setColorAt(i, new THREE.Color('#ff9d42'));
+    pools.setColorAt(i, new THREE.Color('#ffa244'));
   }
-  // 4 warm cardinal drain-head pools + north Torii glow
   for (let i = 0; i < 4; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 2;
     const r = RADIUS - 11;
     dummy.position.set(Math.cos(a) * r, -0.44, Math.sin(a) * r);
     dummy.rotation.set(-Math.PI / 2, 0, a);
-    dummy.scale.set(i === 0 ? 22 : 13, i === 0 ? 15 : 13, 1);
+    dummy.scale.set(i === 0 ? 24 : 14, i === 0 ? 16 : 14, 1);
     dummy.updateMatrix();
     pools.setMatrixAt(8 + i, dummy.matrix);
     pools.setColorAt(8 + i, new THREE.Color(i === 0 ? '#ff8b3d' : '#f5a956'));
@@ -558,66 +633,176 @@ export function shrineWeather(b: WorldBuilder) {
     let bz = 0;
     if (foxUlt && !f.reducedMotion) {
       const ut = foxUlt.time;
-      // Levitate embers & leaves upward during Suspense/Compression (0.0 -> 3.15s)
       ultLift = ut < 3.15 ? THREE.MathUtils.smoothstep(ut, 0.0, 0.9) : 0;
-      // Lantern flicker/dim during Dead Silence (3.15 -> 3.35s), flare crimson-amber on Detonation (3.55s+)!
       if (ut >= 3.12 && ut < 3.38) {
         poolOpacity.value = 0.04;
       } else if (ut >= NUKE_BLAST) {
         const age = ut - NUKE_BLAST;
         blastWave = Math.max(0, 1.0 - age / 1.8);
-        poolOpacity.value = 0.26 + blastWave * 0.42;
+        poolOpacity.value = 0.28 + blastWave * 0.45;
         bx = foxUlt.impact.x;
         bz = foxUlt.impact.z;
       } else {
-        poolOpacity.value = 0.26 + Math.sin(t * 24) * 0.05;
+        poolOpacity.value = 0.28 + Math.sin(t * 24) * 0.05;
       }
     } else {
-      poolOpacity.value = 0.26;
+      poolOpacity.value = 0.28;
     }
     levitate.value = ultLift;
-    updateLeaves(t, f.reducedMotion, blastWave, bx, bz, ultLift);
+    updateLiving(t, f.reducedMotion, blastWave, bx, bz, ultLift);
   };
 }
 
 export function shrine(b: WorldBuilder) {
   const mobile = b.profile === 'mobile';
 
-  // 1. Dark Twilight Outer Surround Disk (outside R = 115)
-  const outsideRing = b.part(b.group, 'disk', '#121623', 0, -0.72, 0, 1, 1, 1, 'glow');
-  outsideRing.geometry = b.geo(new THREE.RingGeometry(RADIUS + 0.08, 2000, 96));
+  // 1. Dark Twilight Outer Surround Ground + Moonlit Shrine Moat Water Ring (R = 115.2..126)
+  const outsideRing = b.part(b.group, 'disk', '#0e1320', 0, -0.78, 0, 1, 1, 1, 'glow');
+  outsideRing.geometry = b.geo(new THREE.RingGeometry(RADIUS + 10.5, 2000, 96));
   outsideRing.rotation.x = -Math.PI / 2;
 
-  // 2. Authored Wet Kyoto Slate Courtyard Playable Floor (R = 115, 100% flat & non-blocking!)
-  const courtyardTex = b.texture(createKyotoCourtyardTexture(mobile));
-  const floorMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', map: courtyardTex }));
-  const floorGeo = b.geo(new THREE.CircleGeometry(RADIUS + 0.5, mobile ? 48 : 80));
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  const moatTime = { value: 0 };
+  const moatMat = b.material(new THREE.ShaderMaterial({
+    uniforms: { uTime: moatTime },
+    vertexShader: `
+      varying vec2 vW;
+      void main() {
+        vec4 lp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp;
+        #endif
+        vec4 wp = modelMatrix * lp;
+        vW = wp.xz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `uniform float uTime; varying vec2 vW;
+      void main() {
+        float r = length(vW);
+        float a = atan(vW.y, vW.x);
+        float rip = sin(r * 2.4 - uTime * 2.1 + sin(a * 12.0) * 1.4) * 0.5 + 0.5;
+        float spec = pow(rip, 4.0) * 0.24;
+        vec3 deep = vec3(0.032, 0.064, 0.125);
+        vec3 sheen = vec3(0.24, 0.36, 0.54);
+        vec3 col = mix(deep, sheen, rip * 0.28 + spec);
+        // Warm reflection along outer wall edge
+        col += vec3(0.32, 0.16, 0.06) * smoothstep(118.0, 125.0, r) * 0.35;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  const moatMesh = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 0.1, RADIUS + 11.0, mobile ? 48 : 80)), moatMat);
+  moatMesh.name = 'shrine-koi-moat';
+  moatMesh.rotation.x = -Math.PI / 2;
+  moatMesh.position.y = -0.64;
+  b.group.add(moatMesh);
+
+  // 2. INFINITE-RESOLUTION Procedural Analytical Wet Kyoto Slate Flagstone Floor (ZERO BLUR!)
+  const floorShader = createKyotoFlagstoneMaterial(b);
+  const floorGrp = new THREE.Group();
+  floorGrp.name = 'shrine-kyoto-courtyard-floor-group';
+  const floorMesh = new THREE.Mesh(b.geo(new THREE.CircleGeometry(RADIUS + 0.5, mobile ? 48 : 80)), floorShader.mat);
   floorMesh.name = 'shrine-kyoto-courtyard-floor';
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = -0.49;
-  b.group.add(floorMesh);
+  floorGrp.add(floorMesh);
+  b.group.add(floorGrp);
 
-  // Subtle perimeter evening mist ring strictly outside R = 115 (07 Atmospheric Layer B!)
+  b.moving(floorGrp, f => {
+    const t = f.reducedMotion ? 0 : f.time;
+    floorShader.uTime.value = t;
+    moatTime.value = t;
+    const ut = f.ultimate?.time ?? 0;
+    floorShader.uFlash.value = f.ultimate && !f.reducedMotion && ut >= NUKE_BLAST
+      ? Math.max(0, 1 - (ut - NUKE_BLAST) / 1.4)
+      : 0;
+  });
+
+  // 3. Dedicated ULTRA-SHARP 3D Inset Bronze Kitsune-Lotus Sanctuary Medallion (R = 14.8u ONLY!)
+  const medTex = b.texture(createSacredMedallionTexture(mobile));
+  const medMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', map: medTex }));
+  const medMesh = new THREE.Mesh(b.geo(new THREE.CircleGeometry(14.8, mobile ? 40 : 64)), medMat);
+  medMesh.name = 'shrine-central-medallion';
+  medMesh.rotation.x = -Math.PI / 2;
+  medMesh.position.y = -0.475;
+  b.group.add(medMesh);
+
+  // Crisp subtle 3D bronze collar rings framing the medallion flush on the slate
+  const bronzeRimMat = b.material(new THREE.MeshToonMaterial({ color: '#a8804a' }));
+  for (const [rad, tube] of [[14.85, 0.22], [11.2, 0.14]] as const) {
+    const ring = new THREE.Mesh(b.geo(new THREE.TorusGeometry(rad, tube, 6, mobile ? 36 : 64)), bronzeRimMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = -0.46;
+    b.group.add(ring);
+  }
+
+  // 4. Perimeter Evening Mist Ring strictly outside R = 115
   const mistMat = b.material(new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {},
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 lp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp;
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * lp;
+      }
+    `,
     fragmentShader: `varying vec2 vUv;
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
         float band = smoothstep(0.62, 0.78, r) * smoothstep(1.0, 0.80, r);
         float wisp = 0.65 + 0.35 * sin(atan(p.y, p.x) * 7.0 + r * 10.0);
-        gl_FragColor = vec4(0.24, 0.28, 0.44, band * wisp * 0.22);
+        gl_FragColor = vec4(0.24, 0.28, 0.44, band * wisp * 0.24);
       }`,
   }));
-  const mistMesh = new THREE.Mesh(b.geo(new THREE.PlaneGeometry((RADIUS + 62) * 2, (RADIUS + 62) * 2)), mistMat);
+  const mistMesh = new THREE.Mesh(b.geo(new THREE.PlaneGeometry((RADIUS + 64) * 2, (RADIUS + 64) * 2)), mistMat);
   mistMesh.name = 'shrine-perimeter-mist';
   mistMesh.rotation.x = -Math.PI / 2;
-  mistMesh.position.y = 0.6;
+  mistMesh.position.y = 0.65;
   b.group.add(mistMesh);
+
+  // 5. Volumetric Slanted Twilight Moonbeams descending softly near North Torii & Haiden
+  if (!mobile) {
+    const beamMat = b.material(new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {},
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 lp = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            lp = instanceMatrix * lp;
+          #endif
+          gl_Position = projectionMatrix * modelViewMatrix * lp;
+        }
+      `,
+      fragmentShader: `varying vec2 vUv;
+        void main() {
+          float hFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
+          float sFade = sin(vUv.x * 3.14159265);
+          gl_FragColor = vec4(0.55, 0.68, 0.96, hFade * sFade * sFade * 0.085);
+        }`,
+    }));
+    const beamGeo = b.geo(new THREE.CylinderGeometry(3.8, 12.5, 52, 16, 1, true));
+    for (const [bx, bz, tilt] of [[0, -(RADIUS + 18), 0.26], [88, -88, 0.24], [-86, -86, 0.28]] as const) {
+      const bm = new THREE.Mesh(beamGeo, beamMat);
+      bm.position.set(bx, 24, bz);
+      bm.rotation.set(tilt, 0, -0.18);
+      bm.name = 'shrine-moonbeam';
+      b.group.add(bm);
+    }
+  }
 
   // Spatial 90-degree quadrant clusters for frustum culling
   const quadrantFor = (angle: number) => {
@@ -630,7 +815,7 @@ export function shrine(b: WorldBuilder) {
     return b.cluster(g);
   });
 
-  // Load Modular Blender 5.2 Crimson Torii Courtyard v3 Kit (05 & 06)
+  // Load Modular Blender 5.2 Crimson Torii Courtyard v3 Kit
   const toriiProto = pilotAssets.shrinePart(b.profile, 'Shrine_Torii');
   const haidenProto = pilotAssets.shrinePart(b.profile, 'Shrine_Haiden');
   const chozuyaProto = pilotAssets.shrinePart(b.profile, 'Shrine_Chozuya');
@@ -638,20 +823,19 @@ export function shrine(b: WorldBuilder) {
   const wallProto = pilotAssets.shrinePart(b.profile, 'Shrine_Wall');
   const mapleProto = pilotAssets.shrinePart(b.profile, 'Shrine_Maple');
 
-  // A. HERO NORTH MYOJIN TORII GATE (flush atop granite stairs directly on North Axis, z = -134!)
+  // A. HERO NORTH MYOJIN TORII GATE + Cardinal Thresholds
   {
     const g = b.landmark('shrine-torii-0', 0, -(RADIUS + 19), 0);
     clusters[quadrantFor(-Math.PI / 2)].add(g);
     if (toriiProto) {
       g.userData.pilotBuilding = 'shrine-v3';
       const inst = b.imported(toriiProto, g);
-      inst.scale.setScalar(1.38);
+      inst.scale.setScalar(1.42);
       b.shadow(g, 0, 0, 14, 5.5);
     } else {
       buildTorii(b, g, 1.25, TORII_GLYPHS[0]);
     }
   }
-  // Cardinal East/South/West Secondary Torii Thresholds framing all 4 edges!
   for (let i = 1; i < 4; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 2;
     const r = RADIUS + 19;
@@ -660,28 +844,28 @@ export function shrine(b: WorldBuilder) {
     if (toriiProto) {
       g.userData.pilotBuilding = 'shrine-v3';
       const inst = b.imported(toriiProto, g);
-      inst.scale.setScalar(1.16);
+      inst.scale.setScalar(1.18);
       b.shadow(g, 0, 0, 12, 4.5);
     } else {
       buildTorii(b, g, 1.05, TORII_GLYPHS[i]);
     }
   }
 
-  // B. NORTHEAST HAIDEN WORSHIP HALL (angled gracefully toward central medallion — matches 05 Plan!)
+  // B. NORTHEAST HAIDEN WORSHIP HALL
   if (haidenProto) {
-    const a = -Math.PI / 4; // Northeast
+    const a = -Math.PI / 4;
     const r = RADIUS + 36;
     const haiden = b.landmark('shrine-haiden-main', Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a)));
     haiden.userData.pilotBuilding = 'shrine-v3';
     clusters[quadrantFor(a)].add(haiden);
     const inst = b.imported(haidenProto, haiden);
-    inst.scale.setScalar(1.24);
+    inst.scale.setScalar(1.26);
     b.shadow(haiden, 0, 0, 18, 12);
   }
 
-  // C. NORTHWEST CHOZUYA WATER PAVILION (matching 05 Plan!)
+  // C. NORTHWEST CHOZUYA WATER PAVILION
   if (chozuyaProto) {
-    const a = -Math.PI * 0.75; // Northwest
+    const a = -Math.PI * 0.75;
     const r = RADIUS + 25;
     const chozuya = b.landmark('shrine-chozuya-nw', Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a)));
     chozuya.userData.pilotBuilding = 'shrine-v3';
@@ -691,7 +875,7 @@ export function shrine(b: WorldBuilder) {
     b.shadow(chozuya, 0, 0, 7, 6);
   }
 
-  // D. 8 CARVED GRANITE ISHI-DORO STONE LANTERNS (at exact octagonal vertices, r = RADIUS + 12.5!)
+  // D. 8 CARVED GRANITE ISHI-DORO STONE LANTERNS
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) / 8) * Math.PI * 2;
     const r = RADIUS + 12.5;
@@ -699,24 +883,19 @@ export function shrine(b: WorldBuilder) {
     clusters[quadrantFor(a)].add(g);
     if (lanternProto) {
       const inst = b.imported(lanternProto, g);
-      inst.scale.setScalar(1.28);
+      inst.scale.setScalar(1.30);
       b.shadow(g, 0, 0, 2.4, 2.4);
     } else {
       buildLantern(b, g, 1.1);
     }
   }
 
-  // E. MOSSY ISHIGAKI STACKED STONE RETAINING WALLS framing the octagonal courtyard rim!
+  // E. MOSSY ISHIGAKI STACKED STONE RETAINING WALLS
   if (wallProto) {
     const wallCount = mobile ? 12 : 16;
     for (let i = 0; i < wallCount; i++) {
       const a = ((i + 0.5) / wallCount) * Math.PI * 2;
-      // Leave clean open threshold clearance directly behind the 4 cardinal Torii stairs!
-      const nearCardinal = Math.min(
-        Math.abs(Math.sin(a * 2)),
-        1,
-      );
-      if (nearCardinal < 0.22) continue;
+      if (Math.abs(Math.sin(a * 2)) < 0.22) continue;
       const r = RADIUS + 22.5;
       const g = b.landmark(`shrine-wall-${i}`, Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a)));
       clusters[quadrantFor(a)].add(g);
@@ -725,7 +904,7 @@ export function shrine(b: WorldBuilder) {
     }
   }
 
-  // F. SCULPTED AUTUMN MOMIJI JAPANESE MAPLES framing perimeter terraces (strictly >= RADIUS + 6.5!)
+  // F. SCULPTED AUTUMN MOMIJI JAPANESE MAPLES
   const groveCount = mobile ? 8 : 12;
   for (let i = 0; i < groveCount; i++) {
     const a = (i / groveCount) * Math.PI * 2 + 0.24;
@@ -734,7 +913,7 @@ export function shrine(b: WorldBuilder) {
     clusters[quadrantFor(a)].add(g);
     if (mapleProto) {
       const inst = b.imported(mapleProto, g);
-      const s = 1.18 + (i % 3) * 0.16;
+      const s = 1.22 + (i % 3) * 0.16;
       inst.scale.setScalar(s);
       b.shadow(g, 0, 0, 6 * s, 6 * s);
     } else {
@@ -746,14 +925,24 @@ export function shrine(b: WorldBuilder) {
     }
   }
 
-  // G. Subtle drifting twilight spirit lanterns orbiting high outside the wall
+  // G. DISTANT ILLUMINATED 5-STORY KYOTO PAGODAS rising beyond the autumn grove for dramatic horizon depth!
+  const pagodaAngles = mobile ? [-Math.PI * 0.62, -Math.PI * 0.34] : [-Math.PI * 0.64, -Math.PI * 0.34, Math.PI * 0.22, Math.PI * 0.78];
+  for (let i = 0; i < pagodaAngles.length; i++) {
+    const a = pagodaAngles[i];
+    const r = RADIUS + 88 + (i % 2) * 18;
+    const pGroup = b.landmark(`shrine-pagoda-${i}`, Math.cos(a) * r, Math.sin(a) * r, -a);
+    clusters[quadrantFor(a)].add(pGroup);
+    buildDistantPagoda(b, pGroup, 1.05 + (i % 2) * 0.25);
+  }
+
+  // H. Drifting Twilight Spirit Lanterns orbiting high outside the wall (6 mobile / 12 desktop)
   const spiritCount = mobile ? 6 : 12;
   b.backgroundActors += spiritCount;
   const spiritRoot = new THREE.Group();
   spiritRoot.name = 'shrine-spirit-lanterns';
   const lanternMesh = new THREE.InstancedMesh(
-    b.geo(new THREE.OctahedronGeometry(0.85, 0)),
-    b.material(new THREE.MeshBasicMaterial({ color: '#ffca72' })),
+    b.geo(new THREE.OctahedronGeometry(0.92, 0)),
+    b.material(new THREE.MeshBasicMaterial({ color: '#ffd27a' })),
     spiritCount,
   );
   lanternMesh.name = 'shrine-floating-lanterns';

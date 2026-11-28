@@ -399,20 +399,127 @@ function createSpiritDomeMaterial() {
   });
 }
 
-/** Pomu (Skybreaker): Cel-Shaded Manga Cloud-Billow Torus Crown (bold cream clouds + dark comic ink rim!). */
+/** High-subdivision 3D noise-displaced volumetric fireball / plasma / cloud / void core shader! */
+function createVolumetricCoreMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uAge: { value: 0 },
+      uKind: { value: 0 },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform float uAge;
+      uniform float uKind;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+      varying float vDisp;
+      float smoothTurb(vec3 p) {
+        float n = sin(p.x * 2.4 + uTime * 3.2) * cos(p.y * 2.2 - uTime * 2.6) * sin(p.z * 2.5 + uTime * 2.9);
+        n += 0.45 * sin(p.x * 4.5 - uTime * 4.1 + p.z * 3.8) * cos(p.y * 4.2 + uTime * 3.4);
+        return n;
+      }
+      void main() {
+        vec3 dir = normalize(position);
+        vLocalDir = dir;
+        float d = smoothTurb(dir * 1.65 + vec3(uKind * 1.7));
+        vDisp = d * 0.5 + 0.5;
+        float amp = uKind > 2.5 ? 0.045 : 0.082;
+        vec3 displaced = position + normal * (d * amp);
+        vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAge;
+      uniform float uKind;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+      varying float vDisp;
+      float fbm3(vec3 p) {
+        float a = sin(p.x * 4.1 + uTime * 4.5) * cos(p.y * 3.9 - uTime * 3.8) * sin(p.z * 4.3 + uTime * 4.1);
+        float b = sin(p.x * 8.6 - uTime * 6.2 + p.z * 7.2) * cos(p.y * 8.1 + uTime * 5.4);
+        float c = cos(p.x * 15.2 + p.y * 14.0 - p.z * 16.4 + uTime * 8.5);
+        return (a * 0.55 + b * 0.30 + c * 0.15) * 0.5 + 0.5;
+      }
+      void main() {
+        float life = clamp(uAge / 2.2, 0.0, 1.0);
+        float ndv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+        float fresnel = pow(1.0 - ndv, 1.45);
+        float heat = clamp(1.0 - life * 0.82, 0.0, 1.0);
+        float fade = smoothstep(0.0, 0.05, life) * smoothstep(1.0, 0.38, life);
+        float volNoise = fbm3(vLocalDir * 2.1 + vec3(uKind * 2.3));
+        float turb = mix(vDisp, volNoise, 0.65);
+
+        vec3 col;
+        float alpha = fade * (0.76 + fresnel * 0.24);
+        if (uKind < 0.5) {
+          // Kitsu (Fox): Blinding white-gold plasma -> roaring molten orange-crimson fire -> dark smoke billows
+          vec3 smoke = vec3(0.14, 0.05, 0.06);
+          vec3 fire = vec3(1.0, 0.34, 0.05);
+          vec3 hot = vec3(1.0, 0.96, 0.68);
+          float band = clamp(turb * 0.68 + ndv * 0.32 + heat * 0.35 - 0.18, 0.0, 1.0);
+          col = mix(smoke, fire * 1.38, smoothstep(0.18, 0.56, band));
+          col = mix(col, hot * 1.65, smoothstep(0.58, 0.90, band));
+        } else if (uKind < 1.5) {
+          // Kairo (Spirit Bomb): Blinding ice-white plasma core -> crackling electric cyan corona
+          vec3 deep = vec3(0.08, 0.48, 1.0);
+          vec3 cyan = vec3(0.32, 0.92, 1.0);
+          vec3 core = vec3(0.96, 1.0, 1.0);
+          float band = clamp(turb * 0.55 + ndv * 0.45 + heat * 0.25, 0.0, 1.0);
+          col = mix(deep, cyan * 1.38, smoothstep(0.2, 0.6, band));
+          col = mix(col, core * 1.65, smoothstep(0.62, 0.92, band));
+        } else if (uKind < 2.5) {
+          // Pomu (Skybreaker): Blinding manga flash -> smooth billowing ivory/crimson comic impact clouds
+          vec3 shadow = vec3(0.76, 0.68, 0.66);
+          vec3 cream = vec3(1.0, 0.97, 0.90);
+          vec3 crimson = vec3(0.96, 0.20, 0.28);
+          col = turb > 0.50 ? cream : shadow;
+          col = mix(col, crimson * 1.35, fresnel * heat * 0.8);
+          if (ndv < 0.20) col = vec3(0.08, 0.05, 0.10);
+        } else {
+          // Shiro (Hollow Purple): Pitch-black void singularity ringed by blazing violet-magenta lensing
+          vec3 blackVoid = vec3(0.012, 0.004, 0.028);
+          vec3 violet = vec3(0.62, 0.16, 1.0);
+          vec3 magenta = vec3(1.0, 0.28, 0.72);
+          col = mix(blackVoid, violet * 1.45, smoothstep(0.26, 0.70, fresnel + turb * 0.22));
+          col = mix(col, magenta * 1.75, smoothstep(0.62, 0.94, fresnel));
+        }
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+      }
+    `,
+  });
+}
+
+/** Pomu (Skybreaker): Smooth billowing 3D fBM-displaced Manga Cloud-Billow Torus Crown (ZERO blocky polygons!). */
 function createSkybreakerCloudMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: { uAge: { value: 0 } },
+    side: THREE.FrontSide,
+    uniforms: { uTime: { value: 0 }, uAge: { value: 0 } },
     vertexShader: `
+      uniform float uTime;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
+      varying float vPuff;
       void main() {
         vUv = uv;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float puff = sin(uv.x * 37.699 + uTime * 2.5) * cos(uv.y * 18.849 - uTime * 2.0) * 0.5 + 0.5;
+        float puff2 = sin(uv.x * 75.398 - uv.y * 12.566 + uTime * 4.0) * 0.5 + 0.5;
+        vPuff = puff * 0.7 + puff2 * 0.3;
+        vec3 displaced = position + normal * (vPuff * 0.16);
+        vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
         vViewPos = -mv.xyz;
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mv;
@@ -423,19 +530,22 @@ function createSkybreakerCloudMaterial() {
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
+      varying float vPuff;
       void main() {
         float life = clamp(uAge / 2.25, 0.0, 1.0);
         vec3 n = normalize(vNormalView);
         vec3 v = normalize(vViewPos);
-        float ndl = dot(n, normalize(vec3(0.4, 0.85, 0.35))) * 0.5 + 0.5;
+        float ndl = dot(n, normalize(vec3(0.35, 0.88, 0.32))) * 0.5 + 0.5;
         float ndv = abs(dot(n, v));
-        // 3-step cartoon cel shading + bold black manga ink rim!
-        vec3 cream = vec3(0.99, 0.96, 0.90);
-        vec3 warmShadow = vec3(0.84, 0.76, 0.72);
-        vec3 ink = vec3(0.08, 0.06, 0.11);
-        vec3 col = ndl > 0.58 ? cream : warmShadow;
-        if (ndv < 0.28) col = ink;
-        float alpha = smoothstep(0.0, 0.06, life) * smoothstep(1.0, 0.42, life) * 0.94;
+        // Smooth anime sakuga cloud shading with crisp dark outline rim
+        vec3 highlight = vec3(1.0, 0.98, 0.94);
+        vec3 mid = vec3(0.90, 0.85, 0.82);
+        vec3 shadow = vec3(0.68, 0.62, 0.66);
+        vec3 ink = vec3(0.09, 0.07, 0.13);
+        float lit = ndl * 0.7 + vPuff * 0.3;
+        vec3 col = lit > 0.68 ? highlight : (lit > 0.42 ? mid : shadow);
+        if (ndv < 0.24) col = ink;
+        float alpha = smoothstep(0.0, 0.05, life) * smoothstep(1.0, 0.45, life) * 0.94;
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -599,8 +709,27 @@ export class UltimateAftermath {
   private spiritDomeMat = createSpiritDomeMaterial();
   private spiritDomeMesh: THREE.Mesh;
 
-  // Pomu (Skybreaker) unique meshes
-  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.82, 0.24, 8, 18);
+  // Silky high-subdivision volumetric fBM-displaced fireball/plasma/cloud/void core + 24 crackling 3D lightning bolts!
+  private volumetricCoreGeo = new THREE.SphereGeometry(1.0, 44, 32);
+  private volumetricCoreMat = createVolumetricCoreMaterial();
+  private volumetricCoreMesh: THREE.Mesh;
+
+  private readonly lightningBoltCount = 24;
+  private readonly lightningSegsPerBolt = 6;
+  private lightningPos = new Float32Array(24 * 6 * 2 * 3);
+  private lightningGeo = new THREE.BufferGeometry();
+  private lightningMat = new THREE.LineBasicMaterial({
+    color: '#ffe57f',
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private lightningLines: THREE.LineSegments;
+  private lightningClock = 0;
+
+  // Pomu (Skybreaker) unique meshes — smooth high-res fBM displaced torus cloud ring (NO blocky facets!)
+  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.84, 0.28, 18, 48);
   private skyCloudOwnsGeo = true;
   private skyCloudMat = createSkybreakerCloudMaterial();
   private skyCloudMesh: THREE.Mesh;
@@ -666,6 +795,7 @@ export class UltimateAftermath {
     this.pillarMesh = new THREE.Mesh(this.pillarGeo, this.pillarMat);
     this.shockMesh = new THREE.Mesh(this.shockGeo, this.shockMat);
     this.shockMesh2 = new THREE.Mesh(this.shockGeo, this.shockMat2);
+    this.volumetricCoreMesh = new THREE.Mesh(this.volumetricCoreGeo, this.volumetricCoreMat);
     this.spiritBeamMesh = new THREE.Mesh(this.spiritBeamGeo, this.spiritBeamMat);
     this.spiritDomeMesh = new THREE.Mesh(this.spiritDomeGeo, this.spiritDomeMat);
     this.skyCloudMesh = new THREE.Mesh(this.skyCloudGeo, this.skyCloudMat);
@@ -674,10 +804,20 @@ export class UltimateAftermath {
     this.purpleHorizonMesh = new THREE.Mesh(this.purpleHorizonGeo, this.purpleHorizonMat);
     this.purpleRiftMesh = new THREE.Mesh(this.purpleRiftGeo, this.purpleRiftMat);
 
+    const lAttr = new THREE.BufferAttribute(this.lightningPos, 3);
+    lAttr.setUsage(THREE.DynamicDrawUsage);
+    this.lightningGeo.setAttribute('position', lAttr);
+    this.lightningGeo.setDrawRange(0, 0);
+    this.lightningLines = new THREE.LineSegments(this.lightningGeo, this.lightningMat);
+    this.lightningLines.visible = false;
+    this.lightningLines.frustumCulled = false;
+    this.lightningLines.renderOrder = 8;
+
     for (const m of [
       this.pillarMesh,
       this.shockMesh,
       this.shockMesh2,
+      this.volumetricCoreMesh,
       this.spiritBeamMesh,
       this.spiritDomeMesh,
       this.skyCloudMesh,
@@ -690,6 +830,7 @@ export class UltimateAftermath {
       m.renderOrder = 6;
     }
     this.shockMesh.renderOrder = this.shockMesh2.renderOrder = 5;
+    this.volumetricCoreMesh.renderOrder = 7;
 
     this.tailPlumePool = new THREE.InstancedMesh(this.tailPlumeGeo, this.tailPlumeMat, 9);
     this.tailPlumePool.count = 0;
@@ -702,6 +843,8 @@ export class UltimateAftermath {
       this.pillarMesh,
       this.shockMesh,
       this.shockMesh2,
+      this.volumetricCoreMesh,
+      this.lightningLines,
       this.tailPlumePool,
       this.spiritBeamMesh,
       this.spiritDomeMesh,
@@ -778,12 +921,7 @@ export class UltimateAftermath {
       this.spiritDomeMesh.geometry = this.spiritDomeGeo;
     }
     if (meshes.spiritShard) this.spiritShardGeo = meshes.spiritShard;
-    if (meshes.skybreakerCloudCrown && meshes.skybreakerCloudCrown !== this.skyCloudGeo) {
-      if (this.skyCloudOwnsGeo) this.skyCloudGeo.dispose();
-      this.skyCloudGeo = meshes.skybreakerCloudCrown;
-      this.skyCloudOwnsGeo = false;
-      this.skyCloudMesh.geometry = this.skyCloudGeo;
-    }
+    // Keep our high-subdivision fBM-displaced torus for Skybreaker's cloud ring (smoother & cleaner than low-poly spheres!)
     if (meshes.skybreakerShockCone && meshes.skybreakerShockCone !== this.skyConeGeo) {
       if (this.skyConeOwnsGeo) this.skyConeGeo.dispose();
       this.skyConeGeo = meshes.skybreakerShockCone;
@@ -815,6 +953,8 @@ export class UltimateAftermath {
     this.pillarMesh.visible = false;
     this.shockMesh.visible = false;
     this.shockMesh2.visible = false;
+    this.volumetricCoreMesh.visible = false;
+    this.lightningLines.visible = false;
     this.tailPlumePool.visible = false;
     this.tailPlumePool.count = 0;
     this.spiritBeamMesh.visible = false;
@@ -824,6 +964,37 @@ export class UltimateAftermath {
     this.skyBurstMesh.visible = false;
     this.purpleHorizonMesh.visible = false;
     this.purpleRiftMesh.visible = false;
+  }
+
+  private rebuildLightning(cx: number, cz: number, reach: number, seed: number) {
+    const bolts = this.profile === 'mobile' ? 12 : this.lightningBoltCount;
+    const segs = this.lightningSegsPerBolt;
+    let out = 0;
+    for (let b = 0; b < bolts; b++) {
+      const baseA = (b / bolts) * Math.PI * 2 + Math.sin(seed * 1.7 + b * 3.1) * 0.22;
+      const bReach = reach * (0.62 + ((b * 17 + seed) % 10) * 0.045);
+      const peakH = 8.0 + ((b * 13 + seed) % 9) * 2.8;
+      let px = cx + Math.cos(baseA) * 3.5;
+      let py = 3.5;
+      let pz = cz + Math.sin(baseA) * 3.5;
+      for (let s = 1; s <= segs; s++) {
+        const t = s / segs;
+        const jitterA = Math.sin(seed * 7.3 + b * 11.1 + s * 5.7) * 0.24 * (1 - t * 0.4);
+        const r = 3.5 + t * bReach;
+        const nx = cx + Math.cos(baseA + jitterA) * r;
+        const ny = Math.max(0.4, Math.sin(t * Math.PI) * peakH + Math.cos(seed * 4.1 + b * 9.3 + s * 3.3) * 3.2);
+        const nz = cz + Math.sin(baseA + jitterA) * r;
+        this.lightningPos[out++] = px;
+        this.lightningPos[out++] = py;
+        this.lightningPos[out++] = pz;
+        this.lightningPos[out++] = nx;
+        this.lightningPos[out++] = ny;
+        this.lightningPos[out++] = nz;
+        px = nx; py = ny; pz = nz;
+      }
+    }
+    this.lightningGeo.setDrawRange(0, bolts * segs * 2);
+    (this.lightningGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
   trigger(kind: CinematicKind, x: number, z: number, reducedMotion = false) {
@@ -848,6 +1019,23 @@ export class UltimateAftermath {
     this.sakugaAge = 0;
     this.sakugaKind = kind;
     this.sakugaOrigin.set(x, 0, z);
+    this.lightningClock = 0;
+
+    // Volumetric 3D fBM-displaced plasma/fire/cloud/void detonation core + 24 crackling 3D lightning arcs!
+    this.volumetricCoreMesh.position.set(x, kind === 'purple' ? 6.5 : 5.2, z);
+    this.volumetricCoreMesh.visible = true;
+    this.volumetricCoreMat.uniforms.uKind.value = KIND_INDEX[kind];
+    this.volumetricCoreMat.uniforms.uAge.value = 0;
+    this.volumetricCoreMat.uniforms.uTime.value = 0;
+    this.lightningMat.color.set(
+      kind === 'fox' ? '#ffdf6e'
+      : kind === 'spirit' ? '#70f4ff'
+      : kind === 'skybreaker' ? '#fff3d1'
+      : '#d56bff',
+    );
+    this.lightningMat.opacity = 0.96;
+    this.lightningLines.visible = true;
+    this.rebuildLightning(x, z, 24, 1);
 
     // Swap active debris pool mesh to match this ultimate's physical identity!
     const targetDebris =
@@ -970,7 +1158,33 @@ export class UltimateAftermath {
       if (pLife >= 1) {
         this.sakugaAge = -1;
         this.hideAllBlastMeshes();
-      } else if (this.sakugaKind === 'fox') {
+      } else {
+        // Update shared high-subdivision volumetric fBM core + crackling 3D lightning arcs for ALL 4 ultimates!
+        const coreLife = Math.min(1, this.sakugaAge / 2.2);
+        this.volumetricCoreMesh.visible = coreLife < 1;
+        this.volumetricCoreMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+        this.volumetricCoreMat.uniforms.uAge.value = this.sakugaAge;
+        const coreR = this.sakugaKind === 'purple'
+          ? (this.sakugaAge < 0.26
+            ? 20.0 - (this.sakugaAge / 0.26) * 14.0
+            : 6.0 + Math.pow((this.sakugaAge - 0.26) / 1.94, 0.45) * 28.0)
+          : (7.5 + Math.pow(coreLife, 0.44) * (this.sakugaKind === 'fox' ? 38.0 : 34.0));
+        this.volumetricCoreMesh.scale.set(coreR, coreR * (this.sakugaKind === 'skybreaker' ? 0.72 : 0.88), coreR);
+        this.volumetricCoreMesh.rotation.y = reducedMotion ? 0 : time * (this.sakugaKind === 'purple' ? -1.4 : 0.9);
+
+        const boltLife = Math.min(1, this.sakugaAge / 1.75);
+        this.lightningLines.visible = !reducedMotion && boltLife < 1;
+        if (this.lightningLines.visible) {
+          this.lightningMat.opacity = Math.max(0, (1.0 - boltLife * boltLife) * 0.96);
+          this.lightningClock += step;
+          if (this.lightningClock >= 0.048) {
+            this.lightningClock = 0;
+            const reach = 18.0 + Math.pow(boltLife, 0.48) * 86.0;
+            this.rebuildLightning(this.sakugaOrigin.x, this.sakugaOrigin.z, reach, seed + 1);
+          }
+        }
+
+        if (this.sakugaKind === 'fox') {
         // --- KITSU: 9 Arching Spectral Fox-Tail Plumes + Helical Fire Vortex + Double Map-Wide Mach Shockwaves ---
         this.pillarMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.pillarMat.uniforms.uAge.value = this.sakugaAge;
@@ -1035,6 +1249,7 @@ export class UltimateAftermath {
         this.shockMesh.scale.set(sR, (1.0 - sLife * 0.5) * 18.0, sR);
       } else if (this.sakugaKind === 'skybreaker') {
         // --- POMU: Cel-Shaded Manga Cloud-Billow Crown + Upward Pleated Slam Shock Cone + 3D Comic Starburst ---
+        this.skyCloudMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.skyCloudMat.uniforms.uAge.value = this.sakugaAge;
         this.skyConeMat.uniforms.uAge.value = this.sakugaAge;
         this.skyBurstMat.uniforms.uAge.value = this.sakugaAge;
@@ -1089,6 +1304,7 @@ export class UltimateAftermath {
           this.purpleRiftMesh.visible = false;
           this.shockMesh.visible = false;
         }
+      }
       }
     }
 
@@ -1225,6 +1441,10 @@ export class UltimateAftermath {
     this.purpleHorizonMat.dispose();
     if (this.purpleRiftOwnsGeo) this.purpleRiftGeo.dispose();
     this.purpleRiftMat.dispose();
+    this.volumetricCoreGeo.dispose();
+    this.volumetricCoreMat.dispose();
+    this.lightningGeo.dispose();
+    this.lightningMat.dispose();
     this.plumeGeo.dispose(); this.plumeMat.dispose(); this.plumePool.dispose();
     this.defaultDebrisGeo.dispose(); this.debrisMat.dispose(); this.debrisPool.dispose();
   }

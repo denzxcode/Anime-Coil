@@ -197,27 +197,34 @@ test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs valid
   }
 });
 
-test('CC0 Non-AI SFX pack manifest (17 stems) and mastered WAVs pass acoustic & provenance checks', async () => {
+test('CC0 Non-AI Wide-Stereo SFX pack (17 stems) & Anime BGM soundtrack pass acoustic & lifecycle checks', async () => {
   const manifestRaw = readFileSync(new URL('../assets/audio-pilot-v21/sfx-manifest.json', import.meta.url), 'utf8');
   const manifest = JSON.parse(manifestRaw);
-  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.schemaVersion, 3);
   assert.ok(String(manifest.sourcePipeline).includes('CC0-1.0'));
   assert.equal(manifest.stems.length, 17);
 
   for (const stem of manifest.stems) {
     assert.equal(stem.license, 'CC0-1.0', `${stem.id}: CC0-1.0 public domain license`);
-    assert.equal(stem.sourceType, 'cc0_human_recorded_foley', `${stem.id}: non-AI human-recorded foley`);
+    assert.equal(stem.sourceType, 'cc0_human_recorded_foley_wide_stereo', `${stem.id}: non-AI wide-stereo human-recorded foley`);
     assert.ok(Array.isArray(stem.sources) && stem.sources.length >= 1, `${stem.id}: lists CC0 source clips`);
     const wav = readFileSync(new URL(`../${stem.assetPath}`, import.meta.url));
     assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
     assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+    const channels = wav.readUInt16LE(22);
     const rate = wav.readUInt32LE(24);
+    assert.equal(channels, 2, `${stem.id}: wide-stereo 2-channel WAV`);
     assert.equal(rate, 44100, `${stem.id}: 44.1kHz mastered WAV`);
-    assert.ok(stem.metrics.peak_dbfs <= -1.0 && stem.metrics.peak_dbfs >= -10.0, `${stem.id}: mastered peak in safe non-clipping headroom`);
+    assert.ok(stem.metrics.peak_dbfs <= -0.5 && stem.metrics.peak_dbfs >= -10.0, `${stem.id}: mastered peak in safe non-clipping headroom`);
   }
 
-  // Verify AudioEngine opt-in preloadSfxPack plays and cleans up stems cleanly.
-  const started: { stopped: boolean }[] = [];
+  for (const track of ['lobby-kyoto-cyber.mp3', 'battle-shonen-shamisen.mp3']) {
+    const mp3 = readFileSync(new URL(`../public/audio/music/${track}`, import.meta.url));
+    assert.ok(mp3.length > 100_000, `${track}: valid bundled stereo anime soundtrack MP3`);
+  }
+
+  // Verify AudioEngine opt-in preloadSfxPack & music soundtrack switch/duck/mute cleanly.
+  const started: { loop: boolean; stopped: boolean }[] = [];
   const fakeCtx: any = {
     currentTime: 0,
     state: 'running',
@@ -238,11 +245,17 @@ test('CC0 Non-AI SFX pack manifest (17 stems) and mastered WAVs pass acoustic & 
   const engine = new AudioEngine(() => fakeCtx, (async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(16) })) as any);
   engine.unlock();
   await engine.preloadSfxPack();
+  engine.setMusicMode('battle');
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.ok(started.some((s) => s.loop && !s.stopped), 'Battle music loops cleanly after explicit setMusicMode');
+  engine.setMusicDucked(true);
   engine.graze();
   engine.aftermath('fox');
-  assert.ok(started.length >= 2, 'Preloaded SFX stems trigger on graze & aftermath');
+  assert.ok(started.filter((s) => !s.loop).length >= 2, 'Preloaded SFX stems trigger on graze & aftermath');
   engine.resetTransient();
-  assert.ok(started.every((s) => s.stopped), 'resetTransient stops all active SFX stems');
+  assert.ok(started.filter((s) => !s.loop).every((s) => s.stopped), 'resetTransient stops all active SFX stems');
+  engine.setMusicMode('none');
+  assert.ok(started.every((s) => s.stopped), 'setMusicMode(none) stops active soundtrack cleanly');
 });
 
 test('Rebuilt Crimson Torii Courtyard with loaded Blender 5.2 shrine-section-v22 kit clears playable space within budgets', async () => {

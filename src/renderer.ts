@@ -171,10 +171,14 @@ export class GameRenderer {
       if (e.type === 'blast' && arena.cinematic) {
         cinematicImpactAnchor(arena.cinematic.kind, arena.cinematic.impact, arena.player, this.ultimateAnchor);
         this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
+        if (!this.visualFrame.reducedMotion) {
+          this.blastTrauma = 0.92;
+          this.blastFovKick = 11.5;
+        }
       }
     }
   }
-  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
+  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.blastTrauma = 0; this.blastFovKick = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
   readonly boostMotion = new BoostMotion();
   private focus = new THREE.Vector3();
   private focusTarget = new THREE.Vector3();
@@ -185,6 +189,8 @@ export class GameRenderer {
   private boostCamera = 0;
   private microShake = 0;
   private microShakePeak = 0;
+  private blastTrauma = 0;
+  private blastFovKick = 0;
   private graphicsChoice: GraphicsChoice = 'auto';
   cameraAngle: CameraAngleChoice = 'classic';
   setCameraAngle(angle: CameraAngleChoice) { this.cameraAngle = angle; }
@@ -531,10 +537,10 @@ export class GameRenderer {
       dummy.position.set(px, py, pz);
       const s = (1 - t * 0.62) * 1.08;
       if (i % 1 === 0) {
-        lobbyPts.push(new THREE.Vector3(px, py + 0.08, pz));
-        // Substantial heroic lobby coil (no double-taper!) matching 01_kitsu_master_turnaround.png
-        const heroRad = (1.32 - t * 0.42);
-        const tailTaper = t > 0.88 ? Math.max(0.32, 1.0 - ((t - 0.88) / 0.12) ** 1.35 * 0.68) : 1.0;
+        lobbyPts.push(new THREE.Vector3(px, py + 0.14, pz));
+        // Plush heroic lobby coil (substantial girth!)
+        const heroRad = (1.58 - t * 0.36);
+        const tailTaper = t > 0.90 ? Math.max(0.42, 1.0 - ((t - 0.90) / 0.10) ** 1.3 * 0.58) : 1.0;
         lobbyRads.push(heroRad * tailTaper);
       }
       dummy.scale.set(s, s * 0.8, s);
@@ -673,8 +679,12 @@ export class GameRenderer {
     this.hero.visible = menu;
     this.food.visible = !menu;
     this.ring.visible = !menu;
-    const nextFov = menu ? 55 : this.boostMotion.fov(reducedMotion);
+    const nextFov = menu ? 55 : this.boostMotion.fov(reducedMotion) + (!reducedMotion && this.cinematicCameraEnabled ? this.blastFovKick : 0);
     if(Math.abs(nextFov-this.camera.fov)>.005) { this.camera.fov=nextFov; this.camera.updateProjectionMatrix(); }
+    if (!paused) {
+      if (this.blastTrauma > 0) this.blastTrauma = Math.max(0, this.blastTrauma - this.visualFrame.dt * 1.15);
+      if (this.blastFovKick > 0) this.blastFovKick = Math.max(0, this.blastFovKick - this.visualFrame.dt * 16.5);
+    }
 
     if (menu) {
       for (const v of this.visuals.values()) {
@@ -841,15 +851,16 @@ export class GameRenderer {
         const hx = s.x,
           hz = s.z;
         const size = serpentScale(s.mass);
-        v.head.scale.setScalar(size);
+        const headSize = s.character === 'ember' ? size * 1.14 : size;
+        v.head.scale.setScalar(headSize);
         const still = reducedMotion || s.frozen || !!arena.cinematic || s.active > 0 || !!s.charge;
-        v.head.position.set(hx, (.55 + breathing(time, s.id, s.boosting, still)) * size, hz);
+        v.head.position.set(hx, (.58 + breathing(time, s.id, s.boosting, still)) * size, hz);
         const elastic = !reducedMotion && !s.frozen && s.character === "cloud" && s.active > 0;
         const squash = elastic ? 1 + Math.sin(time * 11) * .12 : 1;
         const boostPose = s.id === 0 ? this.boostMotion.intensity : s.boosting ? 1 : 0;
         const foxPose = s.character === 'ember' && s.active > 0;
         const compression = reducedMotion ? 1 : 1 - boostPose * (foxPose ? .045 : .025);
-        v.head.scale.y = size * squash * compression;
+        v.head.scale.y = headSize * squash * compression;
         v.head.rotation.set(reducedMotion ? 0 : boostPose * (foxPose ? .16 : .08), Math.PI / 2 - s.angle, elastic ? THREE.MathUtils.clamp(angleDelta(s.previousAngle,s.angle) * 2,-.16,.16) : 0);
         v.headOutline.scale.copy(v.head.scale).multiplyScalar(1.006);
         v.headOutline.position.copy(v.head.position);
@@ -927,6 +938,13 @@ export class GameRenderer {
     if (!this.cinematicCameraEnabled && arena?.cinematic) {
       this.camera.position.copy(this.gameplayCameraPosition);
       this.camera.quaternion.copy(this.gameplayCameraRotation);
+      this.camera.updateMatrixWorld();
+    }
+    if (!menu && !reducedMotion && this.cinematicCameraEnabled && this.blastTrauma > 0.005) {
+      const tr = this.blastTrauma * this.blastTrauma;
+      this.camera.position.x += Math.sin(time * 74.0) * tr * 2.8;
+      this.camera.position.y += Math.cos(time * 63.0) * tr * 2.1;
+      this.camera.position.z += Math.sin(time * 89.0 + 1.3) * tr * 2.8;
       this.camera.updateMatrixWorld();
     }
     this.profiler.finish('effects',effectsStamp);

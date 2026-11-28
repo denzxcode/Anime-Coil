@@ -475,38 +475,36 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
     flare = 1.14 if transformed else 1.0
 
     blades = [
-        # --- FRONT BANGS framing the steel forehead plate cleanly (never covering crest!) ---
-        # Sweeping left & right temple side-bangs hugging cheeks
-        ([(-0.56, -0.68, 1.72), (-0.76, -0.66, 1.48), (-0.78, -0.54, 1.20), (-0.68, -0.44, 0.98)], 0.17, 0.065),
-        ([(0.56, -0.68, 1.72), (0.76, -0.66, 1.48), (0.78, -0.54, 1.20), (0.68, -0.44, 0.98)], 0.17, 0.065),
-        # Shorter dynamic upper bangs curving out from either side of headband crest
-        ([(-0.32, -0.74, 1.74), (-0.62, -0.84, 1.84 + up_boost * 0.4), (-0.96, -0.68, 1.94 + up_boost * 0.8), (-1.18, -0.46, 1.92 + up_boost)], 0.21, 0.075),
-        ([(0.32, -0.74, 1.74), (0.62, -0.84, 1.84 + up_boost * 0.4), (0.96, -0.68, 1.94 + up_boost * 0.8), (1.18, -0.46, 1.92 + up_boost)], 0.21, 0.075),
-        # Center-top energetic twin swoop bangs above crest plate (iconic shonen silhouette!)
-        ([(-0.08, -0.58, 1.84), (-0.28, -0.56, 2.12 + up_boost * 0.6), (-0.58, -0.32, 2.34 + up_boost), (-0.82, -0.02, 2.38 + up_boost * 1.2)], 0.24, 0.085),
-        ([(0.10, -0.56, 1.86), (0.28, -0.50, 2.18 + up_boost * 0.7), (0.58, -0.22, 2.40 + up_boost * 1.1), (0.86, 0.12, 2.44 + up_boost * 1.3)], 0.25, 0.088),
+        # --- ICONIC NARUTO-INSPIRED SHARP BLONDE FRAMING BANGS flanking forehead protector ---
+        ([(-0.52, -0.78, 1.72), (-0.72, -0.82, 1.44), (-0.78, -0.72, 1.14), (-0.66, -0.60, 0.88)], 0.16, 0.075),
+        ([(0.52, -0.78, 1.72), (0.72, -0.82, 1.44), (0.78, -0.72, 1.14), (0.66, -0.60, 0.88)], 0.16, 0.075),
+        # Classic spiky temple tufts poking sharply outward above ears (instant Naruto silhouette!)
+        ([(-0.56, -0.62, 1.78), (-0.96, -0.64, 1.94 + up_boost * 0.4), (-1.34, -0.46, 2.02 + up_boost * 0.8), (-1.58, -0.26, 1.96 + up_boost)], 0.20, 0.088),
+        ([(0.56, -0.62, 1.78), (0.96, -0.64, 1.94 + up_boost * 0.4), (1.34, -0.46, 2.02 + up_boost * 0.8), (1.58, -0.26, 1.96 + up_boost)], 0.20, 0.088),
+        # Bold center-front spiky blonde crown spikes bursting UP above headband plate!
+        ([(-0.22, -0.66, 1.80), (-0.34, -0.78, 2.16 + up_boost * 0.6), (-0.52, -0.62, 2.46 + up_boost), (-0.68, -0.36, 2.54 + up_boost * 1.2)], 0.22, 0.095),
+        ([(0.22, -0.66, 1.80), (0.34, -0.78, 2.16 + up_boost * 0.6), (0.52, -0.62, 2.46 + up_boost), (0.68, -0.36, 2.54 + up_boost * 1.2)], 0.22, 0.095),
+        ([(0.0, -0.64, 1.84), (0.02, -0.68, 2.24 + up_boost * 0.8), (0.06, -0.36, 2.60 + up_boost * 1.1), (0.10, 0.08, 2.66 + up_boost * 1.3)], 0.24, 0.105),
 
-        # --- HERO CROWN SPIKES sweeping gracefully back-upward (signature side & 48° profile!) ---
-        ([(0.0, -0.22, 1.94), (0.04, 0.08, 2.28 + up_boost * 0.8), (0.08, 0.56, 2.48 + up_boost * 1.2), (0.12, 1.06, 2.44 + up_boost * 1.4)], 0.28, 0.095),
-        ([(-0.34, -0.18, 1.90), (-0.64, 0.10, 2.20 + up_boost * 0.6), (-0.98, 0.46, 2.32 + up_boost), (-1.26, 0.78, 2.24 + up_boost * 1.1)], 0.25, 0.085),
-        ([(0.34, -0.18, 1.90), (0.64, 0.10, 2.20 + up_boost * 0.6), (0.98, 0.46, 2.32 + up_boost), (1.26, 0.78, 2.24 + up_boost * 1.1)], 0.25, 0.085),
+        # --- HERO SPIKY CROWN BURST (classic jagged anime burst visible from top-down 48°/60°!) ---
+        ([(0.0, -0.18, 1.96), (0.04, 0.16, 2.40 + up_boost * 0.8), (0.08, 0.66, 2.62 + up_boost * 1.2), (0.12, 1.16, 2.54 + up_boost * 1.4)], 0.26, 0.105),
+        ([(-0.36, -0.16, 1.92), (-0.70, 0.12, 2.30 + up_boost * 0.6), (-1.08, 0.48, 2.44 + up_boost), (-1.38, 0.80, 2.34 + up_boost * 1.1)], 0.23, 0.095),
+        ([(0.36, -0.16, 1.92), (0.70, 0.12, 2.30 + up_boost * 0.6), (1.08, 0.48, 2.44 + up_boost), (1.38, 0.80, 2.34 + up_boost * 1.1)], 0.23, 0.095),
 
-        # --- LATERAL FLARING ANIME SPIKES (framing Front & 3/4 silhouette cleanly!) ---
-        ([(-0.68, -0.02, 1.76), (-1.04, 0.16, 1.90 + up_boost * 0.4), (-1.36, 0.34, 1.96 + up_boost * 0.7), (-1.56, 0.50, 1.88 + up_boost * 0.8)], 0.23, 0.080),
-        ([(0.68, -0.02, 1.76), (1.04, 0.16, 1.90 + up_boost * 0.4), (1.36, 0.34, 1.96 + up_boost * 0.7), (1.56, 0.50, 1.88 + up_boost * 0.8)], 0.23, 0.080),
-        ([(-0.72, 0.22, 1.56), (-1.04, 0.44, 1.62), (-1.28, 0.68, 1.56), (-1.42, 0.86, 1.44)], 0.20, 0.072),
-        ([(0.72, 0.22, 1.56), (1.04, 0.44, 1.62), (1.28, 0.68, 1.56), (1.42, 0.86, 1.44)], 0.20, 0.072),
+        # --- LATERAL FLARING SPIKES ---
+        ([(-0.74, -0.02, 1.76), (-1.14, 0.16, 1.94 + up_boost * 0.4), (-1.48, 0.34, 2.02 + up_boost * 0.7), (-1.72, 0.50, 1.92 + up_boost * 0.8)], 0.21, 0.088),
+        ([(0.74, -0.02, 1.76), (1.14, 0.16, 1.94 + up_boost * 0.4), (1.48, 0.34, 2.02 + up_boost * 0.7), (1.72, 0.50, 1.92 + up_boost * 0.8)], 0.21, 0.088),
+        ([(-0.78, 0.24, 1.56), (-1.14, 0.46, 1.64), (-1.38, 0.70, 1.58), (-1.54, 0.88, 1.44)], 0.19, 0.078),
+        ([(0.78, 0.24, 1.56), (1.14, 0.46, 1.64), (1.38, 0.70, 1.58), (1.54, 0.88, 1.44)], 0.19, 0.078),
 
-        # --- REAR CROWN & NAPE LAYERED SPIKES (full Rear Ortho + Side Profile hair silhouette!) ---
-        ([(0.0, 0.34, 1.86), (0.0, 0.84, 2.02 + up_boost * 0.5), (0.0, 1.28, 1.98 + up_boost * 0.8), (0.0, 1.58, 1.82 + up_boost * 0.9)], 0.28, 0.095),
-        ([(-0.38, 0.36, 1.82), (-0.68, 0.80, 1.94 + up_boost * 0.4), (-0.96, 1.18, 1.88 + up_boost * 0.7), (-1.14, 1.44, 1.74 + up_boost * 0.8)], 0.24, 0.082),
-        ([(0.38, 0.36, 1.82), (0.68, 0.80, 1.94 + up_boost * 0.4), (0.96, 1.18, 1.88 + up_boost * 0.7), (1.14, 1.44, 1.74 + up_boost * 0.8)], 0.24, 0.082),
-        # Lower nape hair locks tucking behind ears above collar!
-        ([(-0.46, 0.64, 1.30), (-0.66, 0.92, 1.24), (-0.78, 1.12, 1.12)], 0.20, 0.070),
-        ([(0.46, 0.64, 1.30), (0.66, 0.92, 1.24), (0.78, 1.12, 1.12)], 0.20, 0.070),
-        # Clean anime sideburns framing the ears on Left & Right (matches 01 Side Profile!)
-        ([(-0.76, -0.16, 1.54), (-0.82, -0.14, 1.26), (-0.78, -0.10, 0.98)], 0.16, 0.055),
-        ([(0.76, -0.16, 1.54), (0.82, -0.14, 1.26), (0.78, -0.10, 0.98)], 0.16, 0.055),
+        # --- REAR CROWN & NAPE LAYERED SPIKES ---
+        ([(0.0, 0.36, 1.88), (0.0, 0.88, 2.08 + up_boost * 0.5), (0.0, 1.34, 2.02 + up_boost * 0.8), (0.0, 1.66, 1.84 + up_boost * 0.9)], 0.26, 0.100),
+        ([(-0.40, 0.38, 1.84), (-0.74, 0.84, 1.98 + up_boost * 0.4), (-1.04, 1.24, 1.90 + up_boost * 0.7), (-1.24, 1.52, 1.74 + up_boost * 0.8)], 0.22, 0.088),
+        ([(0.40, 0.38, 1.84), (0.74, 0.84, 1.98 + up_boost * 0.4), (1.04, 1.24, 1.90 + up_boost * 0.7), (1.24, 1.52, 1.74 + up_boost * 0.8)], 0.22, 0.088),
+        ([(-0.48, 0.66, 1.30), (-0.70, 0.96, 1.24), (-0.84, 1.18, 1.10)], 0.19, 0.072),
+        ([(0.48, 0.66, 1.30), (0.70, 0.96, 1.24), (0.84, 1.18, 1.10)], 0.19, 0.072),
+        ([(-0.84, -0.16, 1.54), (-0.90, -0.14, 1.26), (-0.86, -0.10, 0.96)], 0.16, 0.058),
+        ([(0.84, -0.16, 1.54), (0.90, -0.14, 1.26), (0.86, -0.10, 0.96)], 0.16, 0.058),
     ]
 
     for pts, w, th in blades:
@@ -632,12 +630,12 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
 
     segs = 28 if not mobile else 18
     profile_rings = [
-        (0.02, 1.08, 1.04, 0.00),   # broad plush shoulder base seamlessly joining chunky smooth coil body!
-        (0.24, 1.16, 1.10, 0.22),   # athletic padded shinobi shoulder flare
-        (0.48, 0.96, 0.92, 0.52),   # mid collar
-        (0.78, 1.00, 0.94, 0.82),   # bold upturned flared anime shinobi lapel rim!
-        (0.79, 0.90, 0.84, 0.92),   # inner lip bevel
-        (0.42, 0.54, 0.50, 1.00),   # deep charcoal inner lining around neck
+        (0.00, 1.22, 1.18, 0.00),   # thick athletic shoulder base flowing seamlessly into chunky coil!
+        (0.24, 1.28, 1.22, 0.22),   # broad padded Shippuden shinobi shoulders
+        (0.50, 1.06, 1.00, 0.52),   # mid collar
+        (0.80, 1.08, 1.02, 0.82),   # bold upturned flared black-and-orange shinobi lapel!
+        (0.81, 0.96, 0.90, 0.92),   # inner white-trimmed lip bevel
+        (0.42, 0.58, 0.54, 1.00),   # dark inner lining around neck
     ]
 
     v_rings = []

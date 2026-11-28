@@ -33,7 +33,7 @@ import {preloadLivingAssets} from './living-assets';
 import { preloadPilotAssets } from './pilot-assets';
 import { profileFor } from './worlds/types';
 import { AudioEngine } from "./audio";
-import { DEFAULT_AUDIO, loadAudio, saveAudio, type AudioChannel } from "./audio-settings";
+import { DEFAULT_AUDIO, DEFAULT_MUSIC_VOLUME, loadAudio, loadMusicVolume, saveAudio, saveMusicVolume, type AudioChannel } from "./audio-settings";
 import {
   getMap,
   loadMap,
@@ -117,6 +117,7 @@ let rebinding: Action | undefined;
 let practiceGuide: PracticeGuide | undefined;
 let matchFinalized = false;
 audio.prefs = loadAudio(mapStorage);
+audio.setMusicVolume(loadMusicVolume(mapStorage));
 let selectedMap: MapId = loadMap(mapStorage);
 function chooseMap(id: MapId, persist = true) {
   selectedMap = id;
@@ -332,6 +333,15 @@ document.querySelectorAll(".sound-toggle").forEach((b) =>
   }),
 );
 updateSound();
+const musicSlider = el<HTMLInputElement>("volume-music");
+musicSlider.value = String(Math.round(audio.musicVolume * 100));
+setText(el("value-music"), `${musicSlider.value}%`);
+musicSlider.addEventListener("input", () => {
+  audio.unlock();
+  audio.setMusicVolume(Number(musicSlider.value) / 100);
+  setText(el("value-music"), `${musicSlider.value}%`);
+  saveMusicVolume(audio.musicVolume, mapStorage);
+});
 for (const channel of ["effects", "voices"] as AudioChannel[]) {
   const slider = el<HTMLInputElement>(`volume-${channel}`);
   slider.value = String(Math.round(audio.prefs[channel] * 100));
@@ -424,7 +434,7 @@ document.querySelectorAll<HTMLButtonElement>('.settings-reset').forEach(button =
     if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
   }
   if (button.dataset.section === 'accessibility') { settings.motion = defaults.motion; settings.reducedFlashes = defaults.reducedFlashes; settings.cinematicCamera = defaults.cinematicCamera; motionPreference.userReduced = false; view.cinematicCameraEnabled = true; }
-  if (button.dataset.section === 'audio') { audio.enabled = DEFAULT_AUDIO.enabled; for (const channel of ['effects', 'voices'] as const) { audio.setVolume(channel, DEFAULT_AUDIO[channel]); el<HTMLInputElement>(`volume-${channel}`).value = String(Math.round(DEFAULT_AUDIO[channel] * 100)); setText(el(`value-${channel}`), `${Math.round(DEFAULT_AUDIO[channel] * 100)}%`); } saveAudio(audio.prefs, mapStorage); updateSound(); }
+  if (button.dataset.section === 'audio') { audio.enabled = DEFAULT_AUDIO.enabled; audio.setMusicVolume(DEFAULT_MUSIC_VOLUME); el<HTMLInputElement>('volume-music').value = String(Math.round(DEFAULT_MUSIC_VOLUME * 100)); setText(el('value-music'), `${Math.round(DEFAULT_MUSIC_VOLUME * 100)}%`); saveMusicVolume(DEFAULT_MUSIC_VOLUME, mapStorage); for (const channel of ['effects', 'voices'] as const) { audio.setVolume(channel, DEFAULT_AUDIO[channel]); el<HTMLInputElement>(`volume-${channel}`).value = String(Math.round(DEFAULT_AUDIO[channel] * 100)); setText(el(`value-${channel}`), `${Math.round(DEFAULT_AUDIO[channel] * 100)}%`); } saveAudio(audio.prefs, mapStorage); updateSound(); }
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
 installSettingsTabs(el<HTMLDialogElement>('settings-dialog'), () => {
@@ -465,8 +475,8 @@ el("voice-preview").onclick = () => {
   audio.unlock();
   audio.skill(selected);
 };
-window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
-window.addEventListener("keydown", () => audio.unlock(), { once: true });
+window.addEventListener("pointerdown", () => { audio.unlock(); if (screen === "menu") audio.setMusicMode("lobby"); }, { once: true });
+window.addEventListener("keydown", () => { audio.unlock(); if (screen === "menu") audio.setMusicMode("lobby"); }, { once: true });
 const FIGHTER_TAGS: Record<CharacterId, readonly [string, string, string]> = {
   ember: ['AGILE', 'SPIRIT', 'RUSH'],
   nova: ['ZONING', 'LANCE', 'KNOCK'],
@@ -596,6 +606,8 @@ function start(mode: MatchMode = selectedMode) {
   audio.resetTransient();
   audio.play("select");
   audio.setAmbience(true, selectedMap);
+  audio.setMusicDucked(false);
+  audio.setMusicMode("battle");
   if (mode === 'practice') { hudLifetime.dismissHint(); setText(el('toast'), ''); removeClasses(el('toast'), 'visible'); setHidden(el('toast'), true); }
   else showToast("Collect orbs. Avoid other snakes and the arena boundary.");
   if (view instanceof GameRenderer) view.resize();
@@ -639,6 +651,8 @@ function menu() {
   clearSkinPreview();
   finalizeMatch();
   audio.resetTransient();
+  audio.setMusicDucked(false);
+  audio.setMusicMode("lobby");
   screen = "menu";
   view.profiler.simulation.detach();
   arena = undefined;
@@ -676,6 +690,7 @@ function pause() {
   if (!arena || arena.state !== "playing") return;
   arena.state = "paused";
   audio.resetTransient();
+  audio.setMusicMode("none");
   speedWind.clear();
   clearInput();
   setHidden(el("pause-modal"), false);
@@ -689,6 +704,7 @@ function resume() {
   last = performance.now();
   setHidden(el("pause-modal"), true);
   if (!arena.cinematic) audio.setAmbience(true, selectedMap);
+  audio.setMusicMode("battle");
 
   canvas.focus({ preventScroll: true });
 }
@@ -1197,6 +1213,7 @@ function frame(now: number) {
   const currentBoost = arena && screen === 'game' ? boostKind(arena.player, arena.state === 'playing', !!arena.cinematic, false) : 'none';
   audio.setBoost(currentBoost === 'fox' || (currentBoost === 'normal' && (boostKey || boostPointer)), currentBoost === 'fox', view.boostMotion.intensity);
   audio.setAmbience(screen === 'game' && arena?.state === 'playing' && !arena.cinematic, selectedMap);
+  audio.setMusicDucked(screen === 'game' && !!arena?.cinematic);
   comboTracker.update(view.presentation.dt, view.presentation.paused || !!arena?.cinematic);
   if (grazeBannerRemaining > 0 && !view.presentation.paused) {
     grazeBannerRemaining = Math.max(0, grazeBannerRemaining - view.presentation.dt);

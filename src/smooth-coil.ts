@@ -59,25 +59,28 @@ function buildKitsuCoilTexture(transformed: boolean): THREE.Texture {
   // u ~ 0.5 = TOP dorsal spine (vermilion-orange), u ~ 0.0 / 1.0 = BOTTOM ventral belly (warm gold scutes!)
   const grad = ctx.createLinearGradient(0, 0, w, 0);
   if (transformed) {
-    grad.addColorStop(0.00, '#ffcf5c');
-    grad.addColorStop(0.16, '#f6a22c');
-    grad.addColorStop(0.24, '#2a222c');
-    grad.addColorStop(0.27, '#ff6a1a');
-    grad.addColorStop(0.50, '#ff8c24');
-    grad.addColorStop(0.73, '#ff6a1a');
-    grad.addColorStop(0.76, '#2a222c');
-    grad.addColorStop(0.84, '#f6a22c');
-    grad.addColorStop(1.00, '#ffcf5c');
+    grad.addColorStop(0.00, '#ffdf64');
+    grad.addColorStop(0.16, '#ffa828');
+    grad.addColorStop(0.24, '#1b1822');
+    grad.addColorStop(0.29, '#ff6c16');
+    grad.addColorStop(0.50, '#ff9824');
+    grad.addColorStop(0.71, '#ff6c16');
+    grad.addColorStop(0.76, '#1b1822');
+    grad.addColorStop(0.84, '#ffa828');
+    grad.addColorStop(1.00, '#ffdf64');
   } else {
-    grad.addColorStop(0.00, '#f7c55a');
-    grad.addColorStop(0.16, '#e5a33a');
-    grad.addColorStop(0.23, '#2b2d38');
-    grad.addColorStop(0.26, '#d94d22');
-    grad.addColorStop(0.50, '#ef6728');
-    grad.addColorStop(0.74, '#d94d22');
-    grad.addColorStop(0.77, '#2b2d38');
-    grad.addColorStop(0.84, '#e5a33a');
-    grad.addColorStop(1.00, '#f7c55a');
+    // Iconic Shippuden bright orange + jet-black shinobi flank stripes + golden belly!
+    grad.addColorStop(0.00, '#ffd15c');
+    grad.addColorStop(0.15, '#efa838');
+    grad.addColorStop(0.21, '#181a24');
+    grad.addColorStop(0.29, '#1c1f2b');
+    grad.addColorStop(0.32, '#f05c16');
+    grad.addColorStop(0.50, '#ff7b22');
+    grad.addColorStop(0.68, '#f05c16');
+    grad.addColorStop(0.71, '#1c1f2b');
+    grad.addColorStop(0.79, '#181a24');
+    grad.addColorStop(0.85, '#efa838');
+    grad.addColorStop(1.00, '#ffd15c');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
@@ -334,17 +337,16 @@ export class SmoothCoilMesh {
       const y = (0.56 + breathing(time - fIdx * 0.14, s.id, s.boosting, still)) * size;
       this.pts[r].set(x, y, z);
 
-      // Substantial heroic anime coil thickness (no double-tapering, no starved neck pinch!):
-      // Maintain full plush width through the whole body and only round-taper the final 10% tip.
+      // Plush, chunky, substantial anime coil girth (NEVER skinny/anorexic!)
       const tTail = r / Math.max(1, ringCount - 1);
-      const fullRad = 0.94 * size;
-      const tipTaper = tTail > 0.88 ? Math.max(0.32, 1.0 - ((tTail - 0.88) / 0.12) ** 1.35 * 0.68) : 1.0;
-      const shoulderSwell = r < 4 ? 1.0 + (1.0 - r / 4) * 0.12 : 1.0;
+      const fullRad = 1.16 * size;
+      const tipTaper = tTail > 0.90 ? Math.max(0.42, 1.0 - ((tTail - 0.90) / 0.10) ** 1.3 * 0.58) : 1.0;
+      const shoulderSwell = r < 4 ? 1.0 + (1.0 - r / 4) * 0.14 : 1.0;
       this.radii[r] = fullRad * tipTaper * shoulderSwell * compression;
     }
 
     if (this.transformed) this.cloakMat.uniforms.uTime.value = time;
-    this.writeTube(ringCount, 0.062 * size);
+    this.writeTube(ringCount, 0.068 * size);
   }
 
   private writeTube(ringCount: number, outlineOffset: number) {
@@ -367,8 +369,8 @@ export class SmoothCoilMesh {
       this.up.crossVectors(this.tan, this.right).normalize();
 
       const rx = this.radii[r];
-      const ry = rx * 0.94;
-      const vCoord = arcLen * 0.13;
+      const ry = rx * 0.98;
+      const vCoord = arcLen * 0.12;
 
       for (let s = 0; s <= RADIAL_SEGS; s++) {
         const u = s / RADIAL_SEGS;
