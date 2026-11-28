@@ -23,6 +23,7 @@ export class ArcadeRenderer {
   private trail: TrailId = 'original';
   private preview: BodySkinId | null = null;
   private hero: CharacterId = 'ember';
+  private map: import('./maps').MapId = 'shibuya';
   private ctx: CanvasRenderingContext2D;
   private floor = new Image();
   private faces = new Map<CharacterId, HTMLImageElement>();
@@ -38,6 +39,7 @@ export class ArcadeRenderer {
       this.faces.set(fighter.id, face);
     }
   }
+  setMap(id: import('./maps').MapId) { this.map = id; }
   setGraphicsChoice(choice: GraphicsChoice) { this.pixelRatio = choice === 'low' ? 1 : Math.min(devicePixelRatio, 2); }
   setCosmetics(skin: BodySkinId, trail: TrailId) { this.skin = skin; this.trail = trail; }
   setMenuSkinPreview(skin: BodySkinId | null) { this.preview = skin; }
@@ -121,9 +123,17 @@ export class ArcadeRenderer {
     this.x = p.x; this.z = p.z;
     this.zoom = Math.max(7, Math.min(w,h) / (54 + serpentScale(p.mass) * 5));
     ctx.translate(w/2,h/2); ctx.scale(this.zoom,this.zoom); ctx.translate(-this.x,-this.z);
-    ctx.fillStyle = '#1c2331'; ctx.beginPath(); ctx.arc(0,0,RADIUS,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = this.map === 'shrine' ? '#1c202e' : '#1c2331'; ctx.beginPath(); ctx.arc(0,0,RADIUS,0,Math.PI*2); ctx.fill();
     ctx.save(); ctx.clip();
-    if (this.floor.naturalWidth) {
+    if (this.map === 'shrine') {
+      ctx.strokeStyle = '#7c5347'; ctx.lineWidth = 0.6;
+      for (const r of [28, 62, 96]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.strokeStyle = '#5e4c53'; ctx.lineWidth = 0.35;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath(); ctx.moveTo(-Math.cos(a) * RADIUS, -Math.sin(a) * RADIUS); ctx.lineTo(Math.cos(a) * RADIUS, Math.sin(a) * RADIUS); ctx.stroke();
+      }
+    } else if (this.floor.naturalWidth) {
       ctx.drawImage(this.floor,-RADIUS,-RADIUS,RADIUS*2,RADIUS*2);
     } else {
       ctx.save(); ctx.rotate(-.48); ctx.fillStyle='#343c47';
@@ -131,7 +141,7 @@ export class ArcadeRenderer {
       ctx.restore();
     }
     ctx.restore();
-    ctx.beginPath(); ctx.arc(0,0,RADIUS,0,Math.PI*2); ctx.strokeStyle='#fd816a'; ctx.lineWidth=.4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,RADIUS,0,Math.PI*2); ctx.strokeStyle = this.map === 'shrine' ? '#ee6b5b' : '#fd816a'; ctx.lineWidth=.45; ctx.stroke();
     for(const orb of arena.food) {
       if(Math.abs(orb.x-this.x)>w/2/this.zoom+1 || Math.abs(orb.z-this.z)>h/2/this.zoom+1) continue;
       const r=orb.source === 'drop' ? .46 : .32;

@@ -1,25 +1,34 @@
 import type { CharacterId } from "./simulation";
 import type { UltimateCue, UltimateKind } from './ultimate-presentation';
+import type { MapId } from './maps';
 import {
   DEFAULT_AUDIO,
   volume,
   type AudioChannel,
   type AudioPreferences,
 } from "./audio-settings";
+
 type Clip = CharacterId | "purple" | "spirit" | "fox";
+
+// Japanese Yo pentatonic scale (D5 -> G6) for pleasant, non-fatiguing orb streaks.
+const YO_SCALE = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51, 1567.98] as const;
+
 export class AudioEngine {
   prefs: AudioPreferences = { ...DEFAULT_AUDIO };
   unavailable = false;
   missingClips = new Set<string>();
   private ctx?: AudioContext;
   private master?: GainNode;
+  private limiter?: DynamicsCompressorNode;
   private channels?: Record<AudioChannel, GainNode>;
   private buffers = new Map<Clip, Promise<AudioBuffer | undefined>>();
   private voice?: AudioBufferSourceNode;
   private effects = new Set<OscillatorNode>();
   private noise?: AudioBuffer;
   private wind?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode };
-  private whooshes = new Set<AudioBufferSourceNode>();
+  private ambience?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; map: MapId };
+  private boostWhooshes = new Set<AudioBufferSourceNode>();
+  private sfxBursts = new Set<AudioBufferSourceNode>();
   private boostActive = false;
   private windReleaseAt = 0;
   private lastFormImpact = 0;
@@ -27,30 +36,48 @@ export class AudioEngine {
   private hidden = false;
   private lastCollect = -1;
   private lastElimination = -1;
+  private lastChime = 0;
+
   constructor(
     private contextFactory: () => AudioContext = () => new AudioContext(),
     private fetcher: typeof fetch = (...args) => fetch(...args),
   ) {}
+
   get enabled() {
     return this.prefs.enabled;
   }
   set enabled(on: boolean) {
     this.prefs.enabled = on;
-    if (!on) { this.stopVoices(); this.stopBoost(true); }
+    if (!on) { this.stopVoices(); this.stopBoost(true); this.stopAmbience(); }
     this.applyVolumes();
   }
+
   setVolume(channel: AudioChannel, value: number) {
     this.prefs[channel] = volume(value, this.prefs[channel]);
-    if (channel === "voices" && value === 0) this.stopVoices();
-    if (channel === "effects" && this.prefs.effects === 0) this.stopBoost(true);
+    if (channel === "voices" && this.prefs.voices === 0) this.stopVoices();
+    if (channel === "effects" && this.prefs.effects === 0) { this.stopBoost(true); this.stopAmbience(); }
     this.applyVolumes();
   }
+
   unlock() {
     try {
       if (!this.ctx) {
         this.ctx = this.contextFactory();
         this.master = this.ctx.createGain();
-        this.master.connect(this.ctx.destination);
+        // Optional soft dynamics limiter prevents clipping in crowded fights & ultimates.
+        if (typeof this.ctx.createDynamicsCompressor === 'function') {
+          const comp = this.ctx.createDynamicsCompressor();
+          comp.threshold.setValueAtTime(-14, this.ctx.currentTime);
+          comp.knee.setValueAtTime(18, this.ctx.currentTime);
+          comp.ratio.setValueAtTime(6, this.ctx.currentTime);
+          comp.attack.setValueAtTime(0.004, this.ctx.currentTime);
+          comp.release.setValueAtTime(0.14, this.ctx.currentTime);
+          this.master.connect(comp);
+          comp.connect(this.ctx.destination);
+          this.limiter = comp;
+        } else {
+          this.master.connect(this.ctx.destination);
+        }
         this.channels = {
           effects: this.ctx.createGain(),
           voices: this.ctx.createGain(),
@@ -73,6 +100,7 @@ export class AudioEngine {
       this.unavailable = true;
     }
   }
+
   private load(clip: Clip): Promise<AudioBuffer | undefined> {
     if (!this.buffers.has(clip))
       this.buffers.set(
@@ -95,6 +123,7 @@ export class AudioEngine {
       );
     return this.buffers.get(clip)!;
   }
+
   private applyVolumes() {
     if (!this.ctx || !this.master || !this.channels) return;
     const t = this.ctx.currentTime;
@@ -110,6 +139,7 @@ export class AudioEngine {
       void this.ctx?.suspend().catch(() => {});
     } else void this.ctx?.resume().catch(() => {});
   }
+
   stopVoices() {
     this.voiceToken++;
     const old = this.voice;
@@ -123,10 +153,61 @@ export class AudioEngine {
     }
     this.applyVolumes();
   }
+
+  private stopAmbience() {
+    const amb = this.ambience;
+    this.ambience = undefined;
+    if (!amb) return;
+    amb.source.onended = null;
+    try { amb.source.stop(); } catch {}
+    amb.source.disconnect();
+    amb.filter.disconnect();
+    amb.gain.disconnect();
+  }
+
+  /** Subtle procedural match ambience (Shibuya night rain or Shrine night wind). Never runs on unlock(). */
+  setAmbience(active: boolean, map: MapId = 'shibuya') {
+    if (!active || !this.ctx || !this.channels || !this.enabled || this.hidden || this.prefs.effects === 0) {
+      this.stopAmbience();
+      return;
+    }
+    const t = this.ctx.currentTime;
+    if (this.ambience && this.ambience.map !== map) this.stopAmbience();
+    if (!this.ambience) {
+      const source = this.ctx.createBufferSource();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      source.buffer = this.noiseBuffer();
+      source.loop = true;
+      filter.type = map === 'shrine' ? 'bandpass' : 'lowpass';
+      filter.frequency.setValueAtTime(map === 'shrine' ? 420 : 620, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.setTargetAtTime(map === 'shrine' ? 0.011 : 0.014, t, 0.45);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.channels.effects);
+      source.start(t);
+      this.ambience = { source, filter, gain, map };
+      this.lastChime = t;
+    }
+    // Gentle nocturnal shrine wind-chime harmonic every ~9.5s in shrine mode
+    if (map === 'shrine' && t - this.lastChime > 9.5) {
+      this.lastChime = t;
+      this.tone(1174.66, 1170, 0.72, 0.011, 'sine');
+      this.tone(1760, 1752, 0.55, 0.006, 'sine', 0.08);
+    }
+  }
+
   resetTransient() {
     this.stopBoost(true);
+    this.stopAmbience();
     this.stopVoices();
     this.lastElimination = -1;
+    this.lastChime = 0;
+    for (const source of this.sfxBursts) {
+      try { source.stop(); } catch {}
+    }
+    this.sfxBursts.clear();
     for (const o of this.effects) {
       try {
         o.stop();
@@ -134,32 +215,53 @@ export class AudioEngine {
     }
     this.effects.clear();
   }
+
   private noiseBuffer() {
     if (this.noise) return this.noise;
     const ctx = this.ctx!;
     const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * .5), ctx.sampleRate);
     const samples = buffer.getChannelData(0);
     let seed = 47329;
-    for (let i = 0; i < samples.length; i++) { seed = (1664525 * seed + 1013904223) >>> 0; samples[i] = (seed / 2147483648 - 1) * .5; }
+    for (let i = 0; i < samples.length; i++) {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      samples[i] = (seed / 2147483648 - 1) * .5;
+    }
     this.noise = buffer;
     return buffer;
   }
-  private whoosh(fox: boolean) {
-    if (!this.ctx || !this.channels) return;
-    const t = this.ctx.currentTime;
-    const source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+
+  private noiseBurst(freqStart: number, freqEnd: number, duration: number, level: number, filterType: BiquadFilterType = 'bandpass', delay = 0, isBoost = false) {
+    if (!this.ctx || !this.channels || this.prefs.effects === 0) return;
+    const t = this.ctx.currentTime + delay;
+    const source = this.ctx.createBufferSource();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
     source.buffer = this.noiseBuffer();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(320, t);
-    filter.frequency.exponentialRampToValueAtTime(fox ? 1700 : 1300, t + .16);
-    gain.gain.setValueAtTime(.0001, t);
-    gain.gain.exponentialRampToValueAtTime(fox ? .085 : .06, t + .045);
-    gain.gain.exponentialRampToValueAtTime(.0001, t + .24);
-    source.connect(filter); filter.connect(gain); gain.connect(this.channels.effects);
-    this.whooshes.add(source);
-    source.onended = () => { this.whooshes.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); };
-    source.start(t); source.stop(t + .25);
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freqStart, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + duration);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(level, t + Math.min(0.035, duration * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.channels.effects);
+    const bucket = isBoost ? this.boostWhooshes : this.sfxBursts;
+    bucket.add(source);
+    source.onended = () => {
+      bucket.delete(source);
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    source.start(t);
+    source.stop(t + duration + 0.02);
   }
+
+  private whoosh(fox: boolean) {
+    this.noiseBurst(320, fox ? 1750 : 1300, 0.24, fox ? 0.085 : 0.06, 'bandpass', 0, true);
+  }
+
   private stopWindNow() {
     const wind = this.wind; this.wind = undefined; this.windReleaseAt = 0;
     if (!wind) return;
@@ -167,12 +269,13 @@ export class AudioEngine {
     try { wind.source.stop(); } catch {}
     wind.source.disconnect(); wind.filter.disconnect(); wind.gain.disconnect();
   }
+
   stopBoost(immediate = false) {
     this.boostActive = false;
     if (immediate) {
       this.stopWindNow();
-      for (const source of this.whooshes) { try { source.stop(); } catch {} }
-      this.whooshes.clear();
+      for (const source of this.boostWhooshes) { try { source.stop(); } catch {} }
+      this.boostWhooshes.clear();
       return;
     }
     if (this.wind && !this.windReleaseAt && this.ctx) {
@@ -180,6 +283,7 @@ export class AudioEngine {
       this.windReleaseAt = this.ctx.currentTime + .3;
     }
   }
+
   setBoost(active: boolean, fox: boolean, intensity: number) {
     if (!this.ctx || !this.channels || !this.enabled || this.hidden || this.prefs.effects === 0) { this.stopBoost(true); return; }
     if (!active) {
@@ -200,9 +304,45 @@ export class AudioEngine {
     this.windReleaseAt = 0;
     if (!this.boostActive) this.whoosh(fox);
     this.boostActive = true;
-    this.wind.filter.frequency.setTargetAtTime(fox ? 1100 : 830, t, .07);
-    this.wind.gain.gain.setTargetAtTime((fox ? .043 : .029) * Math.max(.3, Math.min(1, intensity)), t, .06);
+    this.wind.filter.frequency.setTargetAtTime(fox ? 1150 : 840, t, .07);
+    this.wind.gain.gain.setTargetAtTime((fox ? .044 : .03) * Math.max(.3, Math.min(1, intensity)), t, .06);
   }
+
+  /** Synchronized kinetic-loading chime; honors audio settings and skips silently if locked. */
+  loadingCue(stage: 'step' | 'ready') {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    if (stage === 'step') {
+      this.tone(440, 660, 0.08, 0.022, 'sine');
+    } else {
+      this.tone(587.33, 880, 0.16, 0.032, 'triangle');
+      this.tone(1174.66, 1318.51, 0.24, 0.02, 'sine', 0.05);
+      this.noiseBurst(900, 2400, 0.14, 0.024, 'bandpass');
+    }
+  }
+
+  /** Combo-scaled Yo pentatonic orb pickup sound with soft shimmer on dropped orbs. */
+  collect(streak = 0, isDrop = false) {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastCollect < 0.068) return;
+    this.lastCollect = t;
+    const noteIndex = Math.min(YO_SCALE.length - 1, Math.max(0, streak % YO_SCALE.length));
+    const base = YO_SCALE[noteIndex];
+    const shimmer = isDrop ? 1.5 : 1.25;
+    this.tone(base, base * shimmer, isDrop ? 0.13 : 0.085, isDrop ? 0.062 : 0.052, 'sine');
+    if (isDrop || streak >= 6) {
+      this.tone(base * 1.5, base * 2.0, 0.11, 0.022, 'triangle', 0.02);
+    }
+  }
+
+  /** Crisp celebratory harmonic cue on reaching a new Coil Flow tier. */
+  comboTierUp(tier: 'flow' | 'surge' | 'overdrive' | 'transcendent') {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    const root = tier === 'transcendent' ? 880 : tier === 'overdrive' ? 784 : tier === 'surge' ? 659 : 587;
+    this.tone(root, root * 1.5, 0.18, 0.035, 'triangle');
+    this.tone(root * 1.5, root * 2, 0.22, 0.022, 'sine', 0.05);
+  }
+
   private async speak(clip: Clip) {
     this.stopVoices();
     const token = this.voiceToken;
@@ -232,77 +372,99 @@ export class AudioEngine {
     this.applyVolumes();
     source.start();
   }
+
   skill(character: CharacterId, ultimate?: "purple" | "spirit" | "fox" | "skybreaker") {
     if (!this.ctx || !this.enabled || this.hidden) return;
     if (ultimate !== 'skybreaker') void this.speak(ultimate ?? character);
     if (ultimate === "skybreaker") {
-      this.tone(190, 550, .44, .065, "triangle");
-      this.tone(360, 220, .52, .032, "sine", .08);
+      this.tone(190, 550, .44, .072, "triangle");
+      this.tone(360, 220, .52, .038, "sine", .08);
     } else if (ultimate === "fox") {
-      this.tone(75, 155, .65, .085, "triangle");
-      this.tone(310, 95, .5, .035, "sine", .08);
-      this.tone(420, 780, .38, .018, "sine", .1);
+      this.tone(75, 155, .65, .09, "triangle");
+      this.tone(310, 95, .5, .038, "sine", .08);
+      this.tone(420, 780, .38, .022, "sine", .1);
     } else if (ultimate === "spirit") {
       [196, 294, 392, 587].forEach((f, i) =>
-        this.tone(f, f * 2, 2.8 - i * 0.2, 0.045, "sine", i * 0.2));
+        this.tone(f, f * 2, 2.8 - i * 0.2, 0.048, "sine", i * 0.2));
     } else if (ultimate === "purple") {
-      this.tone(95, 360, 1.7, 0.1, "sine");
-      this.tone(180, 520, 1.7, 0.065, "sine", 0.1);
+      this.tone(95, 360, 1.7, 0.105, "sine");
+      this.tone(180, 520, 1.7, 0.068, "sine", 0.1);
     } else if (character === "ember") {
       for (let i = 0; i < 4; i++)
         this.tone(
           720 + i * 120,
-          1000 + i * 110,
+          1040 + i * 115,
           0.16,
-          0.05,
+          0.055,
           "triangle",
-          i * 0.06,
+          i * 0.055,
         );
     } else if (character === "nova") {
-      this.tone(180, 760, .3, .07, "sine");
-      this.tone(360, 1200, .3, .035, "triangle");
+      this.tone(180, 780, .3, .075, "sine");
+      this.tone(360, 1240, .3, .04, "triangle");
     } else if (character === "cloud") {
-      this.tone(140, 820, .13, .09, "triangle");
-      this.tone(820, 190, .22, .07, "sine", .12);
-      this.tone(190, 420, .16, .05, "triangle", .3);
+      this.tone(140, 820, .13, .095, "triangle");
+      this.tone(820, 190, .22, .075, "sine", .12);
+      this.tone(190, 440, .16, .055, "triangle", .3);
     } else {
       [660, 880, 1320].forEach((f, i) =>
-        this.tone(f, f, 0.8, 0.04, "sine", i * 0.08),
+        this.tone(f, f * 0.99, 0.8, 0.042, "sine", i * 0.08),
       );
     }
   }
+
   ultimateCue(kind: UltimateKind, cue: UltimateCue) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     if (kind === 'skybreaker') {
-      // Original inflation whistle, two short drum accents and a rubber spring.
-      if (cue === 'windup') { this.tone(120, 680, 1.15, .045, 'sine'); this.tone(220, 105, .12, .055, 'triangle', .02);this.tone(240,110,.11,.04,'triangle',.23); }
-      if (cue === 'throw') { this.tone(820, 70, .55, .075, 'triangle'); this.tone(145, 38, .42, .06, 'sine', .04); }
-      if (cue === 'release'){this.tone(170,650,.16,.035,'sine');this.tone(650,190,.24,.03,'triangle',.12);}
+      if (cue === 'windup') {
+        this.tone(120, 680, 1.15, .048, 'sine');
+        this.tone(220, 105, .12, .058, 'triangle', .02);
+        this.tone(240, 110, .11, .044, 'triangle', .23);
+      }
+      if (cue === 'throw') {
+        this.tone(820, 70, .55, .08, 'triangle');
+        this.tone(145, 38, .42, .065, 'sine', .04);
+      }
+      if (cue === 'release') {
+        this.tone(170, 650, .16, .038, 'sine');
+        this.tone(650, 190, .24, .032, 'triangle', .12);
+      }
     } else if (kind === 'fox') {
-      if (cue === 'gather') { this.tone(85, 310, 1.5, .06, 'sine'); this.tone(210, 520, 1.4, .025, 'triangle'); this.tone(58, 94, 1.2, .027, 'triangle', .12); }
-      if (cue === 'launch') { this.tone(680, 55, .7, .085, 'triangle'); this.tone(130, 42, .65, .06, 'sine'); }
+      if (cue === 'gather') {
+        this.tone(85, 310, 1.5, .062, 'sine');
+        this.tone(210, 520, 1.4, .028, 'triangle');
+        this.tone(58, 94, 1.2, .03, 'triangle', .12);
+      }
+      if (cue === 'launch') {
+        this.tone(680, 55, .7, .09, 'triangle');
+        this.tone(130, 42, .65, .065, 'sine');
+      }
       if (cue === 'release') this.tone(320, 140, .6, .035, 'sine');
     } else if (kind === 'purple' && cue === 'converge') {
-      this.tone(260, 740, .5, .055, 'sine');
-      this.tone(520, 160, .5, .047, 'triangle', .06);
+      this.tone(260, 740, .5, .058, 'sine');
+      this.tone(520, 160, .5, .049, 'triangle', .06);
     } else if (kind === 'purple' && cue === 'compress') {
-      this.tone(250, 52, .52, .07, 'triangle');
-      this.tone(1150, 390, .36, .025, 'sine', .04);
+      this.tone(250, 52, .52, .074, 'triangle');
+      this.tone(1150, 390, .36, .028, 'sine', .04);
     } else if (kind === 'spirit' && cue === 'throw') {
-      this.tone(460, 80, .55, .075, 'triangle');
-      this.tone(820, 270, .4, .025, 'sine', .08);
+      this.tone(460, 80, .55, .078, 'triangle');
+      this.tone(820, 270, .4, .028, 'sine', .08);
     }
   }
+
   cannon(stage: "fire" | "impact") {
     if (!this.ctx || !this.enabled || this.hidden) return;
     if (stage === "fire") {
       this.tone(1100, 180, .18, .09, "triangle");
       this.tone(440, 90, .16, .045, "sine");
+      this.noiseBurst(2200, 480, 0.14, 0.065, 'bandpass');
     } else {
       this.tone(240, 55, .22, .12, "triangle");
       this.tone(850, 230, .12, .04, "sine");
+      this.noiseBurst(900, 140, 0.18, 0.085, 'lowpass');
     }
   }
+
   transformation(kind: "nine-tail" | "skybreaker", stage: "start" | "launch" | "impact" | "end") {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     const now = this.ctx.currentTime;
@@ -314,10 +476,12 @@ export class AudioEngine {
       this.tone(210, 660, .38, .075, "sine");
       this.tone(520, 1180, .24, .04, "triangle", .06);
     } else if (stage === "start") {
-      if(kind==='skybreaker'){
-        this.tone(140,740,.16,.065,'sine');this.tone(740,185,.20,.04,'triangle',.14);
-      }else{
-        this.tone(150,440,.28,.08,'triangle');this.tone(720,260,.22,.035,'sine',.04);
+      if (kind === 'skybreaker') {
+        this.tone(140, 740, .16, .065, 'sine');
+        this.tone(740, 185, .20, .04, 'triangle', .14);
+      } else {
+        this.tone(150, 440, .28, .08, 'triangle');
+        this.tone(720, 260, .22, .035, 'sine', .04);
       }
     } else if (stage === "launch") {
       this.tone(kind === "skybreaker" ? 620 : 440, 150, .12, .045, "triangle");
@@ -328,26 +492,32 @@ export class AudioEngine {
       this.tone(kind === "nine-tail" ? 540 : 420, 220, .22, .035, "sine");
     }
   }
+
   elimination(count: number) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0 || count < 1) return;
     const t = this.ctx.currentTime;
     if (t - this.lastElimination < .09) return;
     this.lastElimination = t;
-    // One compact ink-stamp hit per batch: soft low thump, crisp brush snap, tiny sparkle.
-    this.tone(count > 3 ? 270 : 340, 96, .17, count > 3 ? .07 : .075, "triangle");
-    this.tone(760, 290, .09, .042, "triangle");
-    this.tone(1040, 1320, .14, .021, "sine", .035);
+    // Crisp anime ink-slash KO hit: punchy low thump, brush snap, bright harmonic spark.
+    this.tone(count > 3 ? 270 : 340, 88, .18, count > 3 ? .072 : .08, "triangle");
+    this.tone(780, 280, .09, .044, "triangle");
+    this.tone(1046, 1396, .15, .024, "sine", .035);
+    this.noiseBurst(2400, 560, 0.11, 0.055, 'highpass');
   }
+
   play(type: "collect" | "death" | "respawn" | "select" | "blast", ultimate?: "purple" | "spirit" | "fox" | "skybreaker") {
     if (!this.ctx || !this.enabled || this.hidden) return;
     const t = this.ctx.currentTime;
     if (type === "collect") {
       if (t - this.lastCollect < 0.075) return;
       this.lastCollect = t;
-      this.tone(780, 1170, 0.09, 0.065);
+      this.tone(780, 1170, 0.09, 0.06);
     }
-    if (type === "select") this.tone(520, 680, 0.08, 0.06);
-    if (type === "death") this.tone(220, 90, 0.5, 0.08, "triangle");
+    if (type === "select") this.tone(540, 740, 0.075, 0.052, 'triangle');
+    if (type === "death") {
+      this.tone(220, 82, 0.5, 0.085, "triangle");
+      this.noiseBurst(640, 120, 0.28, 0.065, 'lowpass');
+    }
     if (type === "respawn") {
       this.tone(520, 880, .24, .043, "sine");
       this.tone(780, 1170, .28, .026, "sine", .045);
@@ -356,6 +526,7 @@ export class AudioEngine {
       this.tone(420, 48, .85, .14, "triangle");
       this.tone(112, 25, 1.2, .12, "sine", .05);
       this.tone(980, 120, .2, .045, "triangle", .07);
+      this.noiseBurst(1200, 110, 0.55, 0.11, 'lowpass');
     } else if (type === "blast" && ultimate === "fox") {
       this.tone(170, 30, 1.1, .16, "triangle");
       this.tone(74, 26, 1.3, .10, "sine");
@@ -363,17 +534,21 @@ export class AudioEngine {
       this.tone(190, 48, .52, .047, "triangle", .18);
       this.tone(880, 230, .12, .018, "triangle", .31);
       this.tone(710, 140, .16, .015, "triangle", .46);
+      this.noiseBurst(1600, 95, 0.65, 0.11, 'lowpass');
     } else if (type === "blast" && ultimate === "spirit") {
       this.tone(180, 34, 1.5, .2, "triangle");
       this.tone(440, 110, .7, .09, "sine");
       this.tone(85, 42, 1.1, .055, 'sine', .15);
       [523, 659, 784].forEach((f, i) => this.tone(f, f * .75, 1.4, .04, "sine", .25 + i * .12));
+      this.noiseBurst(1900, 180, 0.6, 0.095, 'bandpass');
     } else if (type === "blast") {
       this.tone(120, 24, 1.8, 0.18, "triangle");
       this.tone(62, 28, 1.7, 0.17);
       this.tone(980, 150, .28, .05, 'triangle');
+      this.noiseBurst(1400, 90, 0.65, 0.11, 'lowpass');
     }
   }
+
   private tone(
     from: number,
     to: number,
@@ -388,7 +563,7 @@ export class AudioEngine {
       g = this.ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(from, t);
-    o.frequency.exponentialRampToValueAtTime(to, t + duration);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + duration);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(level, t + 0.015);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);

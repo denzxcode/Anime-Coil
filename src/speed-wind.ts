@@ -4,6 +4,7 @@ import type { TrailId } from './progression';
 
 const WIND_COLORS: Record<MapId, readonly [string, string]> = {
   shibuya: ['#adabdf', '#ddbbdc'],
+  shrine: ['#f28f79', '#ffd79a'],
 };
 const FOX_COLORS = ['#ffc27d','#ffe4ae'] as const;
 const COSMETIC_COLORS: Record<Exclude<TrailId,'original'>,readonly [string,string]> = {

@@ -39,6 +39,25 @@ import type { GraphicsChoice } from './game-settings';
 import { bodySkinAppearance, BOT_OUTLINE_COLOR, createSpiritweavePixels, isPlayerMarkSegment, PLAYER_MARK_INTERVAL, PLAYER_OUTLINE_COLOR, SPIRITWEAVE_SIZE, transformationCoilFinish } from "./coil-skins";
 const bodyGeo = new THREE.SphereGeometry(1, 11, 7),
   dummy = new THREE.Object3D();
+
+/** Adds crisp anime Fresnel cel-rim lighting to MeshToonMaterial coils in 1 shared shader program. */
+function createCoilMaterial(rimStrength = 0.24): THREE.MeshToonMaterial {
+  const mat = new THREE.MeshToonMaterial({ color: "white" });
+  const rimUniform = { value: rimStrength };
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.coilRimStrength = rimUniform;
+    shader.fragmentShader = 'uniform float coilRimStrength;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float coilNdv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+       float coilRim = pow(1.0 - coilNdv, 2.5) * coilRimStrength;
+       outgoingLight += mix(outgoingLight, vec3(1.0, 0.97, 0.92), 0.5) * coilRim;
+       #include <opaque_fragment>`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'coil-cel-rim-v1';
+  return mat;
+}
 const playerMarkGeo = new THREE.BufferGeometry();
 const markPoints = [[0, .25], [-.055, .065], [-.18, 0], [-.055, -.065],
   [0, -.25], [.055, -.065], [.18, 0], [.055, .065]];
@@ -148,7 +167,13 @@ export class GameRenderer {
   private diagnosticProjection = new THREE.Matrix4();
   private diagnosticSphere = new THREE.Sphere();
   private boostCamera = 0;
+  private microShake = 0;
+  private microShakePeak = 0;
   private graphicsChoice: GraphicsChoice = 'auto';
+  triggerMicroShake(strength = 0.55) {
+    this.microShake = Math.max(this.microShake, 0.22);
+    this.microShakePeak = Math.max(this.microShakePeak, strength);
+  }
   onHeadProfileLoad: (loading:boolean,ready:boolean)=>void = ()=>{};
   setGraphicsChoice(choice: GraphicsChoice) { this.graphicsChoice = choice; this.resize(); }
   private ray = new THREE.Raycaster();
@@ -256,7 +281,7 @@ export class GameRenderer {
     material.needsUpdate = true;
     (v.outline.material as THREE.MeshBasicMaterial).color.set(finish.outline);
   }
-  constructor(public canvas: HTMLCanvasElement, graphicsChoice: GraphicsChoice = 'auto') {
+  constructor(public canvas: HTMLCanvasElement, graphicsChoice: GraphicsChoice = 'auto', initialMap: MapId = 'shibuya') {
     this.graphicsChoice=graphicsChoice;
     this.profile=graphicsChoice==='low'?'mobile':graphicsChoice==='high'?'desktop':profileFor(innerWidth,matchMedia('(pointer:coarse)').matches);
     selectKitsuProfile(this.profile);
@@ -303,7 +328,7 @@ export class GameRenderer {
     fence.position.y = 1;
     this.scene.add(fence);
     this.food = new THREE.InstancedMesh(
-      new THREE.OctahedronGeometry(0.29),
+      new THREE.IcosahedronGeometry(0.33, 1),
       new THREE.MeshBasicMaterial({ color: "white" }),
       1700,
     );
@@ -319,7 +344,7 @@ export class GameRenderer {
     this.spirit = new SpiritCinematic(this.scene, this.profile);
     void this.renderer.compileAsync(this.ultimateBlast.group,this.camera,this.scene).catch(()=>{});
     this.setHero("ember");
-    this.setMap("shibuya");
+    this.setMap(initialMap);
     this.resize();
   }
   setMap(id: MapId, preserveCinematics = false) {
@@ -380,18 +405,22 @@ export class GameRenderer {
   portraits() {
     const result: string[] = [];
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight("#fff4e6", "#555d90", 3));
-    const light = new THREE.DirectionalLight("#ffffff", 3);
+    scene.add(new THREE.HemisphereLight("#d8e4ff", "#1c2238", 2.4));
+    const light = new THREE.DirectionalLight("#fff5ea", 2.8);
     light.position.set(-4, 8, 7);
     scene.add(light);
+    const rim = new THREE.DirectionalLight("#ff9352", 2.6);
+    rim.position.set(6, 5, -6);
+    scene.add(rim);
     const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-    cam.position.set(0, 2.8, 7.5);
-    cam.lookAt(0, 1.3, 0);
+    cam.position.set(0, 2.5, 7.2);
+    cam.lookAt(0, 1.35, 0);
     this.renderer.setSize(256, 256, false);
-    this.renderer.setClearColor("#e5e9cf", 1);
     for (const c of CHARACTERS) {
+      rim.color.set(c.color);
+      this.renderer.setClearColor("#121521", 1);
       const h = createHead(c.id);
-      h.rotation.y = -0.2;
+      h.rotation.y = -0.24;
       scene.add(h);
       this.renderer.render(scene, cam);
       result.push(this.canvas.toDataURL());
@@ -448,7 +477,7 @@ export class GameRenderer {
     const c = CHARACTERS.find((c) => c.id === id)!;
     const body = new THREE.InstancedMesh(
       bodyGeo,
-      new THREE.MeshToonMaterial({ color: "white" }),
+      createCoilMaterial(0.32),
       70,
     );
     body.userData.previewCoil = true;
@@ -640,10 +669,19 @@ export class GameRenderer {
       this.focusTarget.set(p.previous.x + (p.x - p.previous.x) * alpha, 0, p.previous.z + (p.z - p.previous.z) * alpha);
       this.focus.lerp(this.focusTarget, 1 - Math.exp(-this.visualFrame.dt * 8));
       this.boostCamera = this.boostMotion.cameraOffset(reducedMotion);
+      if (this.microShake > 0 && !paused) {
+        this.microShake = Math.max(0, this.microShake - this.visualFrame.dt);
+        if (this.microShake === 0) this.microShakePeak = 0;
+      }
+      const shakeAmp = !reducedMotion && this.cinematicCameraEnabled && !arena.cinematic && this.microShake > 0
+        ? (this.microShake / 0.22) * this.microShakePeak
+        : 0;
+      const shakeX = shakeAmp ? Math.sin(time * 95) * shakeAmp : 0;
+      const shakeZ = shakeAmp ? Math.cos(time * 82) * shakeAmp * 0.7 : 0;
       this.camera.position.set(
-        this.focus.x - Math.cos(p.angle)*this.boostCamera,
+        this.focus.x - Math.cos(p.angle)*this.boostCamera + shakeX,
         this.focus.y + zoom,
-        this.focus.z - Math.sin(p.angle)*this.boostCamera + zoom * 0.57,
+        this.focus.z - Math.sin(p.angle)*this.boostCamera + zoom * 0.57 + shakeZ,
       );
       this.camera.lookAt(this.focus.x + Math.cos(p.angle)*this.boostCamera*.55, 0, this.focus.z + Math.sin(p.angle)*this.boostCamera*.55);
       const ids = new Set(arena.snakes.filter((s) => s.alive).map((s) => s.id));
@@ -671,7 +709,7 @@ export class GameRenderer {
             headOutline = createHeadOutline(s.character),
             body = new THREE.InstancedMesh(
               bodyGeo,
-              new THREE.MeshToonMaterial({ color: "white" }),
+              createCoilMaterial(s.id === 0 ? 0.34 : 0.18),
               360,
             );
           body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

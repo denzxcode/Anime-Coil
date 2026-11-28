@@ -9,6 +9,9 @@ import { SpeedWindView } from './speed-wind';
 import "./style.css";
 import "./moonlit.css";
 import "./arcade-lobby.css";
+import "./overhaul.css";
+import { KineticLoadingScreen } from "./loading-screen";
+import { ComboTracker } from "./combo-tracker";
 import { ArcadeRenderer } from "./arcade-renderer";
 import {
   Arena,
@@ -31,6 +34,7 @@ import { profileFor } from './worlds/types';
 import { AudioEngine } from "./audio";
 import { DEFAULT_AUDIO, loadAudio, saveAudio, type AudioChannel } from "./audio-settings";
 import {
+  getMap,
   loadMap,
   saveMap,
   type MapId,
@@ -67,6 +71,7 @@ async function installSimulationReview(){if(view instanceof GameRenderer && impo
  simulationBenchmark=installSimulationBenchmark({start:()=>start(),choose,arena:()=>arena,view,constructor:ctor=>simulationConstructor=ctor,random:rng=>simulationRandom=rng,clock:()=>{last=performance.now();}});
 }}
 const deathPresentation = new DeathPresentation();
+const comboTracker = new ComboTracker();
 const ultimateCues = new UltimateCueTracker();
 const impactWorld = {x:0,y:0,z:0};
 const compass = new SpiritCompass(el<HTMLCanvasElement>('minimap'));
@@ -112,10 +117,25 @@ audio.prefs = loadAudio(mapStorage);
 let selectedMap: MapId = loadMap(mapStorage);
 function chooseMap(id: MapId, persist = true) {
   selectedMap = id;
-  if (view instanceof GameRenderer) view.setMap(id);
+  if (view instanceof GameRenderer) {
+    if (view.mapId !== id) view.setMap(id);
+  } else {
+    view?.setMap(id);
+  }
   compass.setMap(id);
+  const def = getMap(id);
+  setText(el('venue-name'), def.name);
+  setAttribute(el('map-shibuya'), 'aria-label', `Arena: ${def.shortName}`);
+  document.querySelectorAll<HTMLButtonElement>('.arena-choice').forEach(button =>
+    setAttribute(button, 'aria-pressed', String(button.dataset.arena === id)));
   if (persist) saveMap(id, mapStorage);
 }
+document.querySelectorAll<HTMLButtonElement>('.arena-choice').forEach(button =>
+  button.addEventListener('click', () => {
+    chooseMap(button.dataset.arena as MapId);
+    audio.unlock();
+    audio.play('select');
+  }));
 try {
   best = Math.max(0, Number(localStorage.getItem("anime-coil-best")) || 0);
 } catch {
@@ -364,6 +384,7 @@ document.querySelectorAll<HTMLButtonElement>('.quality-choice').forEach(button =
 document.querySelectorAll<HTMLButtonElement>('.motion-choice').forEach(button => button.addEventListener('click', () => {
   settings.motion = button.dataset.motion as typeof settings.motion;
   motionPreference.userReduced = settings.motion === 'reduced';
+  setClass(document.body, 'reduced-motion', motionPreference.reduced);
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
 for (const selector of ['.touch-hand-choice', '.touch-size-choice'])
@@ -413,7 +434,7 @@ for (const name of ["help", "settings", "credits", "challenges", "character"]) {
         if (name === "settings")
           setText(el("audio-note"), audio.missingClips.size
             ? "Some callouts could not load. The game is still ready to play."
-            : "Sound effects and Japanese skill voices. No background music.");
+            : "Layered effects, procedural arena ambience, and Japanese skill voices.");
       }),
   );
   dialog.querySelector<HTMLButtonElement>(".close-button")!.onclick = () =>
@@ -441,8 +462,9 @@ function choose(id: CharacterId) {
     .forEach((b) =>
       setAttribute(b, "aria-pressed", String(b.dataset.character === id)),
     );
+  document.documentElement.style.setProperty('--fighter-color', c.color);
   el('menu').style.setProperty('--fighter-color', c.color);
-  el('menu').style.setProperty('--fighter-art', `url("/art/${id}.webp")`);
+  setText(el('fighter-kanji'), c.symbol);
   setText(el('fighter-role'), c.title);
   setText(el('signature-move'), c.power);
   setText(el("power-name"), c.power);
@@ -501,6 +523,8 @@ function start(mode: MatchMode = selectedMode) {
   progression.beginMatch(mode);
   practiceGuide = mode === 'practice' ? new PracticeGuide(selected) : undefined;
   deathPresentation.reset();
+  comboTracker.reset();
+  setHidden(el('combo-hud'), true);
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
   setHidden(el('respawn-notice'), true);
@@ -544,6 +568,7 @@ function start(mode: MatchMode = selectedMode) {
   audio.unlock();
   audio.resetTransient();
   audio.play("select");
+  audio.setAmbience(true, selectedMap);
   if (mode === 'practice') { hudLifetime.dismissHint(); setText(el('toast'), ''); removeClasses(el('toast'), 'visible'); setHidden(el('toast'), true); }
   else showToast("Collect orbs. Avoid other snakes and the arena boundary.");
   updateHUD();
@@ -597,6 +622,8 @@ function menu() {
   setHidden(el('death-contact'), true);
   setHidden(el('bounty-world-marker'), true);
   practiceGuide = undefined;
+  comboTracker.reset();
+  setHidden(el('combo-hud'), true);
   view.mode = "menu";
   view.clearEffects();
   eliminationStamps.clear();
@@ -631,6 +658,7 @@ function resume() {
   accumulator = 0;
   last = performance.now();
   setHidden(el("pause-modal"), true);
+  if (!arena.cinematic) audio.setAmbience(true, selectedMap);
 
   canvas.focus();
 }
@@ -638,7 +666,7 @@ el('model-toggle').onclick = () => {
   modelVisible = !modelVisible;
   setClass(el('menu'), 'show-model', modelVisible);
   setAttribute(el('model-toggle'), 'aria-pressed', String(modelVisible));
-  setText(el('model-toggle'), modelVisible ? 'View artwork' : 'View 3D model');
+  setText(el('model-toggle'), '3D stage');
   if (view instanceof GameRenderer) view.updateLobbyViewport();
 };
 el('lobby-practice').onclick = () => start('practice');
@@ -680,7 +708,7 @@ window.addEventListener("keydown", (e) => {
     const modal = document.querySelector<HTMLElement>(".modal:not([hidden])");
     if (modal) {
       const buttons = Array.from(
-        modal.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+        modal.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([hidden])"),
       );
       const first = buttons[0],
         last = buttons[buttons.length - 1];
@@ -819,12 +847,13 @@ function updateHUD() {
       : arena.nukeCooldown > 0 ? `${arena.nukeCooldown.toFixed(1)}s` : arena.mode === 'bounty' && arena.bountyCharge < 100 ? `Charge ${arena.bountyCharge}/100` : "Ready");
   setAttribute(el('nuke'), 'aria-label', `${ultimate.name}: ${el('nuke-status').textContent}`);
 
+  const coarse = matchMedia('(pointer: coarse)').matches || innerWidth <= 760;
   const status = p.alive ? boostStatus(p, false) : 'respawning';
   const unavailable = status === 'unavailable';
   const boostButton = el<HTMLButtonElement>('boost');
   setAttribute(boostButton, 'data-state', status);
   setAttribute(boostButton, 'aria-disabled', String(unavailable || !p.alive));
-  setAttribute(boostButton, 'aria-label', status === 'respawning' ? 'Boost: respawning' : p.boosting ? 'Boosting' : unavailable ? 'Boost unavailable: need energy' : `Boost: hold ${keyLabel(settings.keys.boost)}`);
+  setAttribute(boostButton, 'aria-label', status === 'respawning' ? 'Boost: respawning' : p.boosting ? 'Boosting' : unavailable ? 'Boost unavailable: need energy' : coarse ? 'Boost: hold' : `Boost: hold ${keyLabel(settings.keys.boost)}`);
   setText(el('boost-status'), !p.alive ? 'Respawning…' : p.boosting ? 'Boosting' : unavailable ? 'Need energy' : 'Hold');
 }
 function updatePresentation() {
@@ -930,6 +959,8 @@ function gameOver() {
   setText(el("result-score"), String(arena.mode === 'bounty' ? arena.bountyPoints : Math.floor(arena.player.peak * 10)));
   setText(el("result-time"), timeLabel(arena.elapsed));
   setText(el("result-kills"), String(arena.player.kills));
+  setText(el("result-combo"), String(comboTracker.snapshot().peak));
+  setHidden(el('combo-hud'), true);
   setHidden(el('bounty-results'), arena.mode !== 'bounty');
   if (arena.mode === 'bounty') setText(el('bounty-results'), `${arena.bountiesClaimed} bounties · ${arena.directEliminations} direct KOs · ${arena.ultimateEliminations} ultimate KOs · ${Math.floor(arena.player.peak * 10)} peak energy`);
   setText(el('session-progress'), finalSummary?.progress.length ? `This run: ${finalSummary.progress.join(' · ')}` : arena.mode === 'practice' ? 'Practice does not change challenge progress.' : 'No challenge progress this run.');
@@ -986,14 +1017,22 @@ function frame(now: number) {
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-stamps');
       const eliminations = eliminationStamps.ingest(arena.events);
-      if (eliminations && !arena.cinematic) audio.elimination(eliminations);
+      const comboStep = comboTracker.ingest(arena.events);
+      if (comboStep.tierUp) audio.comboTierUp(comboStep.tierUp);
+      if (eliminations && !arena.cinematic) {
+        audio.elimination(eliminations);
+        if (view instanceof GameRenderer) view.triggerMicroShake(Math.min(0.85, 0.42 + eliminations * 0.14));
+      }
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-audio');
       for (const event of arena.events) {
         if (event.type === 'player-elimination') continue;
         if (event.type === 'player-respawn') { audio.play('respawn'); continue; }
         if (event.type === "ki-launch" || event.type === "ki-impact") {
-          if (event.id === 0 || event.targetId === 0) audio.cannon(event.type === "ki-launch" ? "fire" : "impact");
+          if (event.id === 0 || event.targetId === 0) {
+            audio.cannon(event.type === "ki-launch" ? "fire" : "impact");
+            if (event.type === "ki-impact" && view instanceof GameRenderer) view.triggerMicroShake(0.45);
+          }
           continue;
         }
         if (event.id === 0) {
@@ -1006,14 +1045,17 @@ function frame(now: number) {
             deathContactRemaining = .7;
           }
           if (event.type === "ability" || event.type === "nuke") {
-            if (event.type === 'nuke') audio.stopBoost(true);
+            if (event.type === 'nuke') { audio.stopBoost(true); clearSkillVisual(); }
             const ultimate = event.type === "nuke" ? arena.cinematic?.kind : undefined;
             audio.skill(selected, ultimate);
-            if (event.type === "ability") hudMotion.pulse(el("ability"));
-            showSkillVisual(ultimate ?? selected);
+            if (event.type === "ability") {
+              hudMotion.pulse(el("ability"));
+              showSkillVisual(selected);
+            }
+          } else if (event.type === "collect") {
+            audio.collect(comboStep.streak, event.source === "drop");
           } else {
             audio.play(event.type, arena.cinematic?.kind);
-            if (event.type === "blast") showSkillVisual("blast");
           }
         }
       }
@@ -1104,6 +1146,16 @@ function frame(now: number) {
   if (arena && screen === 'game') eliminationStamps.draw(view, view.presentation);
   const currentBoost = arena && screen === 'game' ? boostKind(arena.player, arena.state === 'playing', !!arena.cinematic, false) : 'none';
   audio.setBoost(currentBoost === 'fox' || (currentBoost === 'normal' && (boostKey || boostPointer)), currentBoost === 'fox', view.boostMotion.intensity);
+  audio.setAmbience(screen === 'game' && arena?.state === 'playing' && !arena.cinematic, selectedMap);
+  comboTracker.update(view.presentation.dt, view.presentation.paused || !!arena?.cinematic);
+  const combo = comboTracker.snapshot();
+  const showCombo = screen === 'game' && arena?.state === 'playing' && !arena.cinematic && combo.count >= 2;
+  setHidden(el('combo-hud'), !showCombo);
+  if (showCombo) {
+    setText(el('combo-count'), `×${combo.count}`);
+    setText(el('combo-label'), combo.label || 'FLOW');
+    setStyle(el('combo-bar-fill'), 'transform', `scaleX(${combo.ratio.toFixed(3)})`);
+  }
   updatePresentation();
   hudClock += dt;
   if (hudClock > 0.12) {
@@ -1117,44 +1169,80 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 async function initializeRenderer() {
- const feedback=document.createElement('div');feedback.id='head-loading';feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');feedback.textContent='Loading Shibuya and character models…';
+  const loader = new KineticLoadingScreen(document.body, {
+    reducedMotion: motionPreference.reduced,
+    onCue: stage => audio.loadingCue(stage),
+  });
+  const feedback = document.createElement('div');
+  feedback.id = 'head-loading';
+  feedback.setAttribute('role', 'status');
+  feedback.setAttribute('aria-live', 'polite');
+  el('menu').inert = true;
+  try {
+    loader.setProgress(0.12, 'INITIALIZING ENGINE', 'Detecting graphics profile & fonts');
+    if (new URLSearchParams(location.search).get('view') !== 'arcade' && canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })) {
+      const profile = settings.graphics === 'auto' ? profileFor(innerWidth, matchMedia('(pointer:coarse)').matches) : settings.graphics === 'low' ? 'mobile' : 'desktop';
+      selectKitsuProfile(profile);
 
- document.body.append(feedback);el('menu').inert=true;
- try {
-  if (new URLSearchParams(location.search).get('view') !== 'arcade' && canvas.getContext('webgl2', {antialias:true, alpha:false, powerPreference:'high-performance'})) {
-    const profile = settings.graphics === 'auto' ? profileFor(innerWidth,matchMedia('(pointer:coarse)').matches) : settings.graphics === 'low' ? 'mobile' : 'desktop';
-    selectKitsuProfile(profile);
-    await Promise.all([preloadNormalHeads(profile),kuramaAssets.preload(profile),preloadLivingAssets(profile)]);
-    const renderer = new GameRenderer(canvas, settings.graphics);
-    view = renderer;
-    renderer.onHeadProfileLoad = (loading, ready) => {
-      if (loading || !ready) {
-        feedback.textContent = loading ? 'Loading character models…' : 'Using the original character models.';
-        document.body.append(feedback);
-        if (!loading) setTimeout(() => feedback.remove(), 6000);
-      } else feedback.remove();
-    };
-    setHidden(el('model-toggle'), false);
-    refreshDiagnostics = installWorldDiagnostics(renderer,()=>screen, id=>chooseMap(id,false), reduced => { motionPreference.previewReduced = reduced; });
-  } else {
-    view = new ArcadeRenderer(canvas);
-    canvas.setAttribute('aria-label', 'Top-down arcade snake arena');
+      let completed = 0;
+      const bump = (label: string, detail: string) => {
+        completed++;
+        loader.setProgress(0.16 + (completed / 3) * 0.64, label, detail);
+      };
+      await Promise.all([
+        preloadNormalHeads(profile).then(() => bump('FIGHTER SCULPTS READY', 'Loaded 3D fighter heads')),
+        kuramaAssets.preload(profile).then(() => bump('SUMMON RIGS READY', 'Loaded Nine-Tail Kurama & ultimates')),
+        preloadLivingAssets(profile).then(() => bump('ARENA ARCHITECTURE READY', 'Loaded Shibuya & Torii kits')),
+      ]);
+
+      loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');
+      const renderer = new GameRenderer(canvas, settings.graphics, selectedMap);
+      view = renderer;
+
+      // Render crisp dark-studio 3D fighter portraits for roster cards (no AI illustrations).
+      const renderedPortraits = renderer.portraits();
+      CHARACTERS.forEach((c, idx) => {
+        const img = document.getElementById(`portrait-${c.id}`) as HTMLImageElement | null;
+        if (img && renderedPortraits[idx]) img.src = renderedPortraits[idx];
+      });
+
+      renderer.onHeadProfileLoad = (loading, ready) => {
+        if (loading || !ready) {
+          feedback.textContent = loading ? 'Loading character models…' : 'Using the original character models.';
+          document.body.append(feedback);
+          if (!loading) setTimeout(() => feedback.remove(), 6000);
+        } else feedback.remove();
+      };
+
+      // Default to live 3D Hero Stage in the 2.0 lobby.
+      modelVisible = true;
+      setClass(el('menu'), 'show-model', true);
+      setAttribute(el('model-toggle'), 'aria-pressed', 'true');
+      setText(el('model-toggle'), '3D stage');
+      setHidden(el('model-toggle'), false);
+      refreshDiagnostics = installWorldDiagnostics(renderer, () => screen, id => chooseMap(id, false), reduced => { motionPreference.previewReduced = reduced; });
+    } else {
+      loader.setProgress(0.76, 'PREPARING 2D ARCADE', 'Initializing top-down canvas renderer');
+      view = new ArcadeRenderer(canvas);
+      canvas.setAttribute('aria-label', 'Top-down arcade snake arena');
+    }
+    applyAccent();
+    view.cinematicCameraEnabled = settings.cinematicCamera;
+    view.setGraphicsChoice(settings.graphics);
+    applyCosmetics();
+    choose(selected);
+    chooseMap(selectedMap, false);
+    await installSimulationReview();
+    requestAnimationFrame(frame);
+    await loader.complete();
+  } catch (error) {
+    console.error("Arena initialization failed", error);
+    loader.dispose();
+    setHidden(el("fatal"), false);
+  } finally {
+    feedback.remove();
+    el("menu").inert = false;
   }
-  applyAccent();
-  view.cinematicCameraEnabled = settings.cinematicCamera;
-  view.setGraphicsChoice(settings.graphics);
-  applyCosmetics();
-  choose(selected);
-  chooseMap(selectedMap, false);
-  await installSimulationReview();
-  requestAnimationFrame(frame);
-} catch (error) {
-  console.error("Arena initialization failed", error);
-  setHidden(el("fatal"), false);
-} finally {
-  feedback.remove();
-  el("menu").inert = false;
-}
 }
 void initializeRenderer();
 canvas.addEventListener("webglcontextlost", (e) => {

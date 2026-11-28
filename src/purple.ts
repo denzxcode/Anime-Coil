@@ -50,17 +50,19 @@ function polaritySurface(repulsion: boolean) {
       uniform float time, alpha, polarity;
       void main() {
         vec3 p = normalize(surface);
-        float rim = pow(1. - max(0., normalize(viewNormal).z), 2.4);
-        float drift = mix(-1., 1., polarity) * time * 1.15;
-        float shear = p.y + mix(.41, -.56, polarity) * p.x + .18 * sin(3.6 * p.x + 2.2 * p.z + drift);
-        float filament = 1. - smoothstep(.014, .072, abs(shear));
-        float span = smoothstep(-.86, -.40, p.z) * (1. - smoothstep(.54, .85, p.y));
-        float shade = .34 + .66 * max(0., dot(normalize(viewNormal), normalize(vec3(-.47, .56, .70))));
-        vec3 dark = mix(vec3(.002, .012, .056), vec3(.063, .003, .012), polarity);
-        vec3 tint = mix(vec3(.024, .60, .94), vec3(.86, .033, .098), polarity);
-        vec3 hot = mix(vec3(.63, .95, 1.), vec3(1., .78, .59), polarity);
-        vec3 col = dark + tint * (.13 * shade + .64 * rim + .13 * filament * span);
-        col = mix(col, hot, filament * span * (.63 + rim * .24));
+        vec3 n = normalize(viewNormal);
+        float ndv = clamp(abs(n.z), 0., 1.);
+        float rim = pow(1. - ndv, 2.0);
+        float core = pow(ndv, 2.2);
+        float drift = mix(-1., 1., polarity) * time * 2.1;
+        float bandA = sin(p.y * 7.5 + p.x * 4.5 + drift + 1.2 * sin(p.z * 5.0 - drift * .6));
+        float bandB = cos(p.x * 8.2 - p.z * 5.8 - drift * 1.3);
+        float filament = 1. - smoothstep(.06, .24, abs(bandA * .6 + bandB * .4));
+        vec3 dark = mix(vec3(.01, .06, .22), vec3(.22, .01, .05), polarity);
+        vec3 tint = mix(vec3(.08, .72, 1.0), vec3(.98, .12, .24), polarity);
+        vec3 hot = mix(vec3(.82, .98, 1.), vec3(1., .88, .72), polarity);
+        vec3 col = mix(dark, tint, .28 + .52 * core + .48 * rim);
+        col = mix(col, hot, clamp(core * .55 + filament * (.52 + rim * .35), 0., 1.));
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

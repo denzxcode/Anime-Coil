@@ -9,7 +9,7 @@ import type { RenderAnchor } from './vfx-anchors';
 import type { DetailProfile } from './worlds/types';
 import { impactStarGeometry, taperedSlashGeometry } from './vfx-geometry';
 
-const BOOST_MAP_COLOR: Record<MapId,string> = { shibuya:'#e1b5fb' };
+const BOOST_MAP_COLOR: Record<MapId,string> = { shibuya:'#e1b5fb', shrine:'#f6a882' };
 type BurstKind = 'activation' | 'launch' | 'impact';
 interface Burst { id: number; x: number; z: number; direction: number; color: string; age: number; kind: BurstKind; character: CharacterId }
 interface Trail { id: number; x: number; z: number; angle: number; color: string; age: number; elastic: boolean; scale: number }

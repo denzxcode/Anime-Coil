@@ -1,0 +1,821 @@
+/* ============================================================================
+   ANIME COIL 2.0 — NEO-SHIBUYA INK & KINETIC TYPOGRAPHY DESIGN SYSTEM
+   Cohesive visual identity spanning Loading -> Lobby -> HUD -> Cinematics -> Modals
+   ============================================================================ */
+
+:root[data-theme] {
+  --coil-bg: #090b12;
+  --coil-surface: #111521ee;
+  --coil-surface-solid: #121623;
+  --coil-raised: #1a2033;
+  --coil-ink: #f4efe2;
+  --coil-muted: #9da6bd;
+  --coil-line: rgba(244, 239, 226, 0.14);
+  --coil-line-strong: rgba(244, 239, 226, 0.28);
+  --coil-accent: var(--fighter-color, #ff8838);
+  --arena-bg: var(--coil-bg);
+  --arena-panel: var(--coil-surface-solid);
+  --arena-glass: var(--coil-surface);
+  --arena-raised: var(--coil-raised);
+  --arena-text: var(--coil-ink);
+  --arena-muted: var(--coil-muted);
+  --arena-line: var(--coil-line);
+  --arena-accent: var(--coil-accent);
+}
+
+/* ---------------- 1. KINETIC TYPOGRAPHY LOADING EXPERIENCE ---------------- */
+
+#coil-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #090b12;
+  color: #f4efe2;
+  overflow: hidden;
+  display: grid;
+  place-items: stretch;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.coil-loader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.coil-loader-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(244, 239, 226, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(244, 239, 226, 0.03) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.9), transparent 82%);
+}
+
+.coil-loader-frame {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(20px, 3.5vw, 44px);
+  height: 100%;
+}
+
+.coil-loader-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(244, 239, 226, 0.14);
+  padding-bottom: 12px;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #b4bccf;
+}
+
+.coil-loader-kicker {
+  font-weight: 800;
+  color: #ff8838;
+}
+
+.coil-loader-jp {
+  font-weight: 600;
+  letter-spacing: 0.22em;
+}
+
+.coil-loader-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.coil-loader-emblem {
+  width: clamp(54px, 7vw, 76px);
+  height: clamp(54px, 7vw, 76px);
+  color: #ff8838;
+  animation: coil-emblem-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.coil-loader-emblem svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.coil-loader-wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(10px, 2vw, 22px);
+  line-height: 0.88;
+}
+
+.coil-loader-wordmark .word-row {
+  display: inline-flex;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(46px, 10.5vw, 132px);
+  letter-spacing: -0.055em;
+  text-transform: uppercase;
+  overflow: hidden;
+  padding: 0 4px;
+}
+
+.coil-loader-wordmark .word-anime {
+  color: #f4efe2;
+}
+
+.coil-loader-wordmark .word-coil {
+  color: #ff8838;
+}
+
+.coil-loader-wordmark .glyph {
+  display: inline-block;
+  animation: coil-glyph-snap 0.48s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--g) * 34ms) both;
+}
+
+.coil-loader-wordmark .word-slash {
+  width: clamp(4px, 0.65vw, 9px);
+  height: clamp(38px, 8vw, 98px);
+  background: #f4efe2;
+  transform: skewX(-16deg);
+  animation: coil-slash-cut 0.42s cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.coil-loader-tagline {
+  margin: 4px 0 0;
+  font-size: clamp(10px, 1.2vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.38em;
+  color: rgba(244, 239, 226, 0.72);
+  text-transform: uppercase;
+}
+
+.coil-loader-telemetry {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid rgba(244, 239, 226, 0.14);
+  padding-top: 14px;
+}
+
+.coil-loader-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.coil-loader-status strong {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f4efe2;
+}
+
+.coil-loader-status span {
+  font-size: 12px;
+  color: #9da6bd;
+}
+
+.coil-loader-meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.coil-loader-track {
+  position: relative;
+  height: 4px;
+  background: rgba(244, 239, 226, 0.14);
+  overflow: hidden;
+}
+
+.coil-loader-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0.04);
+  background: linear-gradient(90deg, #ff8838, #ffd088);
+}
+
+.coil-loader-pct {
+  font-family: Rajdhani, Inter, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ff8838;
+  min-width: 44px;
+  text-align: right;
+}
+
+.coil-loader-shutter {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 52%;
+  z-index: 3;
+  background: #090b12;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.7, 0, 0.2, 1), opacity 0.25s ease;
+}
+
+.coil-loader-shutter.top { top: 0; transform: translateY(-100%); }
+.coil-loader-shutter.bottom { bottom: 0; transform: translateY(100%); }
+
+#coil-loader.exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#coil-loader.exiting .coil-loader-frame {
+  transform: scale(1.03);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#coil-loader.reduced .coil-loader-emblem,
+#coil-loader.reduced .glyph,
+#coil-loader.reduced .word-slash {
+  animation: none;
+}
+
+@keyframes coil-glyph-snap {
+  from { opacity: 0; transform: translateY(34%) skewX(-10deg); }
+  to { opacity: 1; transform: translateY(0) skewX(0); }
+}
+
+@keyframes coil-slash-cut {
+  from { opacity: 0; transform: skewX(-16deg) scaleY(0); }
+  to { opacity: 1; transform: skewX(-16deg) scaleY(1); }
+}
+
+@keyframes coil-emblem-in {
+  from { opacity: 0; transform: scale(0.76) rotate(-18deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* ---------------- 2. LOBBY 2.0 — LIVE 3D HERO STAGE & EDITORIAL DESK ---------------- */
+
+:root[data-theme] #menu {
+  --paper: #f4efe2;
+  background: radial-gradient(circle at 30% 45%, transparent 25%, rgba(9, 11, 18, 0.72) 100%);
+  color: var(--paper);
+}
+
+:root[data-theme] #menu:not(.show-model):not(.previewing-skin) {
+  background: #0b0e17;
+}
+
+:root[data-theme] #menu .topbar {
+  border-bottom: 1px solid rgba(244, 239, 226, 0.14);
+  background: linear-gradient(180deg, rgba(9, 11, 18, 0.84) 0%, rgba(9, 11, 18, 0) 100%);
+}
+
+:root[data-theme] #menu .brand svg,
+:root[data-theme] #menu .brand-coil {
+  color: var(--fighter-color, #ff8838);
+  transition: color 0.22s ease;
+}
+
+:root[data-theme] #menu .icon-button {
+  background: rgba(16, 20, 34, 0.86);
+  border: 1px solid rgba(244, 239, 226, 0.2);
+  color: #f4efe2;
+}
+
+:root[data-theme] #menu .icon-button:hover:not(:disabled) {
+  border-color: var(--fighter-color, #ff8838);
+}
+
+:root[data-theme] #menu .lobby-showcase {
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+/* Dynamic editorial scrim guarantees crisp contrast over live 3D Shibuya / Torii */
+:root[data-theme] #menu .lobby-showcase::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(0deg, rgba(9, 11, 18, 0.92) 0%, rgba(9, 11, 18, 0.36) 28%, transparent 56%),
+    linear-gradient(180deg, rgba(9, 11, 18, 0.62) 0%, transparent 22%);
+}
+
+/* Subtle fighter kanji watermark in live showcase */
+.fighter-kanji-bg {
+  position: absolute;
+  top: 12%;
+  right: 5%;
+  z-index: 0;
+  font-family: Inter, 'Yu Gothic', sans-serif;
+  font-weight: 900;
+  font-size: clamp(110px, 18vw, 240px);
+  line-height: 1;
+  color: var(--fighter-color, #ff8838);
+  opacity: 0.11;
+  pointer-events: none;
+  user-select: none;
+  transition: color 0.25s ease;
+}
+
+/* Pure graphic procedural poster fallback when 2D artwork/arcade view is active (NO AI .webp) */
+.fighter-art {
+  background:
+    radial-gradient(circle at 66% 42%, color-mix(in srgb, var(--fighter-color, #ff8838) 32%, transparent), transparent 58%),
+    repeating-linear-gradient(-22deg, rgba(244, 239, 226, 0.025) 0 2px, transparent 2px 18px),
+    linear-gradient(135deg, #101525 0%, #0b0e17 65%, #161425 100%) !important;
+}
+
+.fighter-caption {
+  z-index: 2;
+}
+
+:root[data-theme] #hero-name {
+  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.72);
+  transition: transform 0.2s ease;
+}
+
+.venue, .model-toggle {
+  z-index: 2;
+  background: rgba(11, 14, 23, 0.88);
+  border: 1px solid rgba(244, 239, 226, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+:root[data-theme] #menu .menu-content {
+  padding: clamp(12px, 2vh, 24px) 0 clamp(10px, 1.5vh, 18px);
+  min-height: 0;
+}
+
+:root[data-theme] #menu .selection-panel {
+  background: rgba(14, 17, 28, 0.92);
+  border: 1px solid rgba(244, 239, 226, 0.15);
+  border-radius: 4px;
+  padding: clamp(14px, 1.8vw, 20px);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-theme] #menu .roster-panel h1 {
+  font-size: clamp(24px, 2.5vw, 40px);
+  margin: 0 0 clamp(10px, 1.4vh, 16px);
+}
+
+/* Roster cards with crisp 3D rendered headshots & emblem badge */
+:root[data-theme] #menu .character {
+  background: #141928;
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 3px;
+  height: clamp(66px, 9.6vh, 112px);
+}
+
+:root[data-theme] #menu .character img {
+  object-position: center 32%;
+  filter: saturate(0.88) brightness(0.92);
+  transition: transform 0.22s ease, filter 0.22s ease;
+}
+
+:root[data-theme] #menu .character:hover img,
+:root[data-theme] #menu .character[aria-pressed='true'] img {
+  filter: saturate(1.06) brightness(1.05);
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] #menu .character:hover img,
+  :root[data-theme] #menu .character[aria-pressed='true'] img {
+    transform: none;
+  }
+}
+:root[data-theme] body.reduced-motion #menu .character:hover img,
+:root[data-theme] body.reduced-motion #menu .character[aria-pressed='true'] img {
+  transform: none;
+}
+
+:root[data-theme] #menu .character-symbol {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 2;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--tile);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.fighter-caption {
+  bottom: clamp(16px, 2.8vh, 36px);
+  left: clamp(18px, 3vw, 48px);
+}
+
+:root[data-theme] #hero-name {
+  font-size: clamp(54px, 8.2vw, 132px);
+}
+
+/* Arena Picker */
+.arena-picker-wrap {
+  margin-top: clamp(10px, 1.4vh, 16px);
+  padding-top: clamp(8px, 1.2vh, 12px);
+  border-top: 1px solid rgba(244, 239, 226, 0.12);
+}
+
+.arena-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.arena-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(244, 239, 226, 0.14);
+  background: #171c2b;
+  color: #c5cde0;
+  text-align: left;
+  min-height: 42px;
+}
+
+.arena-choice strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f4efe2;
+  letter-spacing: 0.01em;
+}
+
+.arena-choice small {
+  font-size: 0.65rem;
+  color: #8f99b3;
+}
+
+.arena-choice[aria-pressed='true'] {
+  border-color: var(--fighter-color, #ff8838);
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 14%, #171c2b);
+  box-shadow: inset 3px 0 0 var(--fighter-color, #ff8838);
+}
+
+#menu .match-options {
+  margin: clamp(10px, 1.4vh, 16px) 0 0;
+  padding: clamp(10px, 1.4vh, 14px) 0;
+}
+
+:root[data-theme] #menu .best {
+  margin: 8px 0 0;
+}
+
+:root[data-theme] #menu #play {
+  margin-top: 2px;
+  padding: 12px 12px;
+  min-height: 48px;
+  font-size: clamp(20px, 1.8vw, 28px);
+  background: var(--fighter-color, #ff8838);
+  color: #0b0e17;
+  font-weight: 900;
+  transition: transform 0.16s ease, filter 0.16s ease, background 0.2s ease;
+}
+
+#menu .practice-link {
+  min-height: 32px;
+}
+
+:root[data-theme] #menu #play:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* ---------------- 3. IN-GAME HUD & COMBO FLOW METER ---------------- */
+
+:root[data-theme] .hud-score,
+:root[data-theme] .leaderboard,
+:root[data-theme] .ability-button {
+  background: rgba(12, 16, 28, 0.86);
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 6px;
+}
+
+:root[data-theme] .mini-wrap {
+  background: rgba(12, 16, 28, 0.88);
+  border: 1px solid rgba(244, 239, 226, 0.22);
+  border-radius: 50%;
+}
+
+/* Smoothly hide HUD edges during 5.6s ultimate letterbox cinematics so nothing is clipped! */
+body.in-cinematic #hud .hud-top,
+body.in-cinematic #hud .hud-bottom,
+body.in-cinematic #hud .joystick,
+body.in-cinematic #hud #combo-hud {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+#hud .hud-top,
+#hud .hud-bottom,
+#hud .joystick,
+#hud #combo-hud {
+  transition: opacity 0.28s ease;
+}
+
+/* Coil Flow / Combo Streak HUD Pill */
+#combo-hud {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 18px 8px;
+  border-radius: 4px;
+  background: rgba(12, 16, 28, 0.88);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 55%, rgba(244, 239, 226, 0.2));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+#combo-hud .combo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#combo-count {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: italic;
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--fighter-color, #ff8838);
+}
+
+#combo-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: #f4efe2;
+}
+
+#combo-bar-track {
+  width: 112px;
+  height: 3px;
+  background: rgba(244, 239, 226, 0.14);
+  overflow: hidden;
+}
+
+#combo-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--fighter-color, #ff8838);
+  transform-origin: left center;
+}
+
+/* Fighter-accented active ability buttons & touch joystick */
+:root[data-theme] .ability-button[data-state='ready'] {
+  border-color: color-mix(in srgb, var(--fighter-color, #ff8838) 65%, rgba(244, 239, 226, 0.2));
+}
+
+:root[data-theme] .ability-button[data-state='active'],
+:root[data-theme] #boost[data-state='boosting'] {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 24%, #131826);
+  border-color: var(--fighter-color, #ff8838);
+}
+
+:root[data-theme] .ability-button .cool-fill {
+  background: var(--fighter-color, #ff8838);
+  opacity: 0.2;
+}
+
+:root[data-theme] .joystick span {
+  background: var(--fighter-color, #ff8838);
+  border-color: rgba(244, 239, 226, 0.35);
+}
+
+/* ---------------- 4. SLEEK ANGULAR KO STAMPS (REPLACING BULKY PILLS) ---------------- */
+
+.ko-stamp .ko-paper {
+  background: #0b0e17 !important;
+  color: #f4efe2 !important;
+  border: 1.5px solid var(--ko-accent, #ff8838) !important;
+  border-radius: 2px !important;
+  padding: 4px 10px !important;
+  transform: skewX(-10deg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+.ko-stamp .ko-paper strong {
+  color: #f4efe2 !important;
+  font-size: 13px !important;
+  letter-spacing: 0.04em;
+}
+
+.ko-stamp .ko-paper small {
+  color: var(--ko-accent, #ff8838) !important;
+  font-weight: 900 !important;
+  font-size: 9px !important;
+  letter-spacing: 0.14em;
+}
+
+.ko-stamp.compact .ko-paper {
+  padding: 2px 7px !important;
+}
+
+.ko-stamp.compact .ko-paper strong {
+  font-size: 11px !important;
+}
+
+/* ---------------- 5. UNIFIED KINETIC ULTIMATE TITLE LOCKUP ---------------- */
+
+#cinematic .cinema-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+#cinematic #cinema-caption {
+  order: -1;
+  font-size: clamp(13px, 1.5vw, 17px);
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: var(--fighter-color, #ff8838);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+}
+
+#cinematic #cinema-name {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  color: #f4efe2;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.9);
+}
+
+#cinematic.spirit #cinema-name {
+  color: #e4f8ff;
+}
+
+/* ---------------- 6. UNIFIED MODALS, PAUSE, SETTINGS, RESPAWN ---------------- */
+
+:root[data-theme] .results-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+:root[data-theme] .modal-card,
+:root[data-theme] .respawn-notice,
+:root[data-theme] .sheet {
+  background: #111522f2;
+  border: 1px solid rgba(244, 239, 226, 0.18);
+  border-radius: 6px;
+}
+
+:root[data-theme] .modal-card .play-button,
+:root[data-theme] .sheet .play-button {
+  background: var(--fighter-color, #ff8838);
+  color: #0b0e17;
+  border-radius: 3px;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme] .modal-card .play-button:hover {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 88%, white);
+}
+
+:root[data-theme] :is(.modal-flower, .sheet-icon, .resting-flower) {
+  color: var(--fighter-color, #ff8838);
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 14%, #181d2e);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 38%, transparent);
+  border-radius: 4px;
+}
+
+:root[data-theme] .settings-tabs button[aria-selected='true'],
+:root[data-theme] .settings-sheet :is(.key-binding, .setting-choices button)[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 20%, #1a2033);
+  border-color: var(--fighter-color, #ff8838);
+}
+
+.settings-footer {
+  padding: 12px 22px 18px;
+  margin-top: 0;
+  border-top: 1px solid rgba(244, 239, 226, 0.12);
+}
+
+.settings-footer .settings-credits {
+  margin-top: 0 !important;
+}
+
+/* ---------------- 7. MOBILE PORTRAIT & LANDSCAPE LAYOUT FIXES ---------------- */
+
+@media (max-width: 760px) and (orientation: portrait) {
+  :root[data-theme] #menu .selection-panel {
+    padding: 12px;
+  }
+
+  :root[data-theme] #menu .character {
+    height: clamp(54px, 8.2dvh, 84px);
+  }
+
+  /* Fix toast overlapping minimap and overflowing right edge on portrait mobile */
+  :root[data-theme] #toast {
+    top: auto !important;
+    bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    transform: none !important;
+    max-width: none !important;
+    text-align: center;
+    font-size: 12px;
+    padding: 9px 14px;
+  }
+
+  /* Anchor Coil Flow cleanly below Energy/Leaderboard row so it never clips Leaderboard */
+  #combo-hud {
+    top: calc(136px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 12px 6px;
+  }
+
+  #combo-bar-track {
+    width: 76px;
+  }
+
+  #combo-count {
+    font-size: 18px;
+  }
+
+  .arena-picker-wrap {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .arena-choice {
+    padding: 6px 8px;
+    min-height: 36px;
+  }
+
+  .arena-choice small {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  :root[data-theme] #menu .selection-panel {
+    padding: 10px 12px;
+  }
+
+  :root[data-theme] #menu .character {
+    height: 52px;
+  }
+
+  .arena-picker-wrap {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .arena-choice {
+    padding: 5px 8px;
+    min-height: 30px;
+  }
+
+  .arena-choice small {
+    display: none;
+  }
+}
+
+@media (max-height: 560px) and (max-width: 760px) {
+  #combo-hud {
+    top: 84px;
+    padding: 4px 10px 5px;
+  }
+
+  #combo-bar-track {
+    width: 72px;
+  }
+}

@@ -79,25 +79,21 @@ export class SpiritCinematic {
         varying vec3 viewNormal;
         void main() {
           vec3 p = normalize(surfacePoint);
-          // Cross two bent Cartesian waves to wrap around a sphere without a UV seam.
-          float bend = sin(dot(p, vec3(-3.2, 3.1, 2.4)) - time * .72);
-          float turn = cos(dot(p, vec3(5.4, 1.2, -4.2)) + bend * 1.5 + time * .41);
-          float u = dot(p, vec3(.55, .70, .30)) + bend * .22 + turn * .1;
-          float lane = sin(u * 15.5 - time * .84 + sin(u * 6.4 + turn) * 1.08);
-          float crossLane = sin(dot(p, vec3(9.8, -3.9, 12.4)) + turn * 3.2 + time * 1.15);
-          float sheet = smoothstep(-.24, .88, lane);
-          float front = 1. - smoothstep(.07, .27 + fwidth(lane), abs(lane));
-          float broken = smoothstep(-.65, .72, crossLane);
-          float lit = smoothstep(-.62, .84, dot(p, vec3(-.46, .63, .56)));
-          vec3 navy = vec3(.025, .11, .32);
-          vec3 blue = vec3(.08, .50, .89);
-          vec3 ion = vec3(.22, .85, 1.);
-          vec3 whiteHot = vec3(.93, 1., 1.);
-          vec3 color = mix(navy, blue, lit * .74 + broken * .15);
-          color = mix(color, ion, sheet * (.58 + .27 * lit));
-          color = mix(color, whiteHot, (front * .83 + sheet * .16) * (.43 + .26 * broken + compression * .14));
-          float rim = pow(1. - abs(dot(normalize(viewNormal), normalize(viewPosition))), 4.);
-          color = mix(color, whiteHot, rim * (.45 + sheet * .38));
+          vec3 vn = normalize(viewNormal);
+          vec3 vd = normalize(-viewPosition);
+          float ndv = clamp(abs(dot(vn, vd)), 0., 1.);
+          float swirlA = sin(dot(p, vec3(6.8, -5.2, 4.9)) - time * 2.1 + 1.4 * cos(p.y * 5.5 + time * 1.1));
+          float swirlB = cos(dot(p, vec3(-7.4, 4.1, 8.2)) + swirlA * 1.35 + time * 1.65);
+          float arc = 1. - smoothstep(.04, .24 + fwidth(swirlB), abs(swirlA * .55 + swirlB * .45));
+          float wisp = smoothstep(-.15, .85, swirlA * .6 + swirlB * .4);
+          float core = pow(ndv, 1.45);
+          float rim = pow(1. - ndv, 2.35);
+          vec3 deepPlasma = vec3(.06, .34, .82);
+          vec3 electricCyan = vec3(.28, .86, 1.0);
+          vec3 whiteHot = vec3(.95, .99, 1.0);
+          vec3 color = mix(deepPlasma, electricCyan, .35 + .45 * core + .20 * wisp);
+          color = mix(color, whiteHot, clamp(core * (.52 + .22 * compression) + arc * .62, 0., 1.));
+          color = mix(color, vec3(.72, .96, 1.0), rim * (.68 + .25 * arc));
           gl_FragColor = vec4(color, 1.);
         }`,
     }));

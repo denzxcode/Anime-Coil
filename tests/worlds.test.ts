@@ -22,7 +22,7 @@ test('forty repeated map constructions retain bounded resources and dispose clea
     world.update(frame);
     world.dispose(); world.dispose();
   }
-  assert.equal(baseline.size, 2);
+  assert.equal(baseline.size, MAPS.length * 2);
 });
 test("background actor pools are bounded, deterministic, outside the arena, and static in reduced motion",()=>{
   const safeRadius:Record<string,number>={shibuya:127};
@@ -73,7 +73,8 @@ for(const profile of ["desktop","mobile"] as const)for(const map of MAPS){
     const a=buildEnvironment(map.id,profile),b=buildEnvironment(map.id,profile);
     assert.equal(snapshot(a.group),snapshot(b.group));
     assert.ok(a.stats.drawCalls<=PROFILES[profile].maxCalls);assert.ok(a.stats.triangles<=PROFILES[profile].maxTriangles);assert.ok(a.stats.materials<=32);
-    assert.equal(a.stats.actors,profile==="mobile"?24:72);
+    const expectedActors = map.id === "shibuya" ? (profile === "mobile" ? 24 : 72) : (profile === "mobile" ? 6 : 12);
+    assert.equal(a.stats.actors, expectedActors);
     for(const landmark of a.landmarks){const bounds=new THREE.Box3().setFromObject(landmark);assert.ok(Math.hypot(Math.max(bounds.min.x,Math.min(0,bounds.max.x)),Math.max(bounds.min.z,Math.min(0,bounds.max.z)))>RADIUS+5);}
     a.dispose();b.dispose();
   });

@@ -27,9 +27,9 @@ export function shibuyaWeather(b:WorldBuilder) {
   const shape=b.geo(new THREE.CircleGeometry(1,mobile?16:28)),p=shape.attributes.position;
   for(let i=1;i<p.count;i++){const a=Math.atan2(p.getY(i),p.getX(i)),r=1+.12*Math.sin(a*3)+.07*Math.cos(a*7);p.setXY(i,p.getX(i)*r,p.getY(i)*r);}
   shape.computeBoundingSphere();
-  const sheen=b.material(new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:.23},...rubberUniforms(b.cartoon)},
+  const sheen=b.material(new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:.31},rainTime:time,...rubberUniforms(b.cartoon)},
     vertexShader:RUBBER_GLSL+`varying vec2 point; varying vec3 reflectionColor; void main(){point=position.xy;reflectionColor=instanceColor;vec4 p=modelMatrix*instanceMatrix*vec4(position,1.);p.y+=rubberHeight(p.xyz);gl_Position=projectionMatrix*viewMatrix*p;}`,
-    fragmentShader:`uniform float opacity;varying vec2 point;varying vec3 reflectionColor;void main(){float edge=1.-smoothstep(.2,1.,length(point));float streak=.5+.5*sin(point.y*22.+point.x*2.);gl_FragColor=vec4(reflectionColor,opacity*edge*(.55+.45*streak));}`}));
+    fragmentShader:`uniform float opacity;uniform float rainTime;varying vec2 point;varying vec3 reflectionColor;void main(){float d=length(point);float edge=1.-smoothstep(.16,1.,d);float shimmer=.5+.5*sin(point.y*26.+point.x*3.5-rainTime*2.8);float ripple=.5+.5*sin(d*18.-rainTime*3.6);gl_FragColor=vec4(reflectionColor*(.85+.35*shimmer),opacity*edge*(.52+.36*shimmer+.12*ripple));}`}));
   const puddles=new THREE.InstancedMesh(shape,sheen,mobile?20:40);puddles.name='shibuya-neon-puddles';puddles.frustumCulled=true;
   const dummy=new THREE.Object3D();
   for(let i=0;i<puddles.count;i++){

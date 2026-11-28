@@ -98,14 +98,16 @@ function hakiSurface() {
       void main() {
         vec3 normal = normalize(handNormal);
         float light = dot(normal, normalize(vec3(-.39, .44, .81)));
-        float planes = .36 * smoothstep(.03, .10, light) + .64 * smoothstep(.60, .70, light);
+        float planes = .30 * smoothstep(.02, .12, light) + .70 * smoothstep(.56, .68, light);
+        float gloss = pow(max(0., dot(normal, normalize(vec3(-.25, .62, .74)))), 14.0);
         float iron = dot(pigment, vec3(.21, .72, .07));
-        vec3 graphite = mix(vec3(.012, .008, .017), vec3(.155, .145, .181), planes);
-        graphite = graphite * (.67 + .44 * iron) + pigment * .085;
-        float edge = pow(1. - max(0., normal.z), 2.7);
-        float front = smoothstep(-.27, .70, knuckle);
-        float rim = edge * (.20 + .80 * smoothstep(-.49, .54, normal.x)) * front;
-        vec3 color = graphite + vec3(.38, .017, .029) * rim * (.37 + force * .63);
+        vec3 obsidian = mix(vec3(.022, .014, .032), vec3(.20, .15, .24), planes);
+        obsidian = obsidian * (.72 + .42 * iron) + vec3(.34, .16, .26) * gloss * .55;
+        float edge = pow(1. - max(0., normal.z), 2.15);
+        float front = smoothstep(-.35, .65, knuckle);
+        float crimsonRim = edge * (.38 + .62 * front);
+        vec3 hakiGlow = mix(vec3(.88, .08, .16), vec3(1.0, .42, .18), force * front);
+        vec3 color = obsidian + hakiGlow * crimsonRim * (.68 + force * .65);
         gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
