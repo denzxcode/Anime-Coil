@@ -107,7 +107,14 @@ export interface Food extends Point {
   id: number;
   value: number;
   color: number;
-  source: "natural" | "drop" | "boost";
+  source: "natural" | "drop" | "boost" | "convergence";
+}
+export interface ConvergenceZone extends Point {
+  index: number;
+  radius: number;
+  phase: "telegraph" | "active";
+  remaining: number;
+  duration: number;
 }
 export interface Serpent extends Point {
   id: number;
@@ -174,13 +181,13 @@ export interface GameEvent {
   character?: CharacterId;
   targetId?: number;
   direction?: number;
-  type: "collect" | "ability" | "death" | "player-respawn" | "player-elimination" | "nuke" | "blast" | "ki-launch" | "ki-impact";
+  type: "collect" | "ability" | "death" | "player-respawn" | "player-elimination" | "nuke" | "blast" | "ki-launch" | "ki-impact" | "graze" | "convergence-telegraph" | "convergence-burst";
   sequence?: number;
   ultimate?: UltimateId;
   reason?: string;
   killerId?: number;
   killerName?: string;
-  source?: "natural" | "drop" | "boost" | "collision" | "ultimate";
+  source?: "natural" | "drop" | "boost" | "convergence" | "collision" | "ultimate";
   bounty?: boolean;
   id: number;
   x: number;
@@ -190,34 +197,48 @@ export const dist2 = (a: Point, b: Point) =>
   (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 export const angleDelta = (a: number, b: number) =>
   Math.atan2(Math.sin(b - a), Math.cos(b - a));
+export const packCell = (gx: number, gz: number) =>
+  (((gx + 8192) & 0x3fff) << 14) | ((gz + 8192) & 0x3fff);
+/** Integer-hashed, array-pooled spatial grid; eliminates string-key GC pressure in reindex(). */
 export class SpatialGrid<T extends Point> {
-  cells = new Map<string, T[]>();
+  cells = new Map<number, T[]>();
+  private pool: T[][] = [];
   constructor(public size = 6) {}
   clear() {
+    for (const bucket of this.cells.values()) {
+      bucket.length = 0;
+      this.pool.push(bucket);
+    }
     this.cells.clear();
   }
   add(p: T) {
-    const key = `${Math.floor(p.x / this.size)},${Math.floor(p.z / this.size)}`;
+    const key = packCell(Math.floor(p.x / this.size), Math.floor(p.z / this.size));
     const c = this.cells.get(key);
     if (c) c.push(p);
-    else this.cells.set(key, [p]);
+    else {
+      const bucket = this.pool.pop() ?? [];
+      bucket.push(p);
+      this.cells.set(key, bucket);
+    }
   }
-  query(p: Point, r: number) {
-    const out: T[] = [];
-    for (
-      let x = Math.floor((p.x - r) / this.size);
-      x <= Math.floor((p.x + r) / this.size);
-      x++
-    )
-      for (
-        let z = Math.floor((p.z - r) / this.size);
-        z <= Math.floor((p.z + r) / this.size);
-        z++
-      ) {
-        const c = this.cells.get(`${x},${z}`);
-        if (c) out.push(...c);
+  queryInto(p: Point, r: number, out: T[]): T[] {
+    out.length = 0;
+    const minX = Math.floor((p.x - r) / this.size);
+    const maxX = Math.floor((p.x + r) / this.size);
+    const minZ = Math.floor((p.z - r) / this.size);
+    const maxZ = Math.floor((p.z + r) / this.size);
+    for (let x = minX; x <= maxX; x++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        const c = this.cells.get(packCell(x, z));
+        if (c) {
+          for (let i = 0; i < c.length; i++) out.push(c[i]);
+        }
       }
+    }
     return out;
+  }
+  query(p: Point, r: number): T[] {
+    return this.queryInto(p, r, []);
   }
 }
 interface BodyPoint extends Point {
@@ -226,13 +247,13 @@ interface BodyPoint extends Point {
 }
 interface IndexSnapshot {
   food: Food[]; foodLength: number; revision: number; indexedRevision: number;
-  points: BodyPoint[]; snakes: { snake: Serpent; mass: number; length: number }[];
+  points: BodyPoint[]; pointPool: BodyPoint[]; snakes: { snake: Serpent; mass: number; length: number }[];
   bodyCells: number; foodCells: number;
 }
 const indexSnapshots = new WeakMap<object, IndexSnapshot>();
 function indexSnapshot(arena: Arena) {
   let snapshot = indexSnapshots.get(arena);
-  if (!snapshot) { snapshot = {food: arena.food, foodLength: -1, revision: 0, indexedRevision: -1, points: [], snakes: [], bodyCells: -1, foodCells: -1}; indexSnapshots.set(arena, snapshot); }
+  if (!snapshot) { snapshot = {food: arena.food, foodLength: -1, revision: 0, indexedRevision: -1, points: [], pointPool: [], snakes: [], bodyCells: -1, foodCells: -1}; indexSnapshots.set(arena, snapshot); }
   return snapshot;
 }
 const NAMES = [
@@ -274,6 +295,13 @@ export class Arena {
   bountiesClaimed = 0;
   directEliminations = 0;
   ultimateEliminations = 0;
+  grazes = 0;
+  convergence: ConvergenceZone | undefined;
+  private nextConvergenceAt = 14;
+  private convergenceIndex = 0;
+  private grazeCooldowns = new Map<number, number>();
+  private foodQueryBuf: Food[] = [];
+  private bodyQueryBuf: BodyPoint[] = [];
   cinematic: { kind: CinematicKind; impact: { x: number; z: number }; time: number; detonated: boolean } | undefined;
   deathReason = "";
   playerRespawnRemaining = 0;
@@ -498,10 +526,26 @@ export class Arena {
     unchanged &&= snakeIndex === cache.snakes.length && pointIndex === cache.points.length;
     if (unchanged) return;
     this.bodyGrid.clear(); cache.points.length = 0; cache.snakes.length = 0;
+    let poolIdx = 0;
     for (const s of this.snakes) if (s.alive) {
-      cache.snakes.push({snake:s,mass:s.mass,length:s.body.length});
-      for (let i = 1; i < s.body.length; i++) {
-        const point = {...s.body[i],owner:s.id,radius:bodyHitRadiusAt(i,s.body.length,s.mass)};
+      const len = s.body.length;
+      const baseHitR = BODY_RADIUS * serpentScale(s.mass) * 0.94;
+      cache.snakes.push({snake:s,mass:s.mass,length:len});
+      for (let i = 1; i < len; i++) {
+        const seg = s.body[i];
+        const taper = len - i >= 7 ? 1 : 0.48 + 0.52 * ((len - i) / 7);
+        const radius = baseHitR * taper;
+        let point = cache.pointPool[poolIdx];
+        if (!point) {
+          point = { x: seg.x, z: seg.z, owner: s.id, radius };
+          cache.pointPool.push(point);
+        } else {
+          point.x = seg.x;
+          point.z = seg.z;
+          point.owner = s.id;
+          point.radius = radius;
+        }
+        poolIdx++;
         cache.points.push(point); this.bodyGrid.add(point);
       }
     }
@@ -522,21 +566,29 @@ export class Arena {
     s.botClock -= dt;
     if (s.botClock <= 0) {
       s.botClock = 0.14 + this.random() * 0.13;
-      const near = this.foodGrid.query(s, 24);
+      const near = this.foodGrid.queryInto(s, 26, this.foodQueryBuf);
       let best: Food | undefined,
         score = Infinity;
-      for (const f of near) {
+      for (let i = 0; i < near.length; i++) {
+        const f = near[i];
+        // Prioritize high-value dropped & convergence orbs to spark dynamic skirmishes.
+        const valueWeight = f.value >= 2 ? 0.36 : 1;
         const cost =
           dist2(s, f) *
+          valueWeight *
           (1 + Math.abs(angleDelta(s.angle, Math.atan2(f.z - s.z, f.x - s.x))));
         if (cost < score) {
           score = cost;
           best = f;
         }
       }
-      s.target = best
-        ? Math.atan2(best.z - s.z, best.x - s.x)
-        : s.angle + (this.random() - 0.5) * 0.8;
+      if (this.convergence && dist2(s, this.convergence) < 48 ** 2 && (!best || best.value < 2)) {
+        s.target = Math.atan2(this.convergence.z - s.z, this.convergence.x - s.x);
+      } else {
+        s.target = best
+          ? Math.atan2(best.z - s.z, best.x - s.x)
+          : s.angle + (this.random() - 0.5) * 0.8;
+      }
       // Occasionally aim across a rival's projected path, without sacrificing obstacle avoidance.
       const rival = this.snakes.find(
         (o) =>
@@ -546,7 +598,7 @@ export class Arena {
           dist2(s, o) > 10 ** 2,
       );
       const style = this.mode === "bounty" ? s.botStyle : undefined;
-      if (rival && s.mass > 30 && (style === "interceptor" || (!style && this.random() < 0.13)))
+      if (rival && s.mass > 30 && (style === "interceptor" || (!style && this.random() < 0.15)))
         s.target = Math.atan2(
           rival.z + Math.sin(rival.angle) * 8 - s.z,
           rival.x + Math.cos(rival.angle) * 8 - s.x,
@@ -561,7 +613,9 @@ export class Arena {
         x: s.x + Math.cos(s.angle) * 5,
         z: s.z + Math.sin(s.angle) * 5,
       };
-      for (const b of this.bodyGrid.query(look, 7))
+      const nearbyBodies = this.bodyGrid.queryInto(look, 7, this.bodyQueryBuf);
+      for (let i = 0; i < nearbyBodies.length; i++) {
+        const b = nearbyBodies[i];
         if (b.owner !== s.id) {
           const d = dist2(look, b);
           if (d < 49) {
@@ -570,6 +624,7 @@ export class Arena {
             vz += (look.z - b.z) * w;
           }
         }
+      }
       const r = Math.hypot(s.x, s.z);
       if (r > RADIUS - 20) {
         vx -= (s.x / r) * (r - (RADIUS - 20)) * 0.5;
@@ -577,9 +632,12 @@ export class Arena {
       }
       s.target = Math.atan2(vz, vx);
     }
-    const clear = this.bodyGrid
-      .query(s, 9)
-      .every((b) => b.owner === s.id || dist2(b, s) > 64);
+    const nearClear = this.bodyGrid.queryInto(s, 9, this.bodyQueryBuf);
+    let clear = true;
+    for (let i = 0; i < nearClear.length; i++) {
+      const b = nearClear[i];
+      if (b.owner !== s.id && dist2(b, s) <= 64) { clear = false; break; }
+    }
     return {
       angle: s.target,
       boost:
@@ -626,6 +684,12 @@ export class Arena {
     }
     this.updateRespawns(playableDt);
     dt = playableDt;
+    for (const [ownerId, remaining] of this.grazeCooldowns) {
+      const next = remaining - dt;
+      if (next <= 0) this.grazeCooldowns.delete(ownerId);
+      else this.grazeCooldowns.set(ownerId, next);
+    }
+    this.updateConvergence(dt);
     this.reindex(true);
     const controls = new Map<number, Input>();
     for (const s of this.snakes) {
@@ -689,17 +753,47 @@ export class Arena {
           }
         }
         profile?.enter("food");
-        const pickup = 1.55 * serpentScale(s.mass);
-        for (const f of this.foodGrid.query(s, pickup)) {
-          if (!consumed.has(f.id) && dist2(s, f) < pickup ** 2) {
+        const synergyPickup =
+          s.character === "ember" && s.active > 0
+            ? 1.55
+            : s.character === "cloud" && s.active > 0
+              ? 1.38
+              : 1;
+        const pickup = 1.55 * serpentScale(s.mass) * synergyPickup;
+        if (s.character === "eclipse" && s.active > 0 && s.id === 0) {
+          const pullRange = VEIL_RADIUS * 0.85;
+          const pullRange2 = pullRange * pullRange;
+          const pulled = this.foodGrid.queryInto(s, pullRange, this.foodQueryBuf);
+          let movedFood = false;
+          for (let fi = 0; fi < pulled.length; fi++) {
+            const f = pulled[fi];
+            if (consumed.has(f.id)) continue;
+            const dx = s.x - f.x, dz = s.z - f.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > 0.25 && d2 < pullRange2) {
+              const d = Math.sqrt(d2);
+              const stepPull = Math.min(d, 6.5 * h);
+              f.x += (dx / d) * stepPull;
+              f.z += (dz / d) * stepPull;
+              movedFood = true;
+            }
+          }
+          if (movedFood) indexSnapshot(this).revision++;
+        }
+        const nearFood = this.foodGrid.queryInto(s, pickup, this.foodQueryBuf);
+        const pickup2 = pickup * pickup;
+        for (let fi = 0; fi < nearFood.length; fi++) {
+          const f = nearFood[fi];
+          if (!consumed.has(f.id) && dist2(s, f) < pickup2) {
             consumed.add(f.id);
             s.mass += f.value * 0.6;
             s.peak = Math.max(s.peak, s.mass);
             if (s.id === 0) {
               this.events.push({ type: "collect", id: s.id, x: f.x, z: f.z, source: f.source });
-              if (this.mode === "bounty" && f.source === "natural") {
-                this.bountyPoints++;
-                this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + 1);
+              if (this.mode === "bounty" && (f.source === "natural" || f.source === "convergence")) {
+                const pts = f.source === "convergence" ? 3 : 1;
+                this.bountyPoints += pts;
+                this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + pts);
               }
             }
           }
@@ -722,6 +816,49 @@ export class Arena {
     if (this.food.length > 1600) this.food.splice(0, this.food.length - 1600);
     if (this.elapsed >= SPRINT_DURATION) this.finishSprint();
     this.assignBounty();
+  }
+  private updateConvergence(dt: number) {
+    if (this.mode === "practice" || this.botCount < 4 || this.foodTarget <= 0) return;
+    if (!this.convergence) {
+      if (this.elapsed < this.nextConvergenceAt) return;
+      const idx = ++this.convergenceIndex;
+      const angle = idx * 2.399963229728653 + 0.7;
+      const dist = 28 + ((idx * 19) % 44);
+      const x = Math.cos(angle) * dist;
+      const z = Math.sin(angle) * dist;
+      this.convergence = {
+        index: idx,
+        x,
+        z,
+        radius: 13.5,
+        phase: "telegraph",
+        remaining: 3.0,
+        duration: 3.0,
+      };
+      this.events.push({ type: "convergence-telegraph", id: idx, x, z });
+      return;
+    }
+    this.convergence.remaining = Math.max(0, this.convergence.remaining - dt);
+    if (this.convergence.phase === "telegraph" && this.convergence.remaining <= 1e-6) {
+      this.convergence.phase = "active";
+      this.convergence.duration = 6.5;
+      this.convergence.remaining = 6.5;
+      const cx = this.convergence.x, cz = this.convergence.z;
+      for (let i = 0; i < 12; i++) {
+        const ring = i < 4 ? 2.4 : 6.6;
+        const a = (i < 4 ? i * (Math.PI / 2) : (i - 4) * (Math.PI / 4)) + this.convergence.index * 0.35;
+        this.spawnFood(
+          { x: cx + Math.cos(a) * ring, z: cz + Math.sin(a) * ring },
+          3,
+          i % CHARACTERS.length,
+          "convergence",
+        );
+      }
+      this.events.push({ type: "convergence-burst", id: this.convergence.index, x: cx, z: cz });
+    } else if (this.convergence.phase === "active" && this.convergence.remaining <= 1e-6) {
+      this.convergence = undefined;
+      this.nextConvergenceAt = this.elapsed + 24;
+    }
   }
   private updateSlows() {
     const field = hasVeil(this.player);
@@ -764,7 +901,7 @@ export class Arena {
       candidates.length = 0;
       for (let x = Math.floor((point.x - radius) / 5); x <= Math.floor((point.x + radius) / 5); x++)
         for (let z = Math.floor((point.z - radius) / 5); z <= Math.floor((point.z + radius) / 5); z++) {
-          const cell = this.bodyGrid.cells.get(x + ',' + z);
+          const cell = this.bodyGrid.cells.get(packCell(x, z));
           let cursor = 0;
           for (let i = 0; i < this.snakes.length; i++) {
             const s = this.snakes[i], head = heads[i];
@@ -808,6 +945,12 @@ export class Arena {
         const target = this.snakes.find(s => s.id === hit!.owner)!;
         target.knockback = { x: vx * KI_IMPULSE, z: vz * KI_IMPULSE, remaining: KI_IMPULSE_DURATION };
         this.events.push({ type: "ki-impact", id: p.ownerId, targetId: target.id, character: "nova", x: p.x, z: p.z, direction: p.direction });
+        if (this.foodTarget > 0) {
+          for (let k = 0; k < 3; k++) {
+            const a = p.direction + (k - 1) * 0.95;
+            this.spawnFood({ x: p.x + Math.cos(a) * 1.9, z: p.z + Math.sin(a) * 1.9 }, 1.5, 1, "drop");
+          }
+        }
       } else if (p.remaining > 1e-8 && travel < boundary - 1e-8) retained.push(p);
     }
     this.projectiles = retained;
@@ -815,6 +958,7 @@ export class Arena {
   private resolveCollisions() {
     const living = this.snakes.filter(s => s.alive);
     const dead = new Map<number, string>(), hitOwners = new Map<number, number>();
+    let playerGraze: { owner: number; x: number; z: number } | undefined;
     for (let i = 0; i < living.length; i++) {
       const s = living[i], headRadius = HEAD_HIT_RADIUS * serpentScale(s.mass);
       if (Math.hypot(s.x, s.z) > RADIUS - HEAD_RADIUS * serpentScale(s.mass)) dead.set(s.id, "You crossed the spirit barrier.");
@@ -827,12 +971,48 @@ export class Arena {
           if (!hitOwners.has(o.id)) hitOwners.set(o.id, s.id);
         }
       }
-      for (const b of this.bodyGrid.query(s, headRadius + BODY_RADIUS * MAX_SIZE)) {
-        if (b.owner !== s.id && dist2(s, b) < (headRadius + b.radius) ** 2) {
+      const queryMargin = s.id === 0 ? 1.65 : 0;
+      const near = this.bodyGrid.queryInto(s, headRadius + BODY_RADIUS * MAX_SIZE + queryMargin, this.bodyQueryBuf);
+      for (let bi = 0; bi < near.length; bi++) {
+        const b = near[bi];
+        if (b.owner === s.id) continue;
+        const d2 = dist2(s, b);
+        const lethal = headRadius + b.radius;
+        if (d2 < lethal * lethal) {
           if (!dead.has(s.id)) { dead.set(s.id, "Your head touched a rival’s coil."); hitOwners.set(s.id, b.owner); }
           break;
         }
+        if (
+          s.id === 0 &&
+          !playerGraze &&
+          this.elapsed > 0.15 &&
+          !this.grazeCooldowns.has(b.owner)
+        ) {
+          const grazeR = lethal + 1.55;
+          if (d2 < grazeR * grazeR) {
+            playerGraze = { owner: b.owner, x: (s.x + b.x) * 0.5, z: (s.z + b.z) * 0.5 };
+          }
+        }
       }
+    }
+    if (playerGraze && !dead.has(0) && this.player.alive) {
+      this.grazeCooldowns.set(playerGraze.owner, 0.65);
+      this.grazes++;
+      this.player.mass += 1.2;
+      this.player.peak = Math.max(this.player.peak, this.player.mass);
+      this.player.cooldown = Math.max(0, this.player.cooldown - 0.65);
+      this.nukeCooldown = Math.max(0, this.nukeCooldown - 1.5);
+      if (this.mode === "bounty") {
+        this.bountyPoints += 25;
+        this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + 8);
+      }
+      this.events.push({
+        type: "graze",
+        id: 0,
+        targetId: playerGraze.owner,
+        x: playerGraze.x,
+        z: playerGraze.z,
+      });
     }
     for (const [id, reason] of dead) {
       const s = living.find(s => s.id === id)!;

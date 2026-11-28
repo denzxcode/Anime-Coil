@@ -5,6 +5,7 @@ import { shibuyaLife } from './shibuya-life';
 import { CityBillboards, type BillboardArt } from './shibuya-art';
 import { shibuyaSky } from './shibuya-sky';
 import {cityKitAssets,type CityFamily} from '../living-assets';
+import { pilotAssets } from '../pilot-assets';
 import {shibuyaSteam} from './shibuya-steam';
 import {RADIUS} from '../simulation';
 
@@ -14,6 +15,20 @@ function building(b:WorldBuilder,block:CityBlock,index:number,posters:CityBillbo
   district.add(g);
   const front=d/2,ink='#182236',trim='#46546a',accent=CITY_NEON[index%3],mobile=b.profile==='mobile';
   const family:CityFamily=block.family;
+  // Mount the handcrafted Blender 5.2 Neo-Shibuya Corner Hero Block on prime crossing frontages when preloaded.
+  if (family === 'Qfront' || family === 'Landmark109') {
+    const pilotCorner = pilotAssets.shibuyaCornerPrototype(b.profile);
+    if (pilotCorner) {
+      g.userData.family = family;
+      g.userData.pilotBuilding = 'shibuya-corner-v21';
+      const imported = b.imported(pilotCorner, g);
+      imported.scale.set(w / 26, h / 38, d / 18);
+      b.box(g, '#344051', 0, -0.14, 0, w + 1, 0.7, d + 1, 'stone');
+      b.sign(g, 'NEO SHIBUYA', accent, 0, h * 0.96, front + 1.1, w * 0.72, 3.2, 'neon', true);
+      b.shadow(g, 0, 0, w * 0.65, d * 0.6);
+      return;
+    }
+  }
   const prototype=cityKitAssets.family(b.profile,family);
   if(prototype){
     g.userData.family=family;const imported=b.imported(prototype,g);imported.scale.set(w/18,h/(prototype.userData.baseSize as number[])[1],d/14);

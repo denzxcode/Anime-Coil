@@ -30,6 +30,7 @@ import { selectKitsuProfile } from './kitsu-head';
 import {preloadNormalHeads} from './normal-head-assets';
 import {kuramaAssets} from './kurama-assets';
 import {preloadLivingAssets} from './living-assets';
+import { preloadPilotAssets } from './pilot-assets';
 import { profileFor } from './worlds/types';
 import { AudioEngine } from "./audio";
 import { DEFAULT_AUDIO, loadAudio, saveAudio, type AudioChannel } from "./audio-settings";
@@ -452,6 +453,13 @@ el("voice-preview").onclick = () => {
 };
 window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
 window.addEventListener("keydown", () => audio.unlock(), { once: true });
+const FIGHTER_TAGS: Record<CharacterId, readonly [string, string, string]> = {
+  ember: ['AGILE', 'SPIRIT', 'RUSH'],
+  nova: ['ZONING', 'LANCE', 'KNOCK'],
+  cloud: ['DRIFT', 'SNAP', 'COIL'],
+  eclipse: ['DOMAIN', 'SLOW', 'PULL'],
+};
+let grazeBannerRemaining = 0;
 function choose(id: CharacterId) {
   const changed = selected !== id;
   selected = id;
@@ -466,6 +474,8 @@ function choose(id: CharacterId) {
   el('menu').style.setProperty('--fighter-color', c.color);
   setText(el('fighter-kanji'), c.symbol);
   setText(el('fighter-role'), c.title);
+  const tagsEl = document.getElementById('fighter-tags');
+  if (tagsEl) tagsEl.innerHTML = FIGHTER_TAGS[id].map(t => `<span>${t}</span>`).join('');
   setText(el('signature-move'), c.power);
   setText(el("power-name"), c.power);
   setText(el("hero-name"), c.name);
@@ -525,6 +535,8 @@ function start(mode: MatchMode = selectedMode) {
   deathPresentation.reset();
   comboTracker.reset();
   setHidden(el('combo-hud'), true);
+  grazeBannerRemaining = 0;
+  setHidden(el('graze-pill'), true);
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
   setHidden(el('respawn-notice'), true);
@@ -566,6 +578,7 @@ function start(mode: MatchMode = selectedMode) {
     (c) => c.id === selected,
   )!.power);
   audio.unlock();
+  void audio.preloadSfxPack();
   audio.resetTransient();
   audio.play("select");
   audio.setAmbience(true, selectedMap);
@@ -624,6 +637,8 @@ function menu() {
   practiceGuide = undefined;
   comboTracker.reset();
   setHidden(el('combo-hud'), true);
+  grazeBannerRemaining = 0;
+  setHidden(el('graze-pill'), true);
   view.mode = "menu";
   view.clearEffects();
   eliminationStamps.clear();
@@ -1028,6 +1043,23 @@ function frame(now: number) {
       for (const event of arena.events) {
         if (event.type === 'player-elimination') continue;
         if (event.type === 'player-respawn') { audio.play('respawn'); continue; }
+        if (event.type === 'convergence-telegraph') {
+          audio.convergence('telegraph');
+          showToast('Spirit Convergence forming — contest the glowing sigil!');
+          continue;
+        }
+        if (event.type === 'convergence-burst') {
+          audio.convergence('burst');
+          if (view instanceof GameRenderer) view.triggerMicroShake(0.32);
+          continue;
+        }
+        if (event.type === 'graze') {
+          audio.graze();
+          grazeBannerRemaining = 1.05;
+          setHidden(el('graze-pill'), false);
+          if (view instanceof GameRenderer) view.triggerMicroShake(0.24);
+          continue;
+        }
         if (event.type === "ki-launch" || event.type === "ki-impact") {
           if (event.id === 0 || event.targetId === 0) {
             audio.cannon(event.type === "ki-launch" ? "fire" : "impact");
@@ -1053,9 +1085,12 @@ function frame(now: number) {
               showSkillVisual(selected);
             }
           } else if (event.type === "collect") {
-            audio.collect(comboStep.streak, event.source === "drop");
+            audio.collect(comboStep.streak, event.source === "drop" || event.source === "convergence");
           } else {
             audio.play(event.type, arena.cinematic?.kind);
+            if (event.type === "blast" && arena.cinematic) {
+              audio.aftermath(arena.cinematic.kind);
+            }
           }
         }
       }
@@ -1148,6 +1183,11 @@ function frame(now: number) {
   audio.setBoost(currentBoost === 'fox' || (currentBoost === 'normal' && (boostKey || boostPointer)), currentBoost === 'fox', view.boostMotion.intensity);
   audio.setAmbience(screen === 'game' && arena?.state === 'playing' && !arena.cinematic, selectedMap);
   comboTracker.update(view.presentation.dt, view.presentation.paused || !!arena?.cinematic);
+  if (grazeBannerRemaining > 0 && !view.presentation.paused) {
+    grazeBannerRemaining = Math.max(0, grazeBannerRemaining - view.presentation.dt);
+    if (grazeBannerRemaining <= 0) setHidden(el('graze-pill'), true);
+  }
+  if (!arena?.player.alive || arena?.cinematic) setHidden(el('graze-pill'), true);
   const combo = comboTracker.snapshot();
   const showCombo = screen === 'game' && arena?.state === 'playing' && !arena.cinematic && combo.count >= 2;
   setHidden(el('combo-hud'), !showCombo);
@@ -1187,12 +1227,13 @@ async function initializeRenderer() {
       let completed = 0;
       const bump = (label: string, detail: string) => {
         completed++;
-        loader.setProgress(0.16 + (completed / 3) * 0.64, label, detail);
+        loader.setProgress(0.16 + (completed / 4) * 0.66, label, detail);
       };
       await Promise.all([
         preloadNormalHeads(profile).then(() => bump('FIGHTER SCULPTS READY', 'Loaded 3D fighter heads')),
         kuramaAssets.preload(profile).then(() => bump('SUMMON RIGS READY', 'Loaded Nine-Tail Kurama & ultimates')),
         preloadLivingAssets(profile).then(() => bump('ARENA ARCHITECTURE READY', 'Loaded Shibuya & Torii kits')),
+        preloadPilotAssets(profile).then(() => bump('PILOT 2.1 ASSETS READY', 'Loaded Kitsu 2.1, VFX & Neo-Shibuya Corner')),
       ]);
 
       loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');

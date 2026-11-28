@@ -3,6 +3,7 @@ import { WorldBuilder } from './builder';
 import { RADIUS } from '../simulation';
 import type { EnvironmentFrame } from './types';
 import { RUBBER_GLSL, rubberUniforms } from './rubber-street';
+import { pilotAssets } from '../pilot-assets';
 
 const TORII_GLYPHS = ['神', '火', '星', '風', '空', '月', '龍', '狐'] as const;
 
@@ -81,15 +82,16 @@ function shrineSky(b: WorldBuilder) {
       float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
       float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1)),f.x),f.y),f.z);}
       void main(){
+  // Golden-autumn mountain twilight sky inspired by Ghost of Tsushima & ref_torii_courtyard_v22
         vec3 d=normalize(direction);
         float height=max(0.,d.y);
-        vec3 c=mix(vec3(.075,.022,.058),vec3(.008,.009,.028),smoothstep(0.,.75,height));
-        float horizon=exp(-abs(d.y)*6.2);
-        c+=vec3(.13,.032,.038)*horizon;
+        vec3 c=mix(vec3(.13,.075,.095),vec3(.018,.025,.058),smoothstep(0.,.68,height));
+        float horizon=exp(-abs(d.y)*5.4);
+        c+=vec3(.24,.105,.065)*horizon;
         vec3 cloudPoint=d*4.8+vec3(skyTime*.006,0.,skyTime*.003);
         float cloud=noise(cloudPoint)*.65+noise(cloudPoint*2.4)*.25+noise(cloudPoint*5.2)*.1;
         float cover=smoothstep(.42,.74,cloud)*smoothstep(-.06,.34,d.y);
-        c=mix(c,vec3(.095,.036,.072),cover*.75);
+        c=mix(c,vec3(.14,.068,.092),cover*.72);
         vec3 moonDir=normalize(vec3(.42,.36,-.82));
         float moonDist=length(d-moonDir);
         float rim=1.-smoothstep(.022,.030,moonDist);
@@ -251,46 +253,100 @@ export function shrine(b: WorldBuilder) {
     return b.cluster(g);
   });
 
-  // 8 Grand Vermilion Torii Gates facing inward
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const r = RADIUS + 24;
+  // Rebuilt Crimson Torii Courtyard — Architectural Sanctuary Hierarchy (ref_torii_courtyard_v22)
+  // Uses Blender 5.2 shrine-section-v22 kit when preloaded, with procedural fallback for Node tests.
+  const toriiProto = pilotAssets.shrinePart(b.profile, 'Shrine_Torii');
+  const haidenProto = pilotAssets.shrinePart(b.profile, 'Shrine_Haiden');
+  const chozuyaProto = pilotAssets.shrinePart(b.profile, 'Shrine_Chozuya');
+  const lanternProto = pilotAssets.shrinePart(b.profile, 'Shrine_Lantern');
+  const mapleProto = pilotAssets.shrinePart(b.profile, 'Shrine_Maple');
+
+  // 1. North Sanctuary Precinct (Main Axis: Sandō Stone Approach -> Curved Myōjin Torii -> Haiden Worship Hall + Chōzuya)
+  if (haidenProto) {
+    const haiden = b.landmark('shrine-haiden-main', 0, -(RADIUS + 42), 0);
+    haiden.userData.pilotBuilding = 'shrine-section-v22';
+    clusters[quadrantFor(-Math.PI / 2)].add(haiden);
+    const inst = b.imported(haidenProto, haiden);
+    inst.scale.setScalar(1.32);
+    b.shadow(haiden, 0, 2, 22, 14);
+  }
+  if (chozuyaProto) {
+    const chozuya = b.landmark('shrine-chozuya-east', 38, -(RADIUS + 26), -0.35);
+    chozuya.userData.pilotBuilding = 'shrine-section-v22';
+    clusters[quadrantFor(-Math.PI / 2)].add(chozuya);
+    const inst = b.imported(chozuyaProto, chozuya);
+    inst.scale.setScalar(1.25);
+    b.shadow(chozuya, 0, 0, 7, 6);
+  }
+
+  // 2. Grand Vermilion Myōjin Torii Gateways framing cardinal & diagonal sandō thresholds
+  const toriiCount = toriiProto ? 4 : 8;
+  for (let i = 0; i < toriiCount; i++) {
+    const a = toriiProto ? -Math.PI / 2 + (i * Math.PI) / 2 : (i / 8) * Math.PI * 2;
+    const r = toriiProto ? (i === 0 ? RADIUS + 18 : RADIUS + 22) : RADIUS + 24;
     const g = b.landmark(`shrine-torii-${i}`, Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a)));
     clusters[quadrantFor(a)].add(g);
-    buildTorii(b, g, i % 2 === 0 ? 1.18 : 0.94, TORII_GLYPHS[i]);
+    if (toriiProto) {
+      g.userData.pilotBuilding = 'shrine-section-v22';
+      const inst = b.imported(toriiProto, g);
+      inst.scale.setScalar(i === 0 ? 1.24 : 1.12);
+      b.shadow(g, 0, 0, 12, 4.5);
+    } else {
+      buildTorii(b, g, i % 2 === 0 ? 1.18 : 0.94, TORII_GLYPHS[i]);
+    }
   }
 
-  // 16 Stone Lanterns lining the courtyard rim
-  const lanternCount = mobile ? 8 : 16;
+  // 3. Moss-weathered Ishi-dōrō Stone Lanterns lining the sandō approaches & courtyard rim
+  const lanternCount = mobile ? 8 : 14;
   for (let i = 0; i < lanternCount; i++) {
     const a = ((i + 0.5) / lanternCount) * Math.PI * 2;
-    const r = RADIUS + 14.5;
+    const r = RADIUS + 15.5;
     const g = b.landmark(`shrine-lantern-${i}`, Math.cos(a) * r, Math.sin(a) * r, -a);
     clusters[quadrantFor(a)].add(g);
-    buildLantern(b, g, 1.05);
+    if (lanternProto) {
+      const inst = b.imported(lanternProto, g);
+      inst.scale.setScalar(1.14);
+      b.shadow(g, 0, 0, 2.2, 2.2);
+    } else {
+      buildLantern(b, g, 1.05);
+    }
   }
 
-  // 4 Monumental Pagodas at diagonal outer sanctuaries
+  // 4. Subsidiary Sanctuaries / Pagodas on diagonal terraced ridges
   for (let i = 0; i < 4; i++) {
     const a = (i + 0.5) * (Math.PI / 2);
-    const r = RADIUS + 62;
+    const r = RADIUS + 58;
     const g = b.landmark(`shrine-pagoda-${i}`, Math.cos(a) * r, Math.sin(a) * r, -a + Math.PI / 4);
     clusters[quadrantFor(a)].add(g);
-    buildPagoda(b, g, mobile ? 3 : 4, i % 2 === 0 ? 22 : 18);
+    if (haidenProto && i >= 2) {
+      // Flanking secondary halls framing the North/West/East terraces
+      const inst = b.imported(haidenProto, g);
+      inst.scale.setScalar(0.95);
+      b.shadow(g, 0, 0, 16, 12);
+    } else {
+      buildPagoda(b, g, mobile ? 3 : 4, i % 2 === 0 ? 20 : 17);
+    }
   }
 
-  // Outer silhouetted stone retaining walls & nocturnal cedar grove
-  const groveCount = mobile ? 10 : 18;
+  // 5. Mature Sculpted Japanese Autumn Maples & Cedar Grove framing perimeter terraces
+  const groveCount = mobile ? 10 : 16;
   for (let i = 0; i < groveCount; i++) {
     const a = (i / groveCount) * Math.PI * 2 + 0.14;
-    const r = RADIUS + 48 + (i % 3) * 18;
-    const g = b.landmark(`shrine-cedar-${i}`, Math.cos(a) * r, Math.sin(a) * r, a);
+    const r = RADIUS + (mapleProto && i % 2 === 0 ? 38 : 48 + (i % 3) * 14);
+    const g = b.landmark(`shrine-cedar-${i}`, Math.cos(a) * r, Math.sin(a) * r, a + i * 0.7);
     clusters[quadrantFor(a)].add(g);
-    const s = 1.6 + (i % 3) * 0.55;
-    b.part(g, 'cylinder', '#27232c', 0, 5.5 * s, 0, 0.7 * s, 11 * s, 0.7 * s, 'wood');
-    b.part(g, 'cone', '#1d2d35', 0, 12.5 * s, 0, 4.4 * s, 9.5 * s, 4.4 * s, 'foliage');
-    b.part(g, 'cone', '#233640', 0, 17.5 * s, 0, 3.3 * s, 8.2 * s, 3.3 * s, 'foliage');
-    b.shadow(g, 0, 0, 5 * s, 5 * s);
+    if (mapleProto && i % 2 === 0) {
+      const inst = b.imported(mapleProto, g);
+      const s = 1.25 + (i % 2) * 0.22;
+      inst.scale.setScalar(s);
+      b.shadow(g, 0, 0, 6.5 * s, 6.5 * s);
+    } else {
+      const s = 1.6 + (i % 3) * 0.55;
+      b.part(g, 'cylinder', '#27232c', 0, 5.5 * s, 0, 0.7 * s, 11 * s, 0.7 * s, 'wood');
+      b.part(g, 'cone', '#1d2d35', 0, 12.5 * s, 0, 4.4 * s, 9.5 * s, 4.4 * s, 'foliage');
+      b.part(g, 'cone', '#233640', 0, 17.5 * s, 0, 3.3 * s, 8.2 * s, 3.3 * s, 'foliage');
+      b.shadow(g, 0, 0, 5 * s, 5 * s);
+    }
   }
 
   // Background shrine actors (drifting spirit lanterns orbiting slowly outside the wall)

@@ -9,6 +9,38 @@ import {
 } from "./audio-settings";
 
 type Clip = CharacterId | "purple" | "spirit" | "fox";
+export type SfxStemId =
+  | "fox-rush-cast"
+  | "ki-cannon-fire"
+  | "ki-cannon-impact"
+  | "elastic-twist"
+  | "infinity-veil"
+  | "graze-surge"
+  | "ult-aftermath-fire"
+  | "ult-aftermath-void"
+  | "orb-collect-1"
+  | "orb-collect-2"
+  | "ui-select"
+  | "ult-fox-charge"
+  | "ult-fox-detonation"
+  | "shrine-dusk-ambience";
+
+const SFX_STEM_IDS: readonly SfxStemId[] = [
+  "fox-rush-cast",
+  "ki-cannon-fire",
+  "ki-cannon-impact",
+  "elastic-twist",
+  "infinity-veil",
+  "graze-surge",
+  "ult-aftermath-fire",
+  "ult-aftermath-void",
+  "orb-collect-1",
+  "orb-collect-2",
+  "ui-select",
+  "ult-fox-charge",
+  "ult-fox-detonation",
+  "shrine-dusk-ambience",
+];
 
 // Japanese Yo pentatonic scale (D5 -> G6) for pleasant, non-fatiguing orb streaks.
 const YO_SCALE = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51, 1567.98] as const;
@@ -22,6 +54,9 @@ export class AudioEngine {
   private limiter?: DynamicsCompressorNode;
   private channels?: Record<AudioChannel, GainNode>;
   private buffers = new Map<Clip, Promise<AudioBuffer | undefined>>();
+  private sfxBuffers = new Map<SfxStemId, AudioBuffer>();
+  private sfxLoads = new Map<SfxStemId, Promise<AudioBuffer | undefined>>();
+  private sfxPackEnabled = false;
   private voice?: AudioBufferSourceNode;
   private effects = new Set<OscillatorNode>();
   private noise?: AudioBuffer;
@@ -124,6 +159,57 @@ export class AudioEngine {
     return this.buffers.get(clip)!;
   }
 
+  /** Opt-in preload of the mastered ElevenLabs v3 representative SFX stems. */
+  preloadSfxPack(): Promise<void> {
+    this.sfxPackEnabled = true;
+    if (!this.ctx) return Promise.resolve();
+    return Promise.all(
+      SFX_STEM_IDS.map((id) => {
+        if (!this.sfxLoads.has(id)) {
+          this.sfxLoads.set(
+            id,
+            (async () => {
+              try {
+                const response = await this.fetcher(
+                  `${import.meta.env?.BASE_URL ?? "/"}audio/sfx-v21/${id}.wav`,
+                );
+                if (!response.ok) return undefined;
+                const decoded = await this.ctx!.decodeAudioData(await response.arrayBuffer());
+                this.sfxBuffers.set(id, decoded);
+                return decoded;
+              } catch {
+                return undefined;
+              }
+            })(),
+          );
+        }
+        return this.sfxLoads.get(id)!;
+      }),
+    ).then(() => {});
+  }
+
+  private playSfxStem(id: SfxStemId, level: number, delay = 0, playbackRate = 1): boolean {
+    if (!this.sfxPackEnabled || !this.ctx || !this.channels || !this.enabled || this.hidden || this.prefs.effects === 0) return false;
+    const buffer = this.sfxBuffers.get(id);
+    if (!buffer) return false;
+    const t = this.ctx.currentTime + delay;
+    const source = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    source.buffer = buffer;
+    if (playbackRate !== 1 && source.playbackRate) source.playbackRate.setValueAtTime(playbackRate, t);
+    gain.gain.setValueAtTime(level, t);
+    source.connect(gain);
+    gain.connect(this.channels.effects);
+    this.sfxBursts.add(source);
+    source.onended = () => {
+      this.sfxBursts.delete(source);
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(t);
+    return true;
+  }
+
   private applyVolumes() {
     if (!this.ctx || !this.master || !this.channels) return;
     const t = this.ctx.currentTime;
@@ -177,12 +263,13 @@ export class AudioEngine {
       const source = this.ctx.createBufferSource();
       const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
-      source.buffer = this.noiseBuffer();
+      const shrineBed = map === 'shrine' && this.sfxPackEnabled ? this.sfxBuffers.get('shrine-dusk-ambience') : undefined;
+      source.buffer = shrineBed ?? this.noiseBuffer();
       source.loop = true;
-      filter.type = map === 'shrine' ? 'bandpass' : 'lowpass';
-      filter.frequency.setValueAtTime(map === 'shrine' ? 420 : 620, t);
+      filter.type = shrineBed ? 'lowpass' : map === 'shrine' ? 'bandpass' : 'lowpass';
+      filter.frequency.setValueAtTime(shrineBed ? 12000 : map === 'shrine' ? 420 : 620, t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.setTargetAtTime(map === 'shrine' ? 0.011 : 0.014, t, 0.45);
+      gain.gain.setTargetAtTime(shrineBed ? 0.14 : map === 'shrine' ? 0.011 : 0.014, t, 0.45);
       source.connect(filter);
       filter.connect(gain);
       gain.connect(this.channels.effects);
@@ -320,12 +407,16 @@ export class AudioEngine {
     }
   }
 
-  /** Combo-scaled Yo pentatonic orb pickup sound with soft shimmer on dropped orbs. */
+  /** Combo-scaled orb pickup using ElevenLabs crystalline stems (falling back to Yo pentatonic synth). */
   collect(streak = 0, isDrop = false) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     const t = this.ctx.currentTime;
     if (t - this.lastCollect < 0.068) return;
     this.lastCollect = t;
+    const rate = 0.96 + Math.min(8, Math.max(0, streak)) * 0.038;
+    if (this.playSfxStem(isDrop || streak % 2 === 1 ? 'orb-collect-2' : 'orb-collect-1', isDrop ? 0.34 : 0.26, 0, rate)) {
+      return;
+    }
     const noteIndex = Math.min(YO_SCALE.length - 1, Math.max(0, streak % YO_SCALE.length));
     const base = YO_SCALE[noteIndex];
     const shimmer = isDrop ? 1.5 : 1.25;
@@ -341,6 +432,63 @@ export class AudioEngine {
     const root = tier === 'transcendent' ? 880 : tier === 'overdrive' ? 784 : tier === 'surge' ? 659 : 587;
     this.tone(root, root * 1.5, 0.18, 0.035, 'triangle');
     this.tone(root * 1.5, root * 2, 0.22, 0.022, 'sine', 0.05);
+  }
+
+  private lastGraze = -1;
+  /** Crisp electric near-miss Graze Surge zip cue. */
+  graze() {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastGraze < 0.12) return;
+    this.lastGraze = t;
+    this.tone(920, 1840, 0.09, 0.048, 'triangle');
+    this.tone(1380, 2240, 0.11, 0.028, 'sine', 0.025);
+    this.noiseBurst(2600, 5200, 0.08, 0.032, 'highpass');
+    this.playSfxStem('graze-surge', 0.42);
+  }
+
+  /** Resonant chime for Spirit Convergence arena events. */
+  convergence(stage: 'telegraph' | 'burst') {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    if (stage === 'telegraph') {
+      this.tone(392, 587.33, 0.42, 0.036, 'sine');
+      this.tone(784, 1174.66, 0.36, 0.02, 'triangle', 0.08);
+    } else {
+      this.tone(587.33, 880, 0.34, 0.052, 'triangle');
+      this.tone(880, 1318.51, 0.42, 0.034, 'sine', 0.05);
+      this.noiseBurst(1600, 420, 0.24, 0.045, 'bandpass');
+    }
+  }
+
+  /** Character-specific dissipating post-explosion aftermath audio (crackles, settling rumble, void shimmer). */
+  aftermath(kind: UltimateKind) {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    if (kind === 'fox') {
+      // Settling magma rumble + drifting ember crackle tail.
+      this.tone(68, 32, 2.2, 0.055, 'sine', 0.45);
+      this.noiseBurst(1800, 260, 1.4, 0.042, 'bandpass', 0.55);
+      this.noiseBurst(2900, 750, 0.55, 0.025, 'highpass', 1.25);
+      this.noiseBurst(2400, 620, 0.48, 0.02, 'highpass', 1.85);
+      this.playSfxStem('ult-aftermath-fire', 0.54, 0.32);
+    } else if (kind === 'spirit') {
+      // Ionized plasma hum & descending crystalline harmonics.
+      this.tone(140, 58, 2.0, 0.048, 'sine', 0.5);
+      this.tone(987, 523, 1.5, 0.022, 'sine', 0.75);
+      this.noiseBurst(2200, 380, 1.35, 0.036, 'bandpass', 0.65);
+      this.playSfxStem('ult-aftermath-void', 0.5, 0.32);
+    } else if (kind === 'skybreaker') {
+      // Settling rubble cascade + stylized elastic air-release.
+      this.tone(110, 42, 1.7, 0.052, 'triangle', 0.45);
+      this.noiseBurst(950, 160, 1.25, 0.05, 'lowpass', 0.55);
+      this.tone(420, 185, 0.32, 0.024, 'sine', 1.15);
+      this.playSfxStem('ult-aftermath-fire', 0.48, 0.32);
+    } else {
+      // Hollow Purple void erasure resonance & sub-bass reality snap-back.
+      this.tone(54, 28, 2.4, 0.06, 'sine', 0.45);
+      this.tone(660, 220, 1.8, 0.024, 'sine', 0.7);
+      this.noiseBurst(1500, 190, 1.6, 0.038, 'bandpass', 0.6);
+      this.playSfxStem('ult-aftermath-void', 0.56, 0.32);
+    }
   }
 
   private async speak(clip: Clip) {
@@ -380,6 +528,8 @@ export class AudioEngine {
       this.tone(190, 550, .44, .072, "triangle");
       this.tone(360, 220, .52, .038, "sine", .08);
     } else if (ultimate === "fox") {
+      this.stopAmbience();
+      this.playSfxStem('ult-fox-charge', 0.56, 0.12);
       this.tone(75, 155, .65, .09, "triangle");
       this.tone(310, 95, .5, .038, "sine", .08);
       this.tone(420, 780, .38, .022, "sine", .1);
@@ -390,6 +540,7 @@ export class AudioEngine {
       this.tone(95, 360, 1.7, 0.105, "sine");
       this.tone(180, 520, 1.7, 0.068, "sine", 0.1);
     } else if (character === "ember") {
+      this.playSfxStem('fox-rush-cast', 0.42);
       for (let i = 0; i < 4; i++)
         this.tone(
           720 + i * 120,
@@ -403,10 +554,12 @@ export class AudioEngine {
       this.tone(180, 780, .3, .075, "sine");
       this.tone(360, 1240, .3, .04, "triangle");
     } else if (character === "cloud") {
+      this.playSfxStem('elastic-twist', 0.46);
       this.tone(140, 820, .13, .095, "triangle");
       this.tone(820, 190, .22, .075, "sine", .12);
       this.tone(190, 440, .16, .055, "triangle", .3);
     } else {
+      this.playSfxStem('infinity-veil', 0.44);
       [660, 880, 1320].forEach((f, i) =>
         this.tone(f, f * 0.99, 0.8, 0.042, "sine", i * 0.08),
       );
@@ -455,10 +608,12 @@ export class AudioEngine {
   cannon(stage: "fire" | "impact") {
     if (!this.ctx || !this.enabled || this.hidden) return;
     if (stage === "fire") {
+      this.playSfxStem('ki-cannon-fire', 0.48);
       this.tone(1100, 180, .18, .09, "triangle");
       this.tone(440, 90, .16, .045, "sine");
       this.noiseBurst(2200, 480, 0.14, 0.065, 'bandpass');
     } else {
+      this.playSfxStem('ki-cannon-impact', 0.52);
       this.tone(240, 55, .22, .12, "triangle");
       this.tone(850, 230, .12, .04, "sine");
       this.noiseBurst(900, 140, 0.18, 0.085, 'lowpass');
@@ -513,7 +668,9 @@ export class AudioEngine {
       this.lastCollect = t;
       this.tone(780, 1170, 0.09, 0.06);
     }
-    if (type === "select") this.tone(540, 740, 0.075, 0.052, 'triangle');
+    if (type === "select") {
+      if (!this.playSfxStem('ui-select', 0.34)) this.tone(540, 740, 0.075, 0.052, 'triangle');
+    }
     if (type === "death") {
       this.tone(220, 82, 0.5, 0.085, "triangle");
       this.noiseBurst(640, 120, 0.28, 0.065, 'lowpass');
@@ -528,6 +685,7 @@ export class AudioEngine {
       this.tone(980, 120, .2, .045, "triangle", .07);
       this.noiseBurst(1200, 110, 0.55, 0.11, 'lowpass');
     } else if (type === "blast" && ultimate === "fox") {
+      this.playSfxStem('ult-fox-detonation', 0.72);
       this.tone(170, 30, 1.1, .16, "triangle");
       this.tone(74, 26, 1.3, .10, "sine");
       this.tone(620, 120, .25, .045, "triangle");

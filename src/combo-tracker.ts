@@ -71,11 +71,14 @@ export class ComboTracker {
         continue;
       }
       if (event.type === 'collect' && event.id === 0) {
-        const weight = event.source === 'drop' ? 2 : 1;
+        const weight = event.source === 'convergence' ? 3 : event.source === 'drop' ? 2 : 1;
         this.count += weight;
-        if (event.source === 'drop') out.dropCollected = true;
+        if (event.source === 'drop' || event.source === 'convergence') out.dropCollected = true;
         this.remaining = COMBO_WINDOW;
         out.collected++;
+      } else if (event.type === 'graze' && event.id === 0) {
+        this.count += 2;
+        this.remaining = COMBO_WINDOW + 0.35;
       } else if (event.type === 'player-elimination') {
         this.count += 3;
         this.remaining = COMBO_WINDOW + 0.6;

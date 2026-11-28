@@ -4,6 +4,7 @@ import { CHARACTERS, type CharacterId } from "./simulation";
 import { kitsuHeads, activeKitsuProfile } from './kitsu-head';
 import {normalHeads} from './normal-head-assets';
 import {pomuUltimateAssets} from './living-assets';
+import { pilotAssets } from './pilot-assets';
 const sphere = new THREE.SphereGeometry(1, 16, 12),
   box = new THREE.BoxGeometry(1, 1, 1),
   cone = new THREE.ConeGeometry(1, 1, 5);
@@ -289,6 +290,7 @@ function formSource(id: FormCharacter) {
   return formSources.get(id)!;
 }
 export function createTransformedHead(id: FormCharacter) {
+  if(id==='ember'){const pilot=pilotAssets.createKitsuFormHead(activeKitsuProfile());if(pilot){part(pilot,sphere,'#ff9838',[0,.25,-.18],[.91,.55,.84]);return pilot;}}
   if(id==='cloud'){const head=pomuUltimateAssets.head(activeKitsuProfile());if(head){part(head,sphere,'#f8f4ff',[0,.25,-.18],[.91,.55,.84]);return head;}}
   if(!formTemplates.has(id)) formTemplates.set(id,compactHead(formSource(id)));
   return formTemplates.get(id)!.clone(true);
@@ -298,6 +300,10 @@ const silhouetteMaterial = new THREE.MeshBasicMaterial({
   side: THREE.BackSide,
 });
 export function createHead(id: CharacterId) {
+  if(id==='ember'){
+    const pilot=pilotAssets.createKitsuHead(activeKitsuProfile());
+    if(pilot){part(pilot,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return pilot;}
+  }
   const sculpt=normalHeads.create(id,activeKitsuProfile());
   if(sculpt){part(sculpt,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return sculpt;}
   if(id==='ember'){
@@ -383,6 +389,7 @@ function silhouetteGeometry(id: CharacterId, transformed = false) {
 
 // Instances share cached silhouette geometry/material, so callers only detach them.
 export function createHeadOutline(id: CharacterId) {
+  if(id==='ember'){const pilot=pilotAssets.createKitsuOutline(activeKitsuProfile());if(pilot)return pilot;}
   const sculpt=normalHeads.outline(id,activeKitsuProfile());if(sculpt)return sculpt;
   if(id==='ember'){const outline=kitsuHeads.outline(activeKitsuProfile());if(outline)return outline;}
   const outline = new THREE.Mesh(silhouetteGeometry(id), silhouetteMaterial);
@@ -390,6 +397,7 @@ export function createHeadOutline(id: CharacterId) {
   return outline;
 }
 export function createTransformedHeadOutline(id: FormCharacter) {
+  if(id==='ember'){const pilot=pilotAssets.createKitsuFormOutline(activeKitsuProfile());if(pilot)return pilot;}
   if(id==='cloud'){const outline=pomuUltimateAssets.outline(activeKitsuProfile());if(outline)return outline;}
   const outline = new THREE.Mesh(silhouetteGeometry(id, true), silhouetteMaterial);
   outline.userData.sharedSilhouette = true;
