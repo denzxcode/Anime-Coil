@@ -290,7 +290,7 @@ function formSource(id: FormCharacter) {
   return formSources.get(id)!;
 }
 export function createTransformedHead(id: FormCharacter) {
-  if(id==='ember'){const pilot=pilotAssets.createKitsuFormHead(activeKitsuProfile());if(pilot){part(pilot,sphere,'#ff9838',[0,.25,-.18],[.91,.55,.84]);return pilot;}}
+  if(id==='ember'){const pilot=pilotAssets.createKitsuFormHead(activeKitsuProfile());if(pilot)return pilot;}
   if(id==='cloud'){const head=pomuUltimateAssets.head(activeKitsuProfile());if(head){part(head,sphere,'#f8f4ff',[0,.25,-.18],[.91,.55,.84]);return head;}}
   if(!formTemplates.has(id)) formTemplates.set(id,compactHead(formSource(id)));
   return formTemplates.get(id)!.clone(true);
@@ -302,7 +302,7 @@ const silhouetteMaterial = new THREE.MeshBasicMaterial({
 export function createHead(id: CharacterId) {
   if(id==='ember'){
     const pilot=pilotAssets.createKitsuHead(activeKitsuProfile());
-    if(pilot){part(pilot,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return pilot;}
+    if(pilot)return pilot;
   }
   const sculpt=normalHeads.create(id,activeKitsuProfile());
   if(sculpt){part(sculpt,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return sculpt;}

@@ -32,6 +32,8 @@
 .location-mark {color:var(--fighter-color);font-size:1.05rem}
 .model-toggle {right:16px;pointer-events:auto;min-height:38px;}
 #menu:is(.show-model,.previewing-skin) .fighter-art, #menu.previewing-skin :is(.fighter-caption,.venue,.model-toggle) { display:none; }
+#menu.show-model .fighter-caption { bottom: clamp(12px, 2.2vh, 28px); left: clamp(16px, 2.6vw, 44px); }
+:root[data-theme] #menu.show-model #hero-name { font-size: clamp(44px, 6.2vw, 102px); line-height: 0.9; }
 :root[data-theme] #menu:is(.show-model,.previewing-skin) {background:transparent;}
 :root[data-theme] #menu:is(.show-model,.previewing-skin) .selection-panel {background:#141519f2; padding:16px;}
 :root[data-theme] #menu .selection-panel {

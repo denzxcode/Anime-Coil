@@ -2,7 +2,7 @@ import { NUKE_BLAST, NUKE_DURATION } from './simulation';
 
 export type UltimateKind = import('./ultimates').CinematicKind;
 export type UltimateStage = 'summon' | 'launch' | 'charge' | 'merge' | 'compression' | 'throw' | 'impact' | 'recovery';
-export type UltimateCue = 'converge' | 'compress' | 'throw' | 'impact' | 'gather' | 'launch' | 'release' | 'windup';
+export type UltimateCue = 'converge' | 'compress' | 'throw' | 'impact' | 'gather' | 'launch' | 'silence' | 'release' | 'windup';
 export interface UltimateFrame {
   readonly kind: UltimateKind;
   readonly time: number;
@@ -37,7 +37,7 @@ export function ultimateFrame(kind: UltimateKind, time: number, reduced = false)
 }
 
 const cueThresholds: Record<UltimateKind, readonly [number, UltimateCue][]> = {
-  fox: [[.9, 'gather'], [2.5, 'launch'], [4.3, 'release']],
+  fox: [[.9, 'gather'], [2.5, 'launch'], [3.15, 'silence'], [4.3, 'release']],
   skybreaker: [[.9, 'windup'], [2.5, 'throw'], [4.3, 'release']],
   purple: [[1.2, 'converge'], [2.5, 'compress']],
   spirit: [[2.4, 'throw']],

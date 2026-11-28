@@ -884,47 +884,23 @@ body.player-dead #nuke { opacity: .78; }
 #cinematic.spirit-impact-monochrome .spirit-impact-art { filter: grayscale(1); }
 .fox-impact-art {
   position: absolute;
-  left: var(--fox-impact-x, 50%);
-  top: var(--fox-impact-y, 52%);
-  width: min(73vmin, 685px);
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
+  inset: 0;
   opacity: var(--fox-ink, 0);
   overflow: hidden;
-  border-radius: 50%;
   isolation: isolate;
+  pointer-events: none;
 }
-.fox-ink-rays, .fox-ink-beast, .fox-ink-core { position: absolute; inset: 0; }
-.fox-ink-rays {
-  background: repeating-conic-gradient(from 3deg, #20141c 0 3deg, transparent 3deg 11deg, #20141c 11deg 12deg, transparent 12deg 19deg);
-  mask-image: radial-gradient(circle, transparent 0 20%, #000 28% 78%, transparent 95%);
-  transform: scale(1.13, .81);
+.fox-yutapon-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
-.fox-ink-tail {
-  position: absolute;
-  left: 43%;
-  top: 48%;
-  width: 15%;
-  height: 42%;
-  background: #20141c;
-  clip-path: polygon(47% 100%, 5% 75%, 31% 56%, 8% 42%, 44% 21%, 50% 0, 68% 31%, 90% 43%, 69% 57%, 92% 74%, 57% 100%);
-  transform-origin: 50% 100%;
-  transform: rotate(var(--tail-angle)) translateY(-65%);
-}
-.fox-ink-beast {
-  background: #20141c;
-  clip-path: polygon(22% 29%, 25% 8%, 42% 25%, 58% 25%, 75% 8%, 78% 29%, 67% 41%, 73% 55%, 58% 65%, 50% 80%, 42% 65%, 27% 55%, 33% 41%);
-  transform: scale(.57) translateY(-12%);
-}
-.fox-ink-core {
-  inset: 35%;
-  background: #fffdf0;
-  clip-path: polygon(50% 0, 62% 19%, 86% 11%, 80% 36%, 100% 52%, 77% 64%, 87% 91%, 58% 78%, 49% 100%, 39% 78%, 10% 89%, 23% 62%, 0 50%, 23% 36%, 14% 10%, 40% 21%);
-}
-#cinematic.fox-impact-keyframe .fox-impact-art { opacity: 1; }
-#cinematic.fox-impact-keyframe .cinema-dim { background: #312041; opacity: .22; }
+#cinematic.fox-impact-keyframe .fox-impact-art { opacity: 0.96; }
+#cinematic.fox-impact-keyframe .cinema-dim { background: #0c0a12; opacity: 0.14; }
 #cinematic.fox-impact-keyframe .purple-flare { opacity: 0; }
-#cinematic.fox-impact-monochrome .fox-impact-art { filter: grayscale(1); }
+#cinematic.fox-impact-monochrome .fox-impact-art { filter: contrast(1.25); opacity: calc(var(--fox-ink, 0) * 0.78); }
+body.reduced-motion #cinematic.fox-impact-keyframe .fox-impact-art,
+body.reduced-motion #cinematic.fox-impact-monochrome .fox-impact-art { opacity: 0.24; filter: none; }
 .purple-impact-art,
 .skybreaker-impact-art {
   position: absolute;

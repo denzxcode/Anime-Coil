@@ -40,6 +40,7 @@ import { buildEnvironment, type Environment } from "./environments";
 import { profileFor, VisualClock, reaction, type EnvironmentFrame } from "./worlds/types";
 import type { CameraAngleChoice, GraphicsChoice } from './game-settings';
 import { bodySkinAppearance, BOT_OUTLINE_COLOR, createSpiritweavePixels, isPlayerMarkSegment, PLAYER_MARK_INTERVAL, PLAYER_OUTLINE_COLOR, SPIRITWEAVE_SIZE, transformationCoilFinish } from "./coil-skins";
+import { SmoothCoilMesh } from "./smooth-coil";
 const bodyGeo = new THREE.SphereGeometry(1, 11, 7),
   dummy = new THREE.Object3D();
 
@@ -87,6 +88,7 @@ interface SnakeVisual {
   eyes: THREE.Object3D[];
   formHead?: THREE.Group;
   formOutline?: THREE.Mesh;
+  smoothCoil?: SmoothCoilMesh;
   body: THREE.InstancedMesh;
   aura: THREE.Mesh;
   outline: THREE.InstancedMesh;
@@ -478,6 +480,7 @@ export class GameRenderer {
     };
   }
   resetMeasurements(){this.samples = { normal: [], "hollow-purple": [], "spirit-bomb": [], "nine-tail": [], skybreaker: [] }; this.frameStamp = 0;this.profiler.reset();this.gpuTimer.reset();}
+  private heroSmoothCoil?: SmoothCoilMesh;
   setHero(id: CharacterId) {
     this.previewMotion.reset();
     this.previewEyes.length = 0;
@@ -485,6 +488,11 @@ export class GameRenderer {
     this.hero.position.set(0, 0, 0);
     this.hero.rotation.set(0, 0, 0);
     this.hero.scale.setScalar(1);
+    if (this.heroSmoothCoil) {
+      this.hero.remove(this.heroSmoothCoil.group);
+      this.heroSmoothCoil.dispose();
+      this.heroSmoothCoil = undefined;
+    }
     while (this.hero.children.length) {
       const o = this.hero.children[0];
       this.hero.remove(o);
@@ -512,15 +520,21 @@ export class GameRenderer {
     body.userData.previewOutline = bodyOutline;
     this.applySkin(body, bodyOutline, id, this.menuSkinPreview ?? this.bodySkin);
     let markCount = 0;
+    const lobbyPts: THREE.Vector3[] = [];
+    const lobbyRads: number[] = [];
     for (let i = 0; i < 70; i++) {
       const t = i / 69;
       const a = t * Math.PI * 2.05;
-      dummy.position.set(
-        3 + Math.sin(a) * 5.7,
-        0.7 + Math.sin(t * 9) * 0.13,
-        4 - t * 8 + Math.cos(a) * 2.4,
-      );
-      const s = (1 - t * 0.6) * 1.08;
+      const px = 3 + Math.sin(a) * 5.7;
+      const py = 0.72 + Math.sin(t * 9) * 0.12;
+      const pz = 4 - t * 8 + Math.cos(a) * 2.4;
+      dummy.position.set(px, py, pz);
+      const s = (1 - t * 0.62) * 1.08;
+      if (i % 1 === 0) {
+        lobbyPts.push(new THREE.Vector3(px, py, pz));
+        const tailTaper = t > 0.78 ? Math.max(0.14, 1.0 - ((t - 0.78) / 0.22) ** 1.4 * 0.86) : 1.0;
+        lobbyRads.push(s * tailTaper);
+      }
       dummy.scale.set(s, s * 0.8, s);
       dummy.updateMatrix();
       body.setMatrixAt(i, dummy.matrix);
@@ -538,16 +552,25 @@ export class GameRenderer {
     }
     marks.count = markCount;
     marks.computeBoundingSphere();
+    if (id === 'ember' && (this.menuSkinPreview ?? this.bodySkin) === 'original') {
+      const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR);
+      smooth.buildLobbyCoil(lobbyPts, lobbyRads);
+      this.heroSmoothCoil = smooth;
+      body.visible = false;
+      bodyOutline.visible = false;
+      marks.visible = false;
+      this.hero.add(smooth.group);
+    }
     this.hero.add(bodyOutline, body, marks);
     this.heroHead = createHead(id);
     this.heroHead.traverse(node => { if (node.userData.previewEye) this.previewEyes.push(node); });
-    this.heroHead.position.set(3, 1.0, 6.6);
-    this.heroHead.scale.setScalar(1.5);
-    this.heroHead.rotation.y = 0.35;
+    this.heroHead.position.set(3, id === 'ember' ? 1.08 : 1.0, 6.6);
+    this.heroHead.scale.setScalar(id === 'ember' ? 1.56 : 1.5);
+    this.heroHead.rotation.y = 0.32;
     const headOutline = createHeadOutline(id);
     headOutline.position.copy(this.heroHead.position);
     headOutline.rotation.copy(this.heroHead.rotation);
-    headOutline.scale.setScalar(1.5 * 1.006);
+    headOutline.scale.setScalar((id === 'ember' ? 1.56 : 1.5) * 1.006);
     this.hero.add(headOutline, this.heroHead);
     this.hero.updateMatrixWorld(true);
     this.lobbyBounds.setFromObject(this.hero);
@@ -611,6 +634,7 @@ export class GameRenderer {
     this.skillEffects.seed(arena);
     for (const v of this.visuals.values()) {
       this.scene.remove(v.head, v.headOutline, v.body, v.aura, v.outline, v.shadow);
+      if (v.smoothCoil) { this.scene.remove(v.smoothCoil.group); v.smoothCoil.dispose(); }
       if(v.formHead)this.scene.remove(v.formHead);
       if(v.formOutline)this.scene.remove(v.formOutline);
       if (v.marks) { this.scene.remove(v.marks); v.marks.dispose(); (v.marks.material as THREE.Material).dispose(); }
@@ -655,6 +679,7 @@ export class GameRenderer {
         v.head.visible = false;
         if(v.formHead)v.formHead.visible=false;
         if(v.formOutline)v.formOutline.visible=false;
+        if(v.smoothCoil)v.smoothCoil.group.visible=false;
         v.body.visible = false;
         v.aura.visible = false;
         v.outline.visible = v.headOutline.visible = v.shadow.visible = false;
@@ -719,6 +744,7 @@ export class GameRenderer {
       for (const [id, v] of this.visuals)
         if (!ids.has(id)) {
           this.scene.remove(v.head, v.headOutline, v.body, v.aura, v.outline, v.shadow);
+          if (v.smoothCoil) { this.scene.remove(v.smoothCoil.group); v.smoothCoil.dispose(); }
           if (v.formHead) this.scene.remove(v.formHead);
           if (v.formOutline) this.scene.remove(v.formOutline);
           if (v.marks) { this.scene.remove(v.marks); v.marks.dispose(); (v.marks.material as THREE.Material).dispose(); }
@@ -766,7 +792,9 @@ export class GameRenderer {
           const shadow = new THREE.InstancedMesh(new THREE.CircleGeometry(1,16),new THREE.MeshBasicMaterial({color:"#635c67",transparent:true,opacity:.14,depthWrite:false}),360);
           const marks = s.id === 0 ? createPlayerMarks(Math.ceil(360 / PLAYER_MARK_INTERVAL)) : undefined;
           const eyes:THREE.Object3D[]=[];head.traverse(o=>{if(o.userData.previewEye)eyes.push(o);});
-          v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
+          const smoothCoil = s.character === 'ember' ? new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR) : undefined;
+          v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, smoothCoil, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
+          if (smoothCoil) this.scene.add(smoothCoil.group);
           if (s.id === 0 && (s.character === 'ember' || s.character === 'cloud')) {
             v.formHead = createTransformedHead(s.character);
             v.formOutline = createTransformedHeadOutline(s.character);
@@ -788,12 +816,19 @@ export class GameRenderer {
         v.head.visible = !formKind;
         if(s.character==='ember')for(const eye of v.eyes)eye.scale.y=previewBlink(time+s.id*.37,s.character,reducedMotion||!!formKind);
         if (v.formHead) v.formHead.visible = !!formKind;
-        v.body.visible = true;
-        v.outline.visible = true;
+        const useSmooth = !!v.smoothCoil && !s.frozen && (s.id !== 0 || this.bodySkin === 'original' || formKind === 'nine-tail');
+        v.body.visible = !useSmooth;
+        v.outline.visible = !useSmooth;
         v.headOutline.visible = !formKind;
         if (v.formOutline) v.formOutline.visible = !!formKind;
         v.shadow.visible = true;
-        if (v.marks) v.marks.visible = true;
+        if (v.marks) v.marks.visible = !useSmooth;
+        if (v.smoothCoil) {
+          v.smoothCoil.group.visible = useSmooth;
+          if (useSmooth) {
+            v.smoothCoil.setTransformed(formKind === 'nine-tail', formKind === 'nine-tail' ? '#5c2010' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR);
+          }
+        }
         v.aura.visible = s.id === 0 || s.active > 0 || s.frozen || s.slowed;
         (v.aura.material as THREE.MeshBasicMaterial).color.set(
           s.frozen ? "#547a8e" : s.slowed ? "#ad8bcf" : c.color,
@@ -847,6 +882,9 @@ export class GameRenderer {
         const firstUncolored = repaint ? 0 : v.coloredCount;
         const colors = formKind === 'nine-tail' ? this.foxFormColors : formKind === 'skybreaker' ? this.cloudFormColors : this.coilColors.get(s.character)!;
         v.instances.update(v,s,time,still,elastic,compression,this.profiler,simulationStep);
+        if (v.smoothCoil && v.smoothCoil.group.visible) {
+          v.smoothCoil.updateFromSerpent(s, time, still, compression);
+        }
         for(let i=firstUncolored;i<v.body.count;i++)v.body.setColorAt(i,s.frozen?this.frozenColor:colors[(i+1)%5===0?1:0]);
         v.colorKey = colorKey;
         v.coloredCount = repaint ? v.body.count : Math.max(v.coloredCount, v.body.count);

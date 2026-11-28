@@ -41,6 +41,7 @@ export class FoxCinematic {
   private rings: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>[] = [];
   private ribbons: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private embers: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private singularityStar: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private dummy = new THREE.Object3D();
   private impact = new THREE.Vector3();
   private basePosition = new THREE.Vector3();
@@ -202,7 +203,34 @@ export class FoxCinematic {
     points.setAttribute('position', new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
     this.embers = new THREE.Points(points, new THREE.PointsMaterial({color:'#c493f0', size:.5, transparent:true, depthWrite:false}));
     this.embers.frustumCulled = false;
-    this.group.add(this.beast, this.orb, this.shell, this.wake, this.ribbons, this.embers, this.flames, this.smoke, this.fragments);
+    // 04a Panel 3: Razor-sharp 4-point white-gold Dead Silence Singularity Star (3.15s-3.35s)
+    this.singularityStar = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: { time: { value: 0 }, alpha: { value: 0 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform float time; uniform float alpha; varying vec2 vUv;
+          void main(){
+            vec2 p = vUv * 2.0 - 1.0;
+            float ax = exp(-abs(p.y) * 26.0) * (1.0 - smoothstep(0.0, 0.98, abs(p.x)));
+            float ay = exp(-abs(p.x) * 26.0) * (1.0 - smoothstep(0.0, 0.98, abs(p.y)));
+            float core = exp(-dot(p, p) * 22.0);
+            float star = clamp(core * 1.4 + ax + ay, 0.0, 1.0);
+            vec3 col = mix(vec3(1.0, 0.72, 0.24), vec3(1.0, 0.99, 0.92), clamp(core + star * 0.4, 0.0, 1.0));
+            float a = star * alpha * (0.92 + 0.08 * sin(time * 30.0));
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(col * 1.6, a);
+          }`,
+      }),
+    );
+    this.singularityStar.name = 'fox-singularity-star';
+    this.singularityStar.visible = false;
+    this.singularityStar.renderOrder = 8;
+    this.group.add(this.beast, this.orb, this.shell, this.wake, this.ribbons, this.embers, this.flames, this.smoke, this.fragments, this.singularityStar);
     this.beast.traverse(o=>{if(o instanceof THREE.Mesh)this.beastMaterials.push(o.material as THREE.Material);});
     this.group.name = 'fox-cinematic'; this.group.visible = false; scene.add(this.group);
   }
@@ -234,7 +262,7 @@ export class FoxCinematic {
     this.staged.casterPosition.set(0,0,0); this.staged.summonOrigin.set(0,0,0); this.staged.casterFacing = 0;
     this.beast.rotation.set(0,0,0); this.sculpture.head.rotation.set(0,0,0);
     this.sculpture.leftPaw.rotation.set(0,0,0); this.sculpture.rightPaw.rotation.set(0,0,0);
-    this.orb.visible = this.shell.visible = this.wake.visible = false;
+    this.orb.visible = this.shell.visible = this.wake.visible = this.singularityStar.visible = false;
     this.flames.count = this.smoke.count = this.fragments.count = 0;
     this.flames.visible = this.smoke.visible = this.fragments.visible = this.ribbons.visible = this.embers.visible = false;
     for (const ring of this.rings) ring.visible = false;
@@ -244,6 +272,7 @@ export class FoxCinematic {
     this.orb.material.uniforms.alpha.value = this.shell.material.uniforms.alpha.value = 0;
     this.orb.material.uniforms.pressure.value = 0;
     this.wake.material.uniforms.time.value = this.wake.material.uniforms.alpha.value = 0;
+    this.singularityStar.material.uniforms.time.value = this.singularityStar.material.uniforms.alpha.value = 0;
     this.staged.muzzle.set(0,0,0); this.staged.bombCenter.set(0,0,0); this.staged.firingDirection.set(0,0,0);
     this.staged.cameraFocus.set(0,0,0); this.staged.summonBounds.min.set(0,0,0); this.staged.summonBounds.max.set(0,0,0);
   }
@@ -297,9 +326,23 @@ export class FoxCinematic {
     foxFlight(this.orb.position,this.flightDirection,this.chargeAnchor,this.impact,launch,radius);
     this.orb.position.y = Math.max(radius + .28, this.orb.position.y);
     // Tighten the corona at the pressure beat without changing the sphere's path or radius.
-    const compression = reduced ? 0 : smooth(3.22, 3.38, t);
-    this.orb.scale.setScalar(radius);
+    // Tighten into a pinpoint Dead Silence Singularity at 3.15s-3.35s (04a Panel 3!) before impact frames!
+    const silenceHold = !reduced && t >= 3.12 && t < 3.42;
+    const compression = reduced ? 0 : smooth(3.05, 3.22, t);
+    const pinScale = silenceHold ? Math.max(0.18, 1.0 - smooth(3.12, 3.24, t) * 0.82) : 1.0;
+    this.orb.scale.setScalar(radius * pinScale);
     this.staged.bombCenter.copy(this.orb.position); this.group.localToWorld(this.staged.bombCenter);
+    this.singularityStar.visible = silenceHold;
+    if (silenceHold) {
+      this.singularityStar.position.copy(this.orb.position);
+      this.singularityStar.quaternion.copy(camera.quaternion);
+      const starPulse = smooth(3.12, 3.18, t) * (1.0 - smooth(3.35, 3.42, t));
+      this.singularityStar.scale.setScalar(radius * (2.6 + starPulse * 1.4));
+      this.singularityStar.material.uniforms.time.value = t;
+      this.singularityStar.material.uniforms.alpha.value = starPulse;
+    } else {
+      this.singularityStar.material.uniforms.alpha.value = 0;
+    }
     this.shell.visible = this.orb.visible || (b < 1.8 && shot.detonated);
     if (this.orb.visible) {
       this.shell.position.copy(this.orb.position);
@@ -448,11 +491,11 @@ export class FoxCinematic {
     this.corner.copy(this.staged.bombCenter).addScalar(-radius*1.09); this.framingBounds.expandByPoint(this.corner);
     this.framingBounds.getCenter(this.look);
     // Move the look direction through three connected compositions, never hard cuts.
-    this.localFocus.set(this.impact.x,12,this.impact.z); this.group.localToWorld(this.localFocus);
-    this.look.lerp(this.localFocus,aftermath*.66);
+    this.localFocus.set(this.impact.x,16,this.impact.z); this.group.localToWorld(this.localFocus);
+    this.look.lerp(this.localFocus,aftermath*.72);
     this.staged.cameraFocus.copy(this.look);
     const azimuth=THREE.MathUtils.lerp(.47,1.05,chargeView)+launchView*.15;
-    this.back.set(Math.sin(azimuth),.22+launchView*.12,Math.cos(azimuth)).normalize();
+    this.back.set(Math.sin(azimuth),.22+launchView*.10+aftermath*.12,Math.cos(azimuth)).normalize();
     this.back.transformDirection(this.group.matrixWorld);
     this.right.crossVectors(this.up,this.back).normalize(); this.cameraUp.crossVectors(this.back,this.right).normalize();
     const tanY=Math.tan(THREE.MathUtils.degToRad(camera.fov*.5)),tanX=tanY*camera.aspect;
@@ -462,7 +505,7 @@ export class FoxCinematic {
       const depth=this.corner.dot(this.back);
       distance=Math.max(distance,depth+Math.abs(this.corner.dot(this.right))/(tanX*.84),depth+Math.abs(this.corner.dot(this.cameraUp))/(tanY*.76));
     }
-    distance+=aftermath*12;
+    distance+=aftermath*34;
     this.target.copy(this.look).addScaledVector(this.back,distance);
     this.target.y=Math.max(30,this.target.y);
     // Only raise the eye when the path leaves the tall-scenery-free arena.

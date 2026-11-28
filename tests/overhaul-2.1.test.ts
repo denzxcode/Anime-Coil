@@ -131,26 +131,32 @@ test('Priority 2: UltimateAftermath persists craters, smoke plumes & debris acro
   aftermath.dispose();
 });
 
-test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs validate cleanly with non-white vertex colors within budgets', async () => {
-  const blends = ['kitsu-v21.blend', 'kitsu-form-v21.blend', 'ability-vfx-v21.blend', 'shibuya-corner-v21.blend', 'shrine-section-v22.blend', 'fox-blast-v22.blend'];
-  for (const b of blends) {
-    assert.ok(existsSync(new URL(`../assets/pilot-v21/${b}`, import.meta.url)), `Missing master .blend: ${b}`);
+test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs validate cleanly with textures or vertex colors within budgets', async () => {
+  const v3Blends = ['kitsu-v3.blend', 'kitsu-form-v3.blend', 'ability-vfx-v3.blend', 'shrine-v3.blend', 'fox-blast-v3.blend'];
+  for (const b of v3Blends) {
+    assert.ok(existsSync(new URL(`../assets/pilot-v3/${b}`, import.meta.url)), `Missing v3 master .blend: ${b}`);
   }
 
+  // GLTFLoader calls self.createImageBitmap when decoding embedded GLB PNG textures under Node.js.
+  if (typeof (globalThis as any).self === 'undefined') (globalThis as any).self = globalThis;
+  const origCreateImageBitmap = (globalThis as any).createImageBitmap;
+  if (!origCreateImageBitmap) {
+    (globalThis as any).createImageBitmap = async () => ({ width: 1024, height: 1024, close() {} });
+  }
   const loader = new GLTFLoader();
-  const checks: Array<{ file: string; maxTris: number; expectNames: string[]; requireColor?: boolean }> = [
-    { file: 'kitsu-v21-desktop.glb', maxTris: PILOT_BUDGET.kitsuBase.desktop, expectNames: ['EyesPivot', 'Kitsu_Hair', 'Kitsu_Skin'], requireColor: true },
-    { file: 'kitsu-v21-mobile.glb', maxTris: PILOT_BUDGET.kitsuBase.mobile, expectNames: ['EyesPivot', 'Kitsu_Hair', 'Kitsu_Skin'], requireColor: true },
-    { file: 'kitsu-form-v21-desktop.glb', maxTris: PILOT_BUDGET.kitsuForm.desktop, expectNames: ['EyesPivot', 'Kitsu_Hair'], requireColor: true },
-    { file: 'kitsu-form-v21-mobile.glb', maxTris: PILOT_BUDGET.kitsuForm.mobile, expectNames: ['EyesPivot', 'Kitsu_Hair'], requireColor: true },
+  const checks: Array<{ file: string; maxTris: number; expectNames: string[]; requireColor?: boolean; requireColorOrMap?: boolean }> = [
+    { file: 'kitsu-v21-desktop.glb', maxTris: PILOT_BUDGET.kitsuBase.desktop, expectNames: ['EyesPivot', 'Kitsu_Hair', 'Kitsu_Skin'], requireColorOrMap: true },
+    { file: 'kitsu-v21-mobile.glb', maxTris: PILOT_BUDGET.kitsuBase.mobile, expectNames: ['EyesPivot', 'Kitsu_Hair', 'Kitsu_Skin'], requireColorOrMap: true },
+    { file: 'kitsu-form-v21-desktop.glb', maxTris: PILOT_BUDGET.kitsuForm.desktop, expectNames: ['EyesPivot', 'Kitsu_Hair'], requireColorOrMap: true },
+    { file: 'kitsu-form-v21-mobile.glb', maxTris: PILOT_BUDGET.kitsuForm.mobile, expectNames: ['EyesPivot', 'Kitsu_Hair'], requireColorOrMap: true },
     { file: 'ability-vfx-v21-desktop.glb', maxTris: PILOT_BUDGET.vfx.desktop, expectNames: ['KiLanceMesh', 'FoxMantleMesh'] },
     { file: 'ability-vfx-v21-mobile.glb', maxTris: PILOT_BUDGET.vfx.mobile, expectNames: ['KiLanceMesh', 'FoxMantleMesh'] },
-    { file: 'fox-blast-v22-desktop.glb', maxTris: PILOT_BUDGET.sakugaBlast.desktop, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh'] },
-    { file: 'fox-blast-v22-mobile.glb', maxTris: PILOT_BUDGET.sakugaBlast.mobile, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh'] },
+    { file: 'fox-blast-v22-desktop.glb', maxTris: PILOT_BUDGET.sakugaBlast.desktop, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh', 'NineTailPlumeMesh', 'YutaponSlabMesh'] },
+    { file: 'fox-blast-v22-mobile.glb', maxTris: PILOT_BUDGET.sakugaBlast.mobile, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh', 'NineTailPlumeMesh', 'YutaponSlabMesh'] },
     { file: 'shibuya-corner-v21-desktop.glb', maxTris: PILOT_BUDGET.shibuyaCorner.desktop, expectNames: ['ShibuyaCorner_Stone', 'ShibuyaCorner_Windows'], requireColor: true },
     { file: 'shibuya-corner-v21-mobile.glb', maxTris: PILOT_BUDGET.shibuyaCorner.mobile, expectNames: ['ShibuyaCorner_Stone', 'ShibuyaCorner_Windows'], requireColor: true },
-    { file: 'shrine-section-v22-desktop.glb', maxTris: PILOT_BUDGET.shrineSection.desktop, expectNames: ['Shrine_Torii', 'Shrine_Haiden', 'Shrine_Chozuya', 'Shrine_Lantern', 'Shrine_Maple'], requireColor: true },
-    { file: 'shrine-section-v22-mobile.glb', maxTris: PILOT_BUDGET.shrineSection.mobile, expectNames: ['Shrine_Torii', 'Shrine_Haiden', 'Shrine_Chozuya', 'Shrine_Lantern', 'Shrine_Maple'], requireColor: true },
+    { file: 'shrine-section-v22-desktop.glb', maxTris: PILOT_BUDGET.shrineSection.desktop, expectNames: ['Shrine_Torii', 'Shrine_Haiden', 'Shrine_Chozuya', 'Shrine_Lantern', 'Shrine_Wall', 'Shrine_Maple'], requireColor: true },
+    { file: 'shrine-section-v22-mobile.glb', maxTris: PILOT_BUDGET.shrineSection.mobile, expectNames: ['Shrine_Torii', 'Shrine_Haiden', 'Shrine_Chozuya', 'Shrine_Lantern', 'Shrine_Wall', 'Shrine_Maple'], requireColor: true },
   ];
 
   for (const check of checks) {
@@ -159,22 +165,29 @@ test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs valid
     const gltf = await loader.parseAsync(arrayBuffer, '');
     let tris = 0;
     let hasNonWhiteColor = false;
+    let hasTextureMap = false;
     gltf.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const pos = o.geometry.getAttribute('position');
       const norm = o.geometry.getAttribute('normal');
       assert.ok(pos && norm && pos.count === norm.count, `${check.file}: finite pos/normals`);
       for (let i = 0; i < pos.array.length; i++) assert.ok(Number.isFinite(pos.array[i]));
-      if (check.requireColor) {
-        const col = o.geometry.getAttribute('color');
-        assert.ok(col && col.count === pos.count, `${check.file}/${o.name}: missing COLOR_0`);
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const map = (mat as THREE.MeshStandardMaterial | undefined)?.map;
+      if (map) hasTextureMap = true;
+      const col = o.geometry.getAttribute('color');
+      if (col && col.count === pos.count) {
         for (let i = 0; i < Math.min(col.count, 30); i++) {
           if (col.getX(i) < 0.95 || col.getY(i) < 0.95 || col.getZ(i) < 0.95) hasNonWhiteColor = true;
         }
       }
+      if (check.requireColor) {
+        assert.ok(col && col.count === pos.count, `${check.file}/${o.name}: missing COLOR_0`);
+      }
       tris += (o.geometry.index?.count ?? pos.count) / 3;
     });
     if (check.requireColor) assert.ok(hasNonWhiteColor, `${check.file}: vertex colors must not be solid white`);
+    if (check.requireColorOrMap) assert.ok(hasNonWhiteColor || hasTextureMap, `${check.file}: must carry UV texture map or non-white vertex colors`);
     assert.ok(tris > 100 && tris <= check.maxTris, `${check.file}: ${tris} tris must be <= ${check.maxTris}`);
     for (const name of check.expectNames) {
       assert.ok(gltf.scene.getObjectByName(name), `${check.file}: missing expected node ${name}`);
@@ -232,6 +245,12 @@ test('ElevenLabs Milestone B SFX pack manifest (14 stems) and mastered WAVs pass
 });
 
 test('Rebuilt Crimson Torii Courtyard with loaded Blender 5.2 shrine-section-v22 kit clears playable space within budgets', async () => {
+  // GLTFLoader calls self.createImageBitmap when decoding embedded GLB PNG textures under Node.js.
+  if (typeof (globalThis as any).self === 'undefined') (globalThis as any).self = globalThis;
+  const origCreateImageBitmap = (globalThis as any).createImageBitmap;
+  if (!origCreateImageBitmap) {
+    (globalThis as any).createImageBitmap = async () => ({ width: 1024, height: 1024, close() {} });
+  }
   const loader = new GLTFLoader();
   for (const prof of ['desktop', 'mobile'] as const) {
     const buf = readFileSync(new URL(`../public/assets/pilot/shrine-section-v22-${prof}.glb`, import.meta.url));

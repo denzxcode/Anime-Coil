@@ -126,23 +126,144 @@ function createFireMantleMaterial() {
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
       }
       void main() {
-        float flow = noise(vec2(vUv.x * 6.0 + uTime * 1.8, vUv.y * 5.0 - uTime * 7.5));
-        float flow2 = noise(vec2(vUv.x * 11.0 - uTime * 2.4, vUv.y * 8.0 - uTime * 11.0));
-        float flames = flow * 0.65 + flow2 * 0.35;
-        float tipFade = smoothstep(0.02, 0.25, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
-        float erode = smoothstep(0.24, 0.72, flames + (1.0 - vUv.y) * 0.35);
-        float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.6);
-        vec3 core = vec3(1.0, 0.94, 0.62);
-        vec3 mid = vec3(1.0, 0.45, 0.12);
-        vec3 rim = vec3(0.95, 0.16, 0.08);
-        vec3 col = mix(rim, mid, smoothstep(0.2, 0.65, flames));
-        col = mix(col, core, smoothstep(0.62, 0.95, flames + fresnel * 0.35));
-        float alpha = erode * tipFade * (0.45 + fresnel * 0.55) * uIntensity;
+        // vUv.y = 1.0 at fox snout tip, 0.0 at trailing cheek wings; flames stream backward
+        float flow = noise(vec2(vUv.x * 7.0 + uTime * 1.4, vUv.y * 5.5 + uTime * 9.5));
+        float flow2 = noise(vec2(vUv.x * 13.0 - uTime * 2.1, vUv.y * 9.0 + uTime * 14.0));
+        float flames = flow * 0.62 + flow2 * 0.38;
+        float rearFade = smoothstep(0.0, 0.24, vUv.y);
+        float ridge = 1.0 - abs(vUv.x - 0.5) * 2.0;
+        // Fierce glowing fox-mask eye slits on left/right brow ridges
+        float eyeL = exp(-dot((vUv - vec2(0.31, 0.50)) * vec2(7.5, 13.0), (vUv - vec2(0.31, 0.50)) * vec2(7.5, 13.0)));
+        float eyeR = exp(-dot((vUv - vec2(0.69, 0.50)) * vec2(7.5, 13.0), (vUv - vec2(0.69, 0.50)) * vec2(7.5, 13.0)));
+        float eyeGlow = clamp(eyeL + eyeR, 0.0, 1.0);
+        float erode = smoothstep(0.18, 0.66, flames + vUv.y * 0.48 + ridge * 0.22);
+        float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.45);
+        // Cel-stepped anime chakra palette (03_kitsu_fox_rush_vfx_breakdown.png)
+        vec3 core = vec3(1.0, 0.96, 0.72);
+        vec3 mid = vec3(1.0, 0.44, 0.10);
+        vec3 rim = vec3(0.86, 0.12, 0.06);
+        float band = floor(clamp(flames + fresnel * 0.32 + ridge * 0.18, 0.0, 0.99) * 3.0) / 2.0;
+        vec3 col = mix(rim, mid, smoothstep(0.15, 0.55, band));
+        col = mix(col, core, smoothstep(0.55, 0.92, band + vUv.y * 0.28) + eyeGlow * 0.95);
+        float alpha = clamp((erode * rearFade * (0.48 + fresnel * 0.55) + eyeGlow * 0.65) * uIntensity, 0.0, 0.96);
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(col * 1.25, alpha * 0.85);
+        gl_FragColor = vec4(col * (1.28 + eyeGlow * 0.7), alpha);
       }
     `,
   });
+}
+
+function createFoxRibbonMaterial(tintHex: string) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uTint: { value: new THREE.Color(tintHex) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform vec3 uTint;
+      varying vec2 vUv;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      void main() {
+        float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
+        float streak = noise(vec2(vUv.x * 8.0 - uTime * 11.5, vUv.y * 3.0));
+        float tailFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.12, vUv.x);
+        float erode = smoothstep(0.18, 0.72, across * 0.85 + streak * 0.45 - vUv.x * 0.25);
+        vec3 core = vec3(1.0, 0.96, 0.72);
+        vec3 col = mix(uTint, core, smoothstep(0.52, 0.92, across + streak * 0.2));
+        float alpha = erode * tailFade * uIntensity * 0.88;
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col * 1.32, alpha);
+      }
+    `,
+  });
+}
+
+function createFoxClawMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      varying vec2 vUv;
+      void main() {
+        // 3 sharp parallel fiery fox-claw rake lines carved onto wet Kyoto slate
+        float c1 = smoothstep(0.14, 0.02, abs(vUv.y - 0.24));
+        float c2 = smoothstep(0.16, 0.02, abs(vUv.y - 0.50));
+        float c3 = smoothstep(0.14, 0.02, abs(vUv.y - 0.76));
+        float claws = clamp(c1 + c2 * 1.15 + c3, 0.0, 1.0);
+        float flicker = 0.78 + 0.22 * sin(vUv.x * 18.0 - uTime * 16.0);
+        float tailFade = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.08, vUv.x);
+        vec3 col = mix(vec3(0.95, 0.22, 0.06), vec3(1.0, 0.88, 0.45), claws * 0.75);
+        float alpha = claws * tailFade * flicker * uIntensity * 0.78;
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col * 1.25, alpha);
+      }
+    `,
+  });
+}
+
+function createDynamicRibbonGeometry(segments: number): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const vertCount = (segments + 1) * 2;
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    uvs[i * 4 + 0] = u;
+    uvs[i * 4 + 1] = 0;
+    uvs[i * 4 + 2] = u;
+    uvs[i * 4 + 3] = 1;
+    if (i < segments) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
 }
 
 function createKiLanceMaterial() {
@@ -326,11 +447,51 @@ export class AbilityVfx2 {
   readonly group = new THREE.Group();
   private profile: DetailProfile = 'desktop';
 
-  // Mesh-assisted Fox Rush flame mantle (reuses Blender pilot GLB geometry if loaded).
+  // Mesh-assisted Fox Rush v3 (03_kitsu_fox_rush_vfx_breakdown.png):
+  // Layer 01 Sculpted Fox-Mask Spirit Cowl + Anticipation Ring + Layer 02 Braided Chakra Ribbons +
+  // Layer 03 Twin Molten Claw-Wake Streaks + Layer 04 Golden Magnetic Orb Pull Arcs.
   private foxMantleGeo: THREE.BufferGeometry;
   private foxMantleOwnsGeo = true;
   private foxMantleMat = createFireMantleMaterial();
   private foxMantle: THREE.Mesh;
+
+  private readonly foxRibbonSegs = 16;
+  private foxRibbonGeoA = createDynamicRibbonGeometry(16);
+  private foxRibbonGeoB = createDynamicRibbonGeometry(16);
+  private foxRibbonMatA = createFoxRibbonMaterial('#ff6216');
+  private foxRibbonMatB = createFoxRibbonMaterial('#ffbe32');
+  private foxRibbonA: THREE.Mesh;
+  private foxRibbonB: THREE.Mesh;
+
+  private foxClawGeoL = createDynamicRibbonGeometry(14);
+  private foxClawGeoR = createDynamicRibbonGeometry(14);
+  private foxClawMat = createFoxClawMaterial();
+  private foxClawL: THREE.Mesh;
+  private foxClawR: THREE.Mesh;
+
+  private foxAnticipationGeo = new THREE.RingGeometry(0.72, 1.35, 28);
+  private foxAnticipationMat = new THREE.MeshBasicMaterial({
+    color: '#ff9c38',
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private foxAnticipationRing: THREE.Mesh;
+  private foxElapsed = 0;
+
+  private readonly maxOrbPulls = 16;
+  private foxOrbPullPos = new Float32Array(16 * 2 * 3);
+  private foxOrbPullGeo = new THREE.BufferGeometry();
+  private foxOrbPullMat = new THREE.LineBasicMaterial({
+    color: '#ffe88a',
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private foxOrbPullLines: THREE.LineSegments;
 
   // Mesh-assisted Kairo Ki Cannon lances (pooled up to 6 concurrent shots) + charge halo.
   private kiLanceGeo: THREE.BufferGeometry;
@@ -404,6 +565,41 @@ export class AbilityVfx2 {
     this.foxMantle.visible = false;
     this.foxMantle.renderOrder = 4;
     this.group.add(this.foxMantle);
+
+    this.foxRibbonA = new THREE.Mesh(this.foxRibbonGeoA, this.foxRibbonMatA);
+    this.foxRibbonB = new THREE.Mesh(this.foxRibbonGeoB, this.foxRibbonMatB);
+    this.foxRibbonA.visible = this.foxRibbonB.visible = false;
+    this.foxRibbonA.frustumCulled = this.foxRibbonB.frustumCulled = false;
+    this.foxRibbonA.renderOrder = this.foxRibbonB.renderOrder = 4;
+
+    this.foxClawL = new THREE.Mesh(this.foxClawGeoL, this.foxClawMat);
+    this.foxClawR = new THREE.Mesh(this.foxClawGeoR, this.foxClawMat);
+    this.foxClawL.visible = this.foxClawR.visible = false;
+    this.foxClawL.frustumCulled = this.foxClawR.frustumCulled = false;
+    this.foxClawL.renderOrder = this.foxClawR.renderOrder = 2;
+
+    this.foxAnticipationGeo.rotateX(-Math.PI / 2);
+    this.foxAnticipationRing = new THREE.Mesh(this.foxAnticipationGeo, this.foxAnticipationMat);
+    this.foxAnticipationRing.visible = false;
+    this.foxAnticipationRing.renderOrder = 3;
+
+    const pullAttr = new THREE.BufferAttribute(this.foxOrbPullPos, 3);
+    pullAttr.setUsage(THREE.DynamicDrawUsage);
+    this.foxOrbPullGeo.setAttribute('position', pullAttr);
+    this.foxOrbPullGeo.setDrawRange(0, 0);
+    this.foxOrbPullLines = new THREE.LineSegments(this.foxOrbPullGeo, this.foxOrbPullMat);
+    this.foxOrbPullLines.visible = false;
+    this.foxOrbPullLines.frustumCulled = false;
+    this.foxOrbPullLines.renderOrder = 5;
+
+    this.group.add(
+      this.foxRibbonA,
+      this.foxRibbonB,
+      this.foxClawL,
+      this.foxClawR,
+      this.foxAnticipationRing,
+      this.foxOrbPullLines,
+    );
 
     this.kiLanceGeo = createFallbackKiLance();
     for (let i = 0; i < 6; i++) {
@@ -676,49 +872,183 @@ export class AbilityVfx2 {
   ) {
     const active = !!arena && arena.state !== 'over' && !arena.cinematic;
     this.foxMantleMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.foxRibbonMatA.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.foxRibbonMatB.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.foxClawMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.kiLanceMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.veilDiscMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.convMat.uniforms.uTime.value = reducedMotion ? 0 : time;
 
-    // 1. Kitsu Fox Rush swept mesh mantle + scorched ember trail + aftermath burst.
+    // 1. Kitsu Fox Rush v3 (03_kitsu_fox_rush_vfx_breakdown.png):
+    //    Anticipation ring + Fox-Mask Cowl + 2 crossed braided chakra ribbons + twin molten claw-wakes + orb pull arcs.
     const p = arena?.player;
     const foxOn = active && !!p?.alive && p.character === 'ember' && p.active > 0;
     if (foxOn && p) {
+      if (!this.wasFoxActive) this.foxElapsed = 0;
+      else this.foxElapsed += dt;
       const anchor = anchors.get(0);
       const scale = serpentScale(p.mass);
+      const hx = anchor?.x ?? p.x;
+      const hy = anchor?.y ?? 0.85 * scale;
+      const hz = anchor?.z ?? p.z;
+      const intensity = Math.min(1, p.active / 0.35);
+
+      // Layer 01: Sculpted Fox-Mask Spirit Cowl wrapping Kitsu's head with unmistakably bold anime silhouette
       this.foxMantle.visible = true;
       this.foxMantle.position.set(
-        anchor?.x ?? p.x,
-        anchor?.y ?? 0.85,
-        anchor?.z ?? p.z,
+        hx + Math.cos(p.angle) * 0.36 * scale,
+        hy + 0.16 * scale,
+        hz + Math.sin(p.angle) * 0.36 * scale,
       );
       this.foxMantle.rotation.set(0, Math.PI / 2 - p.angle, 0);
-      this.foxMantle.scale.setScalar(scale * 1.05);
-      this.foxMantleMat.uniforms.uIntensity.value = Math.min(1, p.active / 0.35);
+      this.foxMantle.scale.setScalar(scale * 1.48);
+      this.foxMantleMat.uniforms.uIntensity.value = Math.min(1, intensity * 1.15);
+
+      // Anticipation shock ring (0.00s - 0.24s)
+      if (!reducedMotion && this.foxElapsed < 0.24) {
+        const at = this.foxElapsed / 0.24;
+        this.foxAnticipationRing.visible = true;
+        this.foxAnticipationRing.position.set(hx, -0.28, hz);
+        const rScale = (at < 0.45 ? 2.4 - (at / 0.45) * 1.3 : 1.1 + ((at - 0.45) / 0.55) * 2.8) * scale;
+        this.foxAnticipationRing.scale.setScalar(rScale);
+        this.foxAnticipationMat.opacity = (1 - at) * 0.88;
+      } else {
+        this.foxAnticipationRing.visible = false;
+      }
+
+      // Layer 02: 2 dynamic crossed braided chakra ribbons weaving along Kitsu's coil body
+      const bodyLen = p.body.length;
+      if (!reducedMotion && bodyLen >= 3) {
+        this.foxRibbonA.visible = true;
+        this.foxRibbonB.visible = true;
+        this.foxRibbonMatA.uniforms.uIntensity.value = intensity;
+        this.foxRibbonMatB.uniforms.uIntensity.value = intensity;
+        const posA = this.foxRibbonGeoA.attributes.position as THREE.BufferAttribute;
+        const posB = this.foxRibbonGeoB.attributes.position as THREE.BufferAttribute;
+        const maxIdx = Math.min(bodyLen - 1, this.foxRibbonSegs);
+        for (let i = 0; i <= this.foxRibbonSegs; i++) {
+          const t = i / this.foxRibbonSegs;
+          const bIdx = Math.min(bodyLen - 1, Math.round(t * maxIdx));
+          const pt = p.body[bIdx];
+          const prev = p.body[Math.max(0, bIdx - 1)];
+          const next = p.body[Math.min(bodyLen - 1, bIdx + 1)];
+          let tx = prev.x - next.x;
+          let tz = prev.z - next.z;
+          const tl = Math.hypot(tx, tz);
+          if (tl > 1e-4) { tx /= tl; tz /= tl; }
+          else { tx = Math.cos(p.angle); tz = Math.sin(p.angle); }
+          const rx = -tz;
+          const rz = tx;
+          const phase = t * 7.2 - time * 14.5;
+          const swirlAmp = (0.68 + t * 0.55) * scale;
+          const halfW = (0.34 * (1 - t * 0.65) + 0.08) * scale;
+          const baseY = (0.58 + Math.sin(phase) * 0.26) * scale;
+          const baseYB = (0.58 - Math.sin(phase) * 0.26) * scale;
+          const offA = Math.cos(phase) * swirlAmp;
+          const offB = -Math.cos(phase) * swirlAmp;
+          const cxA = pt.x + rx * offA;
+          const czA = pt.z + rz * offA;
+          posA.setXYZ(i * 2, cxA - rx * halfW, baseY - halfW * 0.45, czA - rz * halfW);
+          posA.setXYZ(i * 2 + 1, cxA + rx * halfW, baseY + halfW * 0.45, czA + rz * halfW);
+          const cxB = pt.x + rx * offB;
+          const czB = pt.z + rz * offB;
+          posB.setXYZ(i * 2, cxB - rx * halfW, baseYB + halfW * 0.45, czB - rz * halfW);
+          posB.setXYZ(i * 2 + 1, cxB + rx * halfW, baseYB - halfW * 0.45, czB + rz * halfW);
+        }
+        posA.needsUpdate = true;
+        posB.needsUpdate = true;
+
+        // Layer 03: Twin molten fiery claw-wake ground slash ribbons on both flanks
+        this.foxClawL.visible = true;
+        this.foxClawR.visible = true;
+        this.foxClawMat.uniforms.uIntensity.value = intensity;
+        const posL = this.foxClawGeoL.attributes.position as THREE.BufferAttribute;
+        const posR = this.foxClawGeoR.attributes.position as THREE.BufferAttribute;
+        const clawSegs = 14;
+        const clawMax = Math.min(bodyLen - 1, clawSegs);
+        for (let i = 0; i <= clawSegs; i++) {
+          const t = i / clawSegs;
+          const bIdx = Math.min(bodyLen - 1, Math.round(t * clawMax));
+          const pt = p.body[bIdx];
+          const prev = p.body[Math.max(0, bIdx - 1)];
+          const next = p.body[Math.min(bodyLen - 1, bIdx + 1)];
+          let tx = prev.x - next.x;
+          let tz = prev.z - next.z;
+          const tl = Math.hypot(tx, tz);
+          if (tl > 1e-4) { tx /= tl; tz /= tl; }
+          else { tx = Math.cos(p.angle); tz = Math.sin(p.angle); }
+          const rx = -tz;
+          const rz = tx;
+          const flank = (1.15 + t * 0.65) * scale;
+          const w = (0.48 + t * 0.25) * scale;
+          const lx = pt.x - rx * flank;
+          const lz = pt.z - rz * flank;
+          posL.setXYZ(i * 2, lx - rx * w, -0.31, lz - rz * w);
+          posL.setXYZ(i * 2 + 1, lx + rx * w, -0.31, lz + rz * w);
+          const rrx = pt.x + rx * flank;
+          const rrz = pt.z + rz * flank;
+          posR.setXYZ(i * 2, rrx - rx * w, -0.31, rrz - rz * w);
+          posR.setXYZ(i * 2 + 1, rrx + rx * w, -0.31, rrz + rz * w);
+        }
+        posL.needsUpdate = true;
+        posR.needsUpdate = true;
+      } else {
+        this.foxRibbonA.visible = this.foxRibbonB.visible = false;
+        this.foxClawL.visible = this.foxClawR.visible = false;
+      }
+
+      // Layer 04: Sleek golden magnetic orb pull arcs from nearby orbs inside pickup pull range
+      if (!reducedMotion && arena && arena.food.length > 0) {
+        const pullR2 = (6.2 * scale) * (6.2 * scale);
+        this.foxOrbPullMat.opacity = 0.56 * intensity;
+        let segCount = 0;
+        for (let i = 0; i < arena.food.length && segCount < this.maxOrbPulls; i++) {
+          const f = arena.food[i];
+          const dx = f.x - p.x;
+          const dz = f.z - p.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 <= pullR2 && d2 > 0.45) {
+            const base = segCount * 6;
+            this.foxOrbPullPos[base + 0] = f.x;
+            this.foxOrbPullPos[base + 1] = 0.45;
+            this.foxOrbPullPos[base + 2] = f.z;
+            this.foxOrbPullPos[base + 3] = hx + Math.cos(p.angle) * 0.9 * scale;
+            this.foxOrbPullPos[base + 4] = hy + 0.18 * scale;
+            this.foxOrbPullPos[base + 5] = hz + Math.sin(p.angle) * 0.9 * scale;
+            segCount++;
+          }
+        }
+        this.foxOrbPullGeo.setDrawRange(0, segCount * 2);
+        (this.foxOrbPullGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        this.foxOrbPullLines.visible = segCount > 0;
+      } else {
+        this.foxOrbPullLines.visible = false;
+      }
+
       this.lastPlayerPos.set(p.x, 0.5, p.z);
       if (dt > 0 && !reducedMotion) {
         this.foxTrailClock += dt;
-        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.24 : 0.14)) {
+        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.22 : 0.13)) {
           this.foxTrailClock = 0;
           this.spawnScorch(
             p.x - Math.cos(p.angle) * 1.4,
             p.z - Math.sin(p.angle) * 1.4,
-            1.25 * scale,
-            1.7,
+            1.35 * scale,
+            1.8,
             'fox',
             Math.PI / 2 - p.angle,
           );
           this.spawnParticle({
             x: p.x - Math.cos(p.angle) * 1.2,
-            y: 0.45,
+            y: 0.48,
             z: p.z - Math.sin(p.angle) * 1.2,
-            vx: -Math.cos(p.angle) * 2.5 + (Math.sin(time * 19) * 1.2),
-            vy: 1.5,
-            vz: -Math.sin(p.angle) * 2.5 + (Math.cos(time * 23) * 1.2),
+            vx: -Math.cos(p.angle) * 2.8 + (Math.sin(time * 19) * 1.3),
+            vy: 1.7,
+            vz: -Math.sin(p.angle) * 2.8 + (Math.cos(time * 23) * 1.3),
             life: 0.72,
             size: 0.26 * scale,
-            color: new THREE.Color('#ff9234'),
-            gravity: 0.6,
+            color: new THREE.Color('#ffaa38'),
+            gravity: 0.55,
             drag: 0.94,
             kind: 'ember',
           });
@@ -726,17 +1056,26 @@ export class AbilityVfx2 {
       }
     } else {
       this.foxMantle.visible = false;
+      this.foxRibbonA.visible = this.foxRibbonB.visible = false;
+      this.foxClawL.visible = this.foxClawR.visible = false;
+      this.foxAnticipationRing.visible = false;
+      this.foxOrbPullLines.visible = false;
       if (this.wasFoxActive && !reducedMotion && active) {
-        // Dissipating heat-ash wisps when Fox Rush concludes.
-        for (let i = 0; i < (this.profile === 'mobile' ? 4 : 8); i++) {
-          const a = (i / 8) * Math.PI * 2;
+        // Recovery beat: dissipating ember crescent + dark crimson ash wisps when Fox Rush concludes.
+        this.spawnWhip({
+          x: this.lastPlayerPos.x, y: 0.75, z: this.lastPlayerPos.z,
+          angle: p ? Math.PI / 2 - p.angle : 0,
+          life: 0.34, scale: 2.2, color: new THREE.Color('#ffaa42'),
+        });
+        for (let i = 0; i < (this.profile === 'mobile' ? 5 : 10); i++) {
+          const a = (i / 10) * Math.PI * 2;
           this.spawnParticle({
-            x: this.lastPlayerPos.x + Math.cos(a) * 0.7,
+            x: this.lastPlayerPos.x + Math.cos(a) * 0.75,
             y: 0.5,
-            z: this.lastPlayerPos.z + Math.sin(a) * 0.7,
-            vx: Math.cos(a) * 1.8, vy: 2.1, vz: Math.sin(a) * 1.8,
-            life: 0.85, size: 0.36,
-            color: new THREE.Color('#ff7a3b'),
+            z: this.lastPlayerPos.z + Math.sin(a) * 0.75,
+            vx: Math.cos(a) * 2.1, vy: 2.2, vz: Math.sin(a) * 2.1,
+            life: 0.82, size: 0.36,
+            color: new THREE.Color(i % 2 === 0 ? '#ff6f2c' : '#2d1e24'),
             gravity: 0.4, drag: 0.92, kind: 'smoke',
           });
         }
@@ -956,6 +1295,11 @@ export class AbilityVfx2 {
 
   clear() {
     this.foxMantle.visible = false;
+    this.foxRibbonA.visible = this.foxRibbonB.visible = false;
+    this.foxClawL.visible = this.foxClawR.visible = false;
+    this.foxAnticipationRing.visible = false;
+    this.foxOrbPullLines.visible = false;
+    this.foxElapsed = 0;
     this.kiChargeRing.visible = false;
     this.kiChargeCore.visible = false;
     for (const l of this.kiLances) l.visible = false;
@@ -983,6 +1327,17 @@ export class AbilityVfx2 {
     this.clear();
     if (this.foxMantleOwnsGeo) this.foxMantleGeo.dispose();
     this.foxMantleMat.dispose();
+    this.foxRibbonGeoA.dispose();
+    this.foxRibbonGeoB.dispose();
+    this.foxRibbonMatA.dispose();
+    this.foxRibbonMatB.dispose();
+    this.foxClawGeoL.dispose();
+    this.foxClawGeoR.dispose();
+    this.foxClawMat.dispose();
+    this.foxAnticipationGeo.dispose();
+    this.foxAnticipationMat.dispose();
+    this.foxOrbPullGeo.dispose();
+    this.foxOrbPullMat.dispose();
     if (this.kiLanceOwnsGeo) this.kiLanceGeo.dispose();
     this.kiLanceMat.dispose();
     this.kiChargeRing.geometry.dispose();

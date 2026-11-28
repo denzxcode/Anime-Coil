@@ -3,17 +3,21 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DetailProfile } from './worlds/types';
 import type { PilotVfxMeshes } from './ability-vfx-2';
+import { getAnimeToonRamp } from './smooth-coil';
 
 export type ShrinePartName =
   | 'Shrine_Torii'
   | 'Shrine_Haiden'
   | 'Shrine_Chozuya'
   | 'Shrine_Lantern'
+  | 'Shrine_Wall'
   | 'Shrine_Maple';
 
 export interface SakugaBlastMeshes {
   pillar?: THREE.BufferGeometry;
   shockRing?: THREE.BufferGeometry;
+  nineTailPlume?: THREE.BufferGeometry;
+  yutaponSlab?: THREE.BufferGeometry;
 }
 
 export type PilotStats = {
@@ -30,8 +34,8 @@ export const PILOT_BUDGET = {
   kitsuForm: { desktop: 6200, mobile: 3800 },
   vfx: { desktop: 3200, mobile: 1800 },
   shibuyaCorner: { desktop: 4800, mobile: 3000 },
-  shrineSection: { desktop: 4500, mobile: 3000 },
-  sakugaBlast: { desktop: 2000, mobile: 1000 },
+  shrineSection: { desktop: 5200, mobile: 3400 },
+  sakugaBlast: { desktop: 3200, mobile: 1800 },
 };
 
 type PilotHeadAsset = {
@@ -109,11 +113,12 @@ function buildHeadOutline(root: THREE.Group): THREE.BufferGeometry {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const batch = o.userData.batch;
-    if (batch !== 'Hair' && batch !== 'Skin' && batch !== 'Fabric') return;
+    const isSil = o.userData.silhouette === true || (o.userData.silhouette === undefined && (batch === 'Hair' || batch === 'Skin' || batch === 'Fabric'));
+    if (!isSil) return;
     const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
     const pos = g.getAttribute('position');
     const norm = g.getAttribute('normal');
-    const offset = batch === 'Hair' ? 0.014 : 0.008;
+    const offset = batch === 'Hair' ? 0.0085 : 0.007;
     for (let i = 0; i < pos.count; i++) {
       pos.setXYZ(
         i,
@@ -136,50 +141,127 @@ function buildHeadOutline(root: THREE.Group): THREE.BufferGeometry {
   return merged;
 }
 
-/** Applies crisp anime cel-rim MeshToonMaterial using verified Blender 5.2 float_color attributes. */
+/** Creates glowing translucent Fresnel chakra flame material for Nine-Tail ears & collar wisps. */
+function createChakraEmissiveMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        float ndv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+        float fresnel = pow(1.0 - ndv, 1.65);
+        vec3 core = vec3(1.0, 0.94, 0.56);
+        vec3 mid = vec3(1.0, 0.52, 0.12);
+        vec3 rim = vec3(0.96, 0.18, 0.05);
+        vec3 col = mix(core, mid, smoothstep(0.15, 0.72, 1.0 - ndv));
+        col = mix(col, rim, fresnel * 0.75);
+        float alpha = clamp(0.45 + fresnel * 0.52, 0.0, 0.95);
+        gl_FragColor = vec4(col * 1.25, alpha);
+      }
+    `,
+  });
+}
+
+/** Applies crisp anime 4-band cel-shaded MeshToonMaterial preserving embedded 1024px UV texture atlases! */
 function stylizePilotHead(root: THREE.Group, transformed: boolean) {
   const oldMats = new Set<THREE.Material>();
   const mats = new Map<string, THREE.Material>();
+  const gradientMap = getAnimeToonRamp();
+
   root.traverse((o) => {
     if (o.name === 'EyesPivot' || o.userData.previewEye) o.userData.previewEye = true;
     if (!(o instanceof THREE.Mesh)) return;
     const batch = (o.userData.batch as string) || 'Default';
-    oldMats.add(o.material as THREE.Material);
-    let mat = mats.get(batch);
+    const oldMat = o.material as THREE.MeshStandardMaterial;
+    oldMats.add(oldMat);
+
+    // Special glowing Fresnel shader for Nine-Tail translucent chakra fox ears & flame wisps!
+    if (o.userData.emissiveLayer || batch === 'Chakra') {
+      let cmat = mats.get('Chakra');
+      if (!cmat) {
+        cmat = createChakraEmissiveMaterial();
+        mats.set('Chakra', cmat);
+      }
+      o.material = cmat;
+      o.geometry.userData.sharedLivingAsset = true;
+      return;
+    }
+
+    const map = oldMat?.map ?? null;
+    if (map) {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      map.needsUpdate = true;
+    }
+    const key = `${batch}:${map ? map.uuid : 'vcol'}`;
+    let mat = mats.get(key);
     if (!mat) {
+      const isEyes = batch === 'Eyes';
+      const hasVertexColors = !map && !!o.geometry.getAttribute('color');
       const emissiveIntensity = transformed
-        ? batch === 'Hair' ? 0.42 : batch === 'Eyes' ? 0.65 : batch === 'Fabric' || batch === 'Metal' ? 0.35 : 0.1
-        : batch === 'Hair' ? 0.18 : batch === 'Skin' ? 0.12 : batch === 'Eyes' ? 0.18 : 0.05;
+        ? batch === 'Hair' ? 0.34 : isEyes ? 0.55 : batch === 'Fabric' || batch === 'Metal' ? 0.22 : 0.08
+        : batch === 'Hair' ? 0.14 : batch === 'Skin' ? 0.10 : isEyes ? 0.16 : 0.06;
       const m = new THREE.MeshToonMaterial({
         color: '#ffffff',
-        vertexColors: !!o.geometry.getAttribute('color'),
+        map,
+        gradientMap,
+        vertexColors: hasVertexColors,
+        transparent: isEyes,
+        alphaTest: isEyes ? 0.18 : 0,
+        depthWrite: !isEyes,
+        polygonOffset: isEyes,
+        polygonOffsetFactor: isEyes ? -2 : 0,
         emissive: transformed && batch === 'Hair' ? '#ff9d2e' : '#ffffff',
+        emissiveMap: map,
         emissiveIntensity,
         side: batch === 'Skin' || batch === 'Fabric' ? THREE.DoubleSide : THREE.FrontSide,
       });
-      m.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
-          #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
-            totalEmissiveRadiance *= vColor.rgb;
-          #endif`,
-        );
-      };
-      m.customProgramCacheKey = () => `pilot-head-v22-${transformed ? 'form' : 'base'}-${batch}`;
+      if (hasVertexColors) {
+        m.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+            #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+              totalEmissiveRadiance *= vColor.rgb;
+            #endif`,
+          );
+        };
+        m.customProgramCacheKey = () => `pilot-head-v3-vcol-${transformed ? 'form' : 'base'}-${batch}`;
+      }
       mat = m;
-      mats.set(batch, mat);
+      mats.set(key, mat);
     }
+    o.castShadow = batch !== 'Eyes';
     o.material = mat;
     o.geometry.userData.sharedLivingAsset = true;
   });
-  oldMats.forEach((m) => m.dispose());
+  // Dispose old materials without disposing maps that were transferred to the new toon materials
+  oldMats.forEach((m) => {
+    const std = m as THREE.MeshStandardMaterial;
+    if (std.map) std.map = null;
+    m.dispose();
+  });
 }
 
-/** Applies WorldBuilder-compatible vertex-colored materials for Shibuya & Crimson Torii architectural kits. */
+/** Applies crisp cel-shaded materials for Shibuya & Crimson Torii architectural kits. */
 function stylizePilotArchitecture(root: THREE.Group) {
   const oldMats = new Set<THREE.Material>();
   const mats = new Map<string, THREE.Material>();
+  const gradientMap = getAnimeToonRamp();
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const batch = (o.userData.batch as string) || 'Stone';
@@ -189,7 +271,7 @@ function stylizePilotArchitecture(root: THREE.Group) {
       mat =
         batch === 'Windows'
           ? new THREE.MeshBasicMaterial({ vertexColors: true })
-          : new THREE.MeshLambertMaterial({ vertexColors: true });
+          : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap });
       mats.set(batch, mat);
     }
     o.material = mat;
@@ -297,6 +379,8 @@ export class PilotAssetCache {
         o.geometry.userData.sharedLivingAsset = true;
         if (o.name === 'SakugaPillarMesh' || o.userData.vfxRole === 'sakugaPillar') meshes.pillar = o.geometry;
         if (o.name === 'SakugaShockRingMesh' || o.userData.vfxRole === 'sakugaShockRing') meshes.shockRing = o.geometry;
+        if (o.name === 'NineTailPlumeMesh' || o.userData.vfxRole === 'nineTailPlume') meshes.nineTailPlume = o.geometry;
+        if (o.name === 'YutaponSlabMesh' || o.userData.vfxRole === 'yutaponSlab') meshes.yutaponSlab = o.geometry;
       });
       this.sakuga.set(profile, { root: scene, meshes, triangles, draws, bytes });
       return true;

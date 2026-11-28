@@ -14,12 +14,36 @@ function fallbackBadgeDataUri(color: string, symbol: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+const foxImpactSvg = `<svg class="fox-yutapon-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="800" height="500" fill="#faf8f3"/>
+  <g fill="#0c0d14">
+    <polygon points="400,250 0,0 70,0"/><polygon points="400,250 140,0 185,0"/><polygon points="400,250 265,0 295,0"/>
+    <polygon points="400,250 510,0 545,0"/><polygon points="400,250 635,0 695,0"/><polygon points="400,250 800,35 800,95"/>
+    <polygon points="400,250 800,190 800,235"/><polygon points="400,250 800,340 800,410"/><polygon points="400,250 740,500 660,500"/>
+    <polygon points="400,250 530,500 480,500"/><polygon points="400,250 320,500 265,500"/><polygon points="400,250 120,500 30,500"/>
+    <polygon points="400,250 0,385 0,315"/><polygon points="400,250 0,210 0,145"/>
+    <polygon points="56,318 142,276 176,368 84,412"/><polygon points="622,92 695,62 728,134 654,158"/>
+    <polygon points="642,334 736,304 756,374 662,396"/><polygon points="168,66 232,48 246,104 182,118"/>
+  </g>
+  <g fill="#e62b16">
+    <path d="M510 175 C615 98, 705 78, 795 104 C710 148, 635 192, 540 232 Z"/>
+    <path d="M520 228 C635 186, 725 192, 800 232 C708 248, 622 268, 526 276 Z"/>
+    <path d="M498 282 C618 286, 705 325, 782 384 C684 358, 595 344, 492 322 Z"/>
+    <path d="M235 208 L292 142 L346 112 L428 66 L418 144 L518 98 L472 184 L558 186 L496 246 L544 276 L454 306 L488 378 L368 352 L322 418 L286 336 L220 330 L264 268 L184 248 Z"/>
+  </g>
+  <g fill="#faf8f3">
+    <polygon points="338,184 388,164 374,204"/>
+    <polygon points="244,242 356,214 398,256 364,334 316,326 302,274 252,276"/>
+    <polygon points="266,246 284,268 298,238"/><polygon points="312,232 328,258 344,224"/>
+    <polygon points="282,292 300,276 312,306"/><polygon points="326,304 342,282 354,316"/>
+  </g>
+</svg>`;
 export const ui = `
 <canvas id="world" aria-label="Snake arena"></canvas>
 <canvas id="boost-speed-lines" aria-hidden="true"></canvas>
 <div id="kill-stamps" aria-hidden="true"></div>
 <div id="skill-visual" hidden role="status" aria-live="polite"><strong id="skill-japanese" lang="ja"></strong><span id="skill-label" lang="ja"></span></div>
-<div id="cinematic" hidden aria-live="polite"><div class="cinema-dim"></div><div class="spirit-impact-art" aria-hidden="true"><div class="spirit-ink-rays"></div><div class="spirit-ink-contour"></div><div class="spirit-ink-core"></div></div><div class="fox-impact-art" aria-hidden="true"><div class="fox-ink-rays"></div>${Array.from({length:9},(_,i)=>`<i class="fox-ink-tail" style="--tail-angle:${i*40}deg"></i>`).join('')}<div class="fox-ink-beast"></div><div class="fox-ink-core"></div></div><div class="purple-impact-art" aria-hidden="true"><div class="purple-ink-rifts"></div><div class="purple-ink-left"></div><div class="purple-ink-right"></div><div class="purple-ink-cavity"></div><div class="purple-ink-core"></div></div><div class="skybreaker-impact-art" aria-hidden="true"><div class="skybreaker-ink-rays"></div><div class="skybreaker-ink-arm"></div><div class="skybreaker-ink-fist"></div><div class="skybreaker-ink-dent"></div><div class="skybreaker-ink-core"></div></div><div class="cinema-top"></div><div class="purple-flare"></div><div class="cinema-title"><small id="cinema-stage"></small><strong id="cinema-name">Hollow Purple</strong><span id="cinema-caption" lang="ja"></span></div><div class="cinema-bottom"></div></div>
+<div id="cinematic" hidden aria-live="polite"><div class="cinema-dim"></div><div class="spirit-impact-art" aria-hidden="true"><div class="spirit-ink-rays"></div><div class="spirit-ink-contour"></div><div class="spirit-ink-core"></div></div><div class="fox-impact-art" aria-hidden="true">${foxImpactSvg}</div><div class="purple-impact-art" aria-hidden="true"><div class="purple-ink-rifts"></div><div class="purple-ink-left"></div><div class="purple-ink-right"></div><div class="purple-ink-cavity"></div><div class="purple-ink-core"></div></div><div class="skybreaker-impact-art" aria-hidden="true"><div class="skybreaker-ink-rays"></div><div class="skybreaker-ink-arm"></div><div class="skybreaker-ink-fist"></div><div class="skybreaker-ink-dent"></div><div class="skybreaker-ink-core"></div></div><div class="cinema-top"></div><div class="purple-flare"></div><div class="cinema-title"><small id="cinema-stage"></small><strong id="cinema-name">Hollow Purple</strong><span id="cinema-caption" lang="ja"></span></div><div class="cinema-bottom"></div></div>
 <main id="menu"><header class="topbar">${brand}<nav aria-label="Game tools">${tools}</nav></header>
 <section class="menu-content">
   <section id="lobby-showcase" class="lobby-showcase" aria-label="Selected fighter">

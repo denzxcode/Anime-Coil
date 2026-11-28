@@ -254,30 +254,103 @@ function createSakugaShockMaterial() {
   });
 }
 
+function createNineTailPlumeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uAge: { value: 0 },
+      uColorCore: { value: new THREE.Color('#fff7b8') },
+      uColorMid: { value: new THREE.Color('#ff5414') },
+      uColorTip: { value: new THREE.Color('#b81608') },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        vec4 mv = modelViewMatrix * worldPos;
+        vViewPos = -mv.xyz;
+        mat3 instMat3 = mat3(instanceMatrix);
+        vNormalView = normalize(normalMatrix * (instMat3 * normal));
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAge;
+      uniform vec3 uColorCore;
+      uniform vec3 uColorMid;
+      uniform vec3 uColorTip;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        float life = clamp(uAge / 2.35, 0.0, 1.0);
+        float strand = sin(vUv.x * 18.849 + vUv.y * 8.0 - uTime * 11.0) * 0.5 + 0.5;
+        float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.35);
+        float tipErode = smoothstep(1.0, 0.72, vUv.y + life * 0.28 - strand * 0.14);
+        float baseFade = smoothstep(0.0, 0.09, vUv.y);
+        float lifeFade = smoothstep(0.0, 0.06, life) * smoothstep(1.0, 0.38, life);
+        // Cel-stepped nine-tailed fox flame progression: incandescent gold core -> fiery vermilion -> dark crimson tip
+        vec3 col = mix(uColorMid, uColorCore, smoothstep(0.28, 0.88, (1.0 - vUv.y) * 0.75 + strand * 0.35 + fresnel * 0.2));
+        col = mix(col, uColorTip, smoothstep(0.58, 0.96, vUv.y));
+        float alpha = (0.42 + strand * 0.36 + fresnel * 0.32) * tipErode * baseFade * lifeFade;
+        if (alpha < 0.015) discard;
+        gl_FragColor = vec4(col * 1.35, clamp(alpha, 0.0, 0.92));
+      }
+    `,
+  });
+}
+
+function createFallbackNineTailPlume(): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(0.18, 1.0, 8, 8, true);
+  geo.rotateZ(-Math.PI / 2);
+  geo.translate(0.5, 0.22, 0);
+  return geo;
+}
+
 /**
- * Persistent 12-second post-explosion sakuga blast & environmental aftermath surviving into
- * live gameplay after an ultimate detonation: Blender-authored twisting chakra pillar & Mach
- * ground shockwave ring, Voronoi-fractured glowing rock crater, rising dark soot columns,
- * drifting embers, and Yutapon-style arcing/bouncing debris chunks.
+ * Persistent 12.5-second post-explosion sakuga blast & environmental aftermath surviving into
+ * live gameplay after an ultimate detonation: Blender-authored twisting helical chakra pillar,
+ * 9 arching spectral fox-tail flame plumes (distinctive nine-tailed-fox identity), double
+ * map-wide parabolic Mach-bell shockwaves, Voronoi-fractured glowing rock crater, rising dark
+ * soot columns, drifting embers, and angular Yutapon Kyoto stone debris slabs.
  */
 export class UltimateAftermath {
   readonly group = new THREE.Group();
   private profile: DetailProfile = 'desktop';
 
-  private craterGeo = new THREE.PlaneGeometry(44, 44);
+  private craterGeo = new THREE.PlaneGeometry(58, 58);
   private craters: CraterSlot[] = [];
 
   // Blender-authored sakuga blast structures (with procedural fallback)
-  private pillarGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(3.2, 6.4, 22, 16, 10, true);
+  private pillarGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(3.2, 6.4, 24, 16, 10, true);
   private pillarOwnsGeo = true;
   private pillarMat = createSakugaPillarMaterial();
   private pillarMesh: THREE.Mesh;
 
-  private shockGeo: THREE.BufferGeometry = new THREE.RingGeometry(4.5, 13.5, 28);
+  private shockGeo: THREE.BufferGeometry = new THREE.RingGeometry(0.58, 1.0, 32);
   private shockOwnsGeo = true;
   private shockMat = createSakugaShockMaterial();
   private shockMesh: THREE.Mesh;
+  private shockMat2 = createSakugaShockMaterial();
+  private shockMesh2: THREE.Mesh;
+
+  // 9 arching spectral fox-tail flame plumes (distinctive Nine-Tailed-Fox detonation silhouette!)
+  private tailPlumeGeo: THREE.BufferGeometry = createFallbackNineTailPlume();
+  private tailPlumeOwnsGeo = true;
+  private tailPlumeMat = createNineTailPlumeMaterial();
+  private tailPlumePool: THREE.InstancedMesh;
+
   private sakugaAge = -1;
+  private sakugaKind: CinematicKind = 'fox';
+  private sakugaOrigin = new THREE.Vector3();
 
   private plumeGeo = new THREE.IcosahedronGeometry(0.95, 1);
   private plumeMat = new THREE.MeshBasicMaterial({
@@ -289,7 +362,8 @@ export class UltimateAftermath {
   private plumePool: THREE.InstancedMesh;
   private plumes: PlumeParticle[] = [];
 
-  private debrisGeo = new THREE.DodecahedronGeometry(0.48, 0);
+  private debrisGeo: THREE.BufferGeometry = new THREE.DodecahedronGeometry(0.48, 0);
+  private debrisOwnsGeo = true;
   private debrisMat = new THREE.MeshToonMaterial({ color: '#ffffff' });
   private debrisPool: THREE.InstancedMesh;
   private debris: DebrisChunk[] = [];
@@ -300,7 +374,7 @@ export class UltimateAftermath {
   constructor(scene?: THREE.Scene) {
     this.group.name = 'ultimate-aftermath';
     this.craterGeo.rotateX(-Math.PI / 2);
-    this.pillarGeo.translate(0, 11, 0);
+    this.pillarGeo.translate(0, 12, 0);
     this.shockGeo.rotateX(-Math.PI / 2);
 
     this.pillarMesh = new THREE.Mesh(this.pillarGeo, this.pillarMat);
@@ -309,7 +383,18 @@ export class UltimateAftermath {
     this.shockMesh = new THREE.Mesh(this.shockGeo, this.shockMat);
     this.shockMesh.visible = false;
     this.shockMesh.renderOrder = 5;
-    this.group.add(this.pillarMesh, this.shockMesh);
+    this.shockMesh2 = new THREE.Mesh(this.shockGeo, this.shockMat2);
+    this.shockMesh2.visible = false;
+    this.shockMesh2.renderOrder = 5;
+
+    this.tailPlumePool = new THREE.InstancedMesh(this.tailPlumeGeo, this.tailPlumeMat, 9);
+    this.tailPlumePool.count = 0;
+    this.tailPlumePool.visible = false;
+    this.tailPlumePool.renderOrder = 7;
+    this.tailPlumePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.tailPlumePool.frustumCulled = false;
+
+    this.group.add(this.pillarMesh, this.shockMesh, this.shockMesh2, this.tailPlumePool);
 
     for (let i = 0; i < 2; i++) {
       const mat = createCraterMaterial();
@@ -318,7 +403,7 @@ export class UltimateAftermath {
       mesh.position.y = -0.33 + i * 0.004;
       mesh.renderOrder = 2;
       this.craters.push({
-        mesh, mat, active: false, kind: 'fox', x: 0, z: 0, age: 0, duration: 12, spawnClock: 0,
+        mesh, mat, active: false, kind: 'fox', x: 0, z: 0, age: 0, duration: 12.5, spawnClock: 0,
       });
       this.group.add(mesh);
     }
@@ -342,7 +427,7 @@ export class UltimateAftermath {
     this.profile = profile;
   }
 
-  /** Upgrades blast pillar & horizontal Mach shockwave ring with Blender 5.2 fox-blast-v22 GLB meshes. */
+  /** Upgrades blast pillar, Mach-bell shockwave, 9-tail flame plumes & Yutapon slabs with Blender 5.2 GLB meshes. */
   setSakugaMeshes(meshes: SakugaBlastMeshes) {
     if (meshes.pillar && meshes.pillar !== this.pillarGeo) {
       if (this.pillarOwnsGeo) this.pillarGeo.dispose();
@@ -355,10 +440,23 @@ export class UltimateAftermath {
       this.shockGeo = meshes.shockRing;
       this.shockOwnsGeo = false;
       this.shockMesh.geometry = this.shockGeo;
+      this.shockMesh2.geometry = this.shockGeo;
+    }
+    if (meshes.nineTailPlume && meshes.nineTailPlume !== this.tailPlumeGeo) {
+      if (this.tailPlumeOwnsGeo) this.tailPlumeGeo.dispose();
+      this.tailPlumeGeo = meshes.nineTailPlume;
+      this.tailPlumeOwnsGeo = false;
+      this.tailPlumePool.geometry = this.tailPlumeGeo;
+    }
+    if (meshes.yutaponSlab && meshes.yutaponSlab !== this.debrisGeo) {
+      if (this.debrisOwnsGeo) this.debrisGeo.dispose();
+      this.debrisGeo = meshes.yutaponSlab;
+      this.debrisOwnsGeo = false;
+      this.debrisPool.geometry = this.debrisGeo;
     }
   }
 
-  /** Spawns sakuga blast pillar + Mach ground shockwave + persistent 12s crater, smoke plumes & debris. */
+  /** Spawns map-wide sakuga blast (helical pillar + 9 arching fox-tail plumes + double Mach shockwaves) + persistent 12.5s crater. */
   trigger(kind: CinematicKind, x: number, z: number, reducedMotion = false) {
     let slot = this.craters.find((c) => !c.active);
     if (!slot) slot = this.craters[0].age >= this.craters[1].age ? this.craters[0] : this.craters[1];
@@ -377,52 +475,59 @@ export class UltimateAftermath {
 
     if (reducedMotion) return;
 
-    // Trigger sculpted sakuga blast pillar & horizontal Mach shockwave ring!
     this.sakugaAge = 0;
+    this.sakugaKind = kind;
+    this.sakugaOrigin.set(x, 0, z);
     this.pillarMesh.position.set(x, -0.2, z);
     this.pillarMesh.visible = true;
     this.shockMesh.position.set(x, 0.35, z);
     this.shockMesh.visible = true;
-    const [colA, colB, ringCol] =
-      kind === 'fox' ? ['#ff4212', '#fff19c', '#ffd47a']
-      : kind === 'spirit' ? ['#1f8eff', '#e3fbff', '#7ce8ff']
-      : kind === 'skybreaker' ? ['#d64733', '#fff6df', '#f7edd4']
-      : ['#6926ff', '#ff599e', '#c97dff'];
+    this.shockMesh2.position.set(x, 0.55, z);
+    this.shockMesh2.visible = false;
+    this.tailPlumePool.visible = kind === 'fox';
+    this.tailPlumePool.count = kind === 'fox' ? 9 : 0;
+
+    const [colA, colB, ringCol, ringCol2] =
+      kind === 'fox' ? ['#ff3c0e', '#fff4a3', '#ffcf6b', '#ff7b3b']
+      : kind === 'spirit' ? ['#1f8eff', '#e3fbff', '#7ce8ff', '#d6f8ff']
+      : kind === 'skybreaker' ? ['#d64733', '#fff6df', '#f7edd4', '#ffd89e']
+      : ['#6926ff', '#ff599e', '#c97dff', '#ff73b9'];
     this.pillarMat.uniforms.uColorA.value.set(colA);
     this.pillarMat.uniforms.uColorB.value.set(colB);
     this.shockMat.uniforms.uColor.value.set(ringCol);
+    this.shockMat2.uniforms.uColor.value.set(ringCol2);
 
     const mobile = this.profile === 'mobile';
-    const debrisCount = mobile ? 16 : 32;
+    const debrisCount = mobile ? 18 : 38;
     const debrisPalette =
-      kind === 'fox' ? ['#261c20', '#ff6426', '#4a3532']
+      kind === 'fox' ? ['#202430', '#ff6426', '#3c4354']
       : kind === 'spirit' ? ['#26384f', '#58caff', '#98d2e8']
       : kind === 'skybreaker' ? ['#353240', '#efe5d6', '#5b5366']
       : ['#161026', '#985aff', '#ff4788'];
 
     for (let i = 0; i < debrisCount; i++) {
       const a = (i / debrisCount) * Math.PI * 2 + (i % 3) * 0.18;
-      const spd = 8.0 + (i % 5) * 3.6;
+      const spd = 11.0 + (i % 6) * 4.4;
       const cap = mobile ? Math.floor(this.maxDebris * 0.5) : this.maxDebris;
       if (this.debris.length >= cap) this.debris.shift();
       this.debris.push({
-        x: x + Math.cos(a) * (2.4 + (i % 4) * 1.5),
-        y: 0.75 + (i % 3) * 0.5,
-        z: z + Math.sin(a) * (2.4 + (i % 4) * 1.5),
+        x: x + Math.cos(a) * (3.2 + (i % 5) * 2.2),
+        y: 0.85 + (i % 3) * 0.6,
+        z: z + Math.sin(a) * (3.2 + (i % 5) * 2.2),
         vx: Math.cos(a) * spd,
-        vy: 7.2 + (i % 4) * 3.0,
+        vy: 9.0 + (i % 5) * 3.4,
         vz: Math.sin(a) * spd,
         rx: i * 0.6, ry: i * 1.1, rz: i * 0.4,
-        vrx: (i % 2 ? 1 : -1) * 5.6, vry: 4.1,
-        age: 0, life: 6.8 + (i % 4) * 1.2,
-        size: 0.56 + (i % 3) * 0.36,
+        vrx: (i % 2 ? 1 : -1) * 5.8, vry: 4.3,
+        age: 0, life: 7.4 + (i % 4) * 1.3,
+        size: 0.72 + (i % 3) * 0.44,
         color: new THREE.Color(debrisPalette[i % debrisPalette.length]),
         bounced: false,
       });
     }
 
-    const initialPlumes = mobile ? 12 : 24;
-    for (let i = 0; i < initialPlumes; i++) this.spawnPlume(kind, x, z, i, 1.45);
+    const initialPlumes = mobile ? 14 : 28;
+    for (let i = 0; i < initialPlumes; i++) this.spawnPlume(kind, x, z, i, 1.55);
   }
 
   private spawnPlume(kind: CinematicKind, cx: number, cz: number, seed: number, scaleBoost = 1) {
@@ -453,26 +558,70 @@ export class UltimateAftermath {
     const step = paused ? 0 : dt;
     let seed = Math.floor(time * 30);
 
-    // Animate sakuga blast pillar & horizontal Mach ground shockwave ring
+    // Animate sakuga blast pillar, 9 arching spectral fox-tail plumes & double map-wide Mach-bell shockwaves
     if (this.sakugaAge >= 0) {
       this.sakugaAge += step;
       this.pillarMat.uniforms.uTime.value = reducedMotion ? 0 : time;
       this.pillarMat.uniforms.uAge.value = this.sakugaAge;
+      this.tailPlumeMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+      this.tailPlumeMat.uniforms.uAge.value = this.sakugaAge;
       this.shockMat.uniforms.uAge.value = this.sakugaAge;
-      const pLife = this.sakugaAge / 2.2;
+      this.shockMat2.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.18);
+      const pLife = this.sakugaAge / 2.35;
       if (pLife >= 1) {
         this.sakugaAge = -1;
         this.pillarMesh.visible = false;
         this.shockMesh.visible = false;
+        this.shockMesh2.visible = false;
+        this.tailPlumePool.visible = false;
+        this.tailPlumePool.count = 0;
       } else {
-        const rise = 0.4 + Math.min(1, pLife * 2.8) * 1.15;
-        const spread = 0.85 + pLife * 0.55;
+        const rise = 0.55 + Math.min(1, pLife * 3.0) * 1.45;
+        const spread = 1.0 + pLife * 0.85;
         this.pillarMesh.scale.set(spread, rise, spread);
-        this.pillarMesh.rotation.y = reducedMotion ? 0 : time * 1.8;
-        const sLife = Math.min(1, this.sakugaAge / 1.35);
+        this.pillarMesh.rotation.y = reducedMotion ? 0 : time * 2.1;
+
+        // Primary map-wide parabolic Mach-bell shockwave sweeping out to R = 132u
+        const sLife = Math.min(1, this.sakugaAge / 1.45);
         this.shockMesh.visible = sLife < 1;
-        const rScale = 0.6 + Math.pow(sLife, 0.55) * 3.8;
-        this.shockMesh.scale.set(rScale, 1.0 - sLife * 0.5, rScale);
+        const rScale = 8.0 + Math.pow(sLife, 0.52) * 124.0;
+        const hScale = (1.0 - sLife * 0.58) * 32.0;
+        this.shockMesh.scale.set(rScale, hScale, rScale);
+
+        // Secondary atmospheric vapor Mach-bell collar staggered +0.18s behind primary front
+        const s2Age = this.sakugaAge - 0.18;
+        const s2Life = s2Age > 0 ? Math.min(1, s2Age / 1.48) : -1;
+        this.shockMesh2.visible = s2Life >= 0 && s2Life < 1;
+        if (this.shockMesh2.visible) {
+          const rScale2 = 6.0 + Math.pow(s2Life, 0.54) * 122.0;
+          const hScale2 = (1.0 - s2Life * 0.62) * 24.0;
+          this.shockMesh2.scale.set(rScale2, hScale2, rScale2);
+        }
+
+        // 9 Colossal Arching Spectral Fox-Tail Flame Plumes (distinctive Nine-Tailed-Fox detonation!)
+        if (this.sakugaKind === 'fox') {
+          this.tailPlumePool.visible = true;
+          this.tailPlumePool.count = 9;
+          const erupt = Math.pow(Math.min(1, pLife * 2.5), 0.5);
+          const settle = 1.0 - Math.max(0, (pLife - 0.65) / 0.35) * 0.22;
+          const swirl = reducedMotion ? 0 : pLife * 0.55;
+          for (let i = 0; i < 9; i++) {
+            const ang = (i / 9) * Math.PI * 2 + swirl;
+            const variance = 0.88 + (i % 3) * 0.14;
+            const reach = (18.0 + erupt * 64.0) * variance;
+            const height = (22.0 + erupt * 38.0) * variance * settle;
+            const girth = (18.0 + erupt * 20.0) * variance * settle;
+            dummy.position.set(this.sakugaOrigin.x, 1.5 + erupt * 3.0, this.sakugaOrigin.z);
+            dummy.rotation.set(0, ang, (i % 2 === 0 ? 0.10 : -0.04) + pLife * 0.14);
+            dummy.scale.set(reach, height, girth);
+            dummy.updateMatrix();
+            this.tailPlumePool.setMatrixAt(i, dummy.matrix);
+          }
+          this.tailPlumePool.instanceMatrix.needsUpdate = true;
+        } else {
+          this.tailPlumePool.visible = false;
+          this.tailPlumePool.count = 0;
+        }
       }
     }
 
@@ -572,6 +721,9 @@ export class UltimateAftermath {
     this.sakugaAge = -1;
     this.pillarMesh.visible = false;
     this.shockMesh.visible = false;
+    this.shockMesh2.visible = false;
+    this.tailPlumePool.visible = false;
+    this.tailPlumePool.count = 0;
     this.plumes.length = 0; this.plumePool.count = 0;
     this.debris.length = 0; this.debrisPool.count = 0;
   }
@@ -584,7 +736,12 @@ export class UltimateAftermath {
     this.pillarMat.dispose();
     if (this.shockOwnsGeo) this.shockGeo.dispose();
     this.shockMat.dispose();
+    this.shockMat2.dispose();
+    if (this.tailPlumeOwnsGeo) this.tailPlumeGeo.dispose();
+    this.tailPlumeMat.dispose();
+    this.tailPlumePool.dispose();
     this.plumeGeo.dispose(); this.plumeMat.dispose(); this.plumePool.dispose();
-    this.debrisGeo.dispose(); this.debrisMat.dispose(); this.debrisPool.dispose();
+    if (this.debrisOwnsGeo) this.debrisGeo.dispose();
+    this.debrisMat.dispose(); this.debrisPool.dispose();
   }
 }

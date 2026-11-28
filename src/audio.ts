@@ -601,8 +601,18 @@ export class AudioEngine {
         this.tone(58, 94, 1.2, .03, 'triangle', .12);
       }
       if (cue === 'launch') {
-        this.tone(680, 55, .7, .09, 'triangle');
-        this.tone(130, 42, .65, .065, 'sine');
+        this.tone(680, 55, .62, .09, 'triangle');
+        this.tone(130, 42, .58, .065, 'sine');
+      }
+      if (cue === 'silence' && this.channels) {
+        // 04a Panel 3 & 04b: 0.20s Dead Silence Singularity drop right before Fox impact frames!
+        const t = this.ctx.currentTime;
+        const g = this.channels.effects.gain;
+        const level = Math.max(0.0001, this.prefs.effects);
+        g.setValueAtTime(level, t);
+        g.exponentialRampToValueAtTime(0.0001, t + 0.03);
+        g.setValueAtTime(0.0001, t + 0.19);
+        g.exponentialRampToValueAtTime(level, t + 0.215);
       }
       if (cue === 'release') this.tone(320, 140, .6, .035, 'sine');
     } else if (kind === 'purple' && cue === 'converge') {
