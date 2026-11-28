@@ -531,9 +531,11 @@ export class GameRenderer {
       dummy.position.set(px, py, pz);
       const s = (1 - t * 0.62) * 1.08;
       if (i % 1 === 0) {
-        lobbyPts.push(new THREE.Vector3(px, py, pz));
-        const tailTaper = t > 0.78 ? Math.max(0.14, 1.0 - ((t - 0.78) / 0.22) ** 1.4 * 0.86) : 1.0;
-        lobbyRads.push(s * tailTaper);
+        lobbyPts.push(new THREE.Vector3(px, py + 0.08, pz));
+        // Substantial heroic lobby coil (no double-taper!) matching 01_kitsu_master_turnaround.png
+        const heroRad = (1.32 - t * 0.42);
+        const tailTaper = t > 0.88 ? Math.max(0.32, 1.0 - ((t - 0.88) / 0.12) ** 1.35 * 0.68) : 1.0;
+        lobbyRads.push(heroRad * tailTaper);
       }
       dummy.scale.set(s, s * 0.8, s);
       dummy.updateMatrix();

@@ -18,6 +18,16 @@ export interface SakugaBlastMeshes {
   shockRing?: THREE.BufferGeometry;
   nineTailPlume?: THREE.BufferGeometry;
   yutaponSlab?: THREE.BufferGeometry;
+  // Individual v3.1 detonation meshes for Kairo (spirit), Pomu (skybreaker), and Shiro (purple)
+  spiritBeam?: THREE.BufferGeometry;
+  spiritPrismDome?: THREE.BufferGeometry;
+  spiritShard?: THREE.BufferGeometry;
+  skybreakerCloudCrown?: THREE.BufferGeometry;
+  skybreakerShockCone?: THREE.BufferGeometry;
+  skybreakerStarburst?: THREE.BufferGeometry;
+  purpleEventHorizon?: THREE.BufferGeometry;
+  purpleSpaceRift?: THREE.BufferGeometry;
+  purpleGlassShard?: THREE.BufferGeometry;
 }
 
 export type PilotStats = {
@@ -36,6 +46,7 @@ export const PILOT_BUDGET = {
   shibuyaCorner: { desktop: 4800, mobile: 3000 },
   shrineSection: { desktop: 5200, mobile: 3400 },
   sakugaBlast: { desktop: 3200, mobile: 1800 },
+  ultimatesV3: { desktop: 5600, mobile: 2800 },
 };
 
 type PilotHeadAsset = {
@@ -369,10 +380,17 @@ export class PilotAssetCache {
 
   private async loadSakuga(profile: DetailProfile): Promise<boolean> {
     try {
-      const { scene, bytes } = await loadPilotGLB('fox-blast-v22', profile);
+      const [{ scene, bytes }, ultRes] = await Promise.all([
+        loadPilotGLB('fox-blast-v22', profile),
+        loadPilotGLB('ultimates-v3', profile).catch(() => null),
+      ]);
       const { triangles, draws } = countGeometry(scene);
       if (triangles > PILOT_BUDGET.sakugaBlast[profile]) throw new Error(`fox-blast-v22-${profile} exceeded budget`);
-      if (this.disposed) { disposeObject(scene); return false; }
+      if (this.disposed) {
+        disposeObject(scene);
+        if (ultRes) disposeObject(ultRes.scene);
+        return false;
+      }
       const meshes: SakugaBlastMeshes = {};
       scene.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -382,7 +400,34 @@ export class PilotAssetCache {
         if (o.name === 'NineTailPlumeMesh' || o.userData.vfxRole === 'nineTailPlume') meshes.nineTailPlume = o.geometry;
         if (o.name === 'YutaponSlabMesh' || o.userData.vfxRole === 'yutaponSlab') meshes.yutaponSlab = o.geometry;
       });
-      this.sakuga.set(profile, { root: scene, meshes, triangles, draws, bytes });
+      let totalTris = triangles;
+      let totalDraws = draws;
+      let totalBytes = bytes;
+      if (ultRes) {
+        const uStats = countGeometry(ultRes.scene);
+        if (uStats.triangles <= PILOT_BUDGET.ultimatesV3[profile]) {
+          ultRes.scene.traverse((o) => {
+            if (!(o instanceof THREE.Mesh)) return;
+            o.geometry.userData.sharedLivingAsset = true;
+            if (o.name === 'SpiritBeamMesh' || o.userData.vfxRole === 'spiritBeam') meshes.spiritBeam = o.geometry;
+            if (o.name === 'SpiritPrismDomeMesh' || o.userData.vfxRole === 'spiritPrismDome') meshes.spiritPrismDome = o.geometry;
+            if (o.name === 'SpiritShardMesh' || o.userData.vfxRole === 'spiritShard') meshes.spiritShard = o.geometry;
+            if (o.name === 'SkybreakerCloudCrownMesh' || o.userData.vfxRole === 'skybreakerCloudCrown') meshes.skybreakerCloudCrown = o.geometry;
+            if (o.name === 'SkybreakerShockConeMesh' || o.userData.vfxRole === 'skybreakerShockCone') meshes.skybreakerShockCone = o.geometry;
+            if (o.name === 'SkybreakerStarburstMesh' || o.userData.vfxRole === 'skybreakerStarburst') meshes.skybreakerStarburst = o.geometry;
+            if (o.name === 'PurpleEventHorizonMesh' || o.userData.vfxRole === 'purpleEventHorizon') meshes.purpleEventHorizon = o.geometry;
+            if (o.name === 'PurpleSpaceRiftMesh' || o.userData.vfxRole === 'purpleSpaceRift') meshes.purpleSpaceRift = o.geometry;
+            if (o.name === 'PurpleGlassShardMesh' || o.userData.vfxRole === 'purpleGlassShard') meshes.purpleGlassShard = o.geometry;
+          });
+          scene.add(ultRes.scene);
+          totalTris += uStats.triangles;
+          totalDraws += uStats.draws;
+          totalBytes += ultRes.bytes;
+        } else {
+          disposeObject(ultRes.scene);
+        }
+      }
+      this.sakuga.set(profile, { root: scene, meshes, triangles: totalTris, draws: totalDraws, bytes: totalBytes });
       return true;
     } catch (err) {
       console.warn('Pilot Sakuga blast asset unavailable; fallback active', err);

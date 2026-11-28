@@ -132,7 +132,7 @@ test('Priority 2: UltimateAftermath persists craters, smoke plumes & debris acro
 });
 
 test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs validate cleanly with textures or vertex colors within budgets', async () => {
-  const v3Blends = ['kitsu-v3.blend', 'kitsu-form-v3.blend', 'ability-vfx-v3.blend', 'shrine-v3.blend', 'fox-blast-v3.blend'];
+  const v3Blends = ['kitsu-v3.blend', 'kitsu-form-v3.blend', 'ability-vfx-v3.blend', 'shrine-v3.blend', 'fox-blast-v3.blend', 'ultimates-v3.blend'];
   for (const b of v3Blends) {
     assert.ok(existsSync(new URL(`../assets/pilot-v3/${b}`, import.meta.url)), `Missing v3 master .blend: ${b}`);
   }
@@ -153,6 +153,8 @@ test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs valid
     { file: 'ability-vfx-v21-mobile.glb', maxTris: PILOT_BUDGET.vfx.mobile, expectNames: ['KiLanceMesh', 'FoxMantleMesh'] },
     { file: 'fox-blast-v22-desktop.glb', maxTris: PILOT_BUDGET.sakugaBlast.desktop, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh', 'NineTailPlumeMesh', 'YutaponSlabMesh'] },
     { file: 'fox-blast-v22-mobile.glb', maxTris: PILOT_BUDGET.sakugaBlast.mobile, expectNames: ['SakugaPillarMesh', 'SakugaShockRingMesh', 'NineTailPlumeMesh', 'YutaponSlabMesh'] },
+    { file: 'ultimates-v3-desktop.glb', maxTris: PILOT_BUDGET.ultimatesV3.desktop, expectNames: ['SpiritBeamMesh', 'SpiritPrismDomeMesh', 'SpiritShardMesh', 'SkybreakerCloudCrownMesh', 'SkybreakerShockConeMesh', 'SkybreakerStarburstMesh', 'PurpleEventHorizonMesh', 'PurpleSpaceRiftMesh', 'PurpleGlassShardMesh'] },
+    { file: 'ultimates-v3-mobile.glb', maxTris: PILOT_BUDGET.ultimatesV3.mobile, expectNames: ['SpiritBeamMesh', 'SpiritPrismDomeMesh', 'SpiritShardMesh', 'SkybreakerCloudCrownMesh', 'SkybreakerShockConeMesh', 'SkybreakerStarburstMesh', 'PurpleEventHorizonMesh', 'PurpleSpaceRiftMesh', 'PurpleGlassShardMesh'] },
     { file: 'shibuya-corner-v21-desktop.glb', maxTris: PILOT_BUDGET.shibuyaCorner.desktop, expectNames: ['ShibuyaCorner_Stone', 'ShibuyaCorner_Windows'], requireColor: true },
     { file: 'shibuya-corner-v21-mobile.glb', maxTris: PILOT_BUDGET.shibuyaCorner.mobile, expectNames: ['ShibuyaCorner_Stone', 'ShibuyaCorner_Windows'], requireColor: true },
     { file: 'shrine-section-v22-desktop.glb', maxTris: PILOT_BUDGET.shrineSection.desktop, expectNames: ['Shrine_Torii', 'Shrine_Haiden', 'Shrine_Chozuya', 'Shrine_Lantern', 'Shrine_Wall', 'Shrine_Maple'], requireColor: true },
@@ -195,18 +197,17 @@ test('Priority 3: Blender 5.2 pilot .blend masters and desktop/mobile GLBs valid
   }
 });
 
-test('ElevenLabs Milestone B SFX pack manifest (14 stems) and mastered WAVs pass acoustic & API contract checks', async () => {
+test('CC0 Non-AI SFX pack manifest (17 stems) and mastered WAVs pass acoustic & provenance checks', async () => {
   const manifestRaw = readFileSync(new URL('../assets/audio-pilot-v21/sfx-manifest.json', import.meta.url), 'utf8');
   const manifest = JSON.parse(manifestRaw);
-  assert.equal(manifest.defaultModel, 'eleven_text_to_sound_v3');
-  assert.equal(manifest.stems.length, 14);
+  assert.equal(manifest.schemaVersion, 2);
+  assert.ok(String(manifest.sourcePipeline).includes('CC0-1.0'));
+  assert.equal(manifest.stems.length, 17);
 
   for (const stem of manifest.stems) {
-    assert.ok(
-      stem.modelId === 'eleven_text_to_sound_v3' || (stem.loop === true && stem.modelId === 'eleven_text_to_sound_v2'),
-      `${stem.id}: uses v3 for one-shots or v2 for seamless loop`,
-    );
-    assert.ok(stem.prompt.length > 40 && stem.prompt.length < 450, `${stem.id}: prompt length < 450`);
+    assert.equal(stem.license, 'CC0-1.0', `${stem.id}: CC0-1.0 public domain license`);
+    assert.equal(stem.sourceType, 'cc0_human_recorded_foley', `${stem.id}: non-AI human-recorded foley`);
+    assert.ok(Array.isArray(stem.sources) && stem.sources.length >= 1, `${stem.id}: lists CC0 source clips`);
     const wav = readFileSync(new URL(`../${stem.assetPath}`, import.meta.url));
     assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
     assert.equal(wav.toString('ascii', 8, 12), 'WAVE');

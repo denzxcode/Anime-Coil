@@ -144,35 +144,35 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
     segs = 28 if not mobile else 20
 
     ring_verts = []
-    z_min, z_max = 0.66, 2.02
+    z_min, z_max = 0.66, 2.04
     for r in range(rings + 1):
         t = r / rings  # 0 = chin tip, 1 = crown top
         z = z_min + t * (z_max - z_min)
         if t < 0.16:
-            # Pointed V-tapered anime chin -> lower jaw
+            # Heroic rounded-V anime chin -> fuller lower jaw (NO gaunt/anorexic pinch!)
             k = t / 0.16
-            rx = 0.10 + 0.44 * (k ** 0.76)
-            ry_front = 0.14 + 0.56 * (k ** 0.74)
-            ry_back = 0.10 + 0.36 * (k ** 0.90)
+            rx = 0.18 + 0.50 * (k ** 0.72)
+            ry_front = 0.20 + 0.60 * (k ** 0.72)
+            ry_back = 0.16 + 0.42 * (k ** 0.85)
         elif t < 0.46:
-            # Sleek jawline -> cheeks -> eye level (slimmer than Pass 1!)
+            # Full youthful anime cheeks -> strong jawline -> eye level
             k = (t - 0.16) / 0.30
-            rx = 0.54 + 0.28 * math.sin(k * math.pi * 0.5)
-            ry_front = 0.70 + 0.11 * math.sin(k * math.pi * 0.5)
-            ry_back = 0.46 + 0.34 * k
+            rx = 0.68 + 0.25 * math.sin(k * math.pi * 0.5)
+            ry_front = 0.80 + 0.11 * math.sin(k * math.pi * 0.5)
+            ry_back = 0.58 + 0.34 * k
         elif t < 0.76:
-            # Eye level -> forehead -> cranium
+            # Eye level -> broad forehead -> solid cranium
             k = (t - 0.46) / 0.30
-            rx = 0.82 + 0.03 * math.sin(k * math.pi)
-            ry_front = 0.81 - 0.03 * k
-            ry_back = 0.80 + 0.06 * math.sin(k * math.pi)
+            rx = 0.93 + 0.03 * math.sin(k * math.pi)
+            ry_front = 0.91 - 0.03 * k
+            ry_back = 0.92 + 0.05 * math.sin(k * math.pi)
         else:
             # Smooth upper dome
             k = (t - 0.76) / 0.24
             c = math.cos(k * math.pi * 0.5)
-            rx = 0.82 * c
-            ry_front = 0.78 * c
-            ry_back = 0.80 * c
+            rx = 0.93 * c
+            ry_front = 0.88 * c
+            ry_back = 0.92 * c
 
         row = []
         for s in range(segs):
@@ -184,23 +184,23 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
             x = ca * rx
             y = sa * (ry_front if sa < 0 else ry_back)
 
-            # Sharp V-jawline sculpting
-            if 0.02 < t < 0.36 and sa < 0:
-                chin_pt = math.exp(-((t - 0.08) / 0.09) ** 2) * (front ** 2.4)
-                y -= 0.075 * chin_pt
-                jaw_taper = math.exp(-((t - 0.16) / 0.12) ** 2) * (side ** 1.3) * (0.45 + 0.55 * front)
-                x *= (1.0 - 0.11 * jaw_taper)
+            # Subtle clean anime chin & fuller cheek contour
+            if 0.02 < t < 0.34 and sa < 0:
+                chin_pt = math.exp(-((t - 0.08) / 0.09) ** 2) * (front ** 2.2)
+                y -= 0.062 * chin_pt
+                jaw_taper = math.exp(-((t - 0.15) / 0.12) ** 2) * (side ** 1.3) * (0.45 + 0.55 * front)
+                x *= (1.0 - 0.055 * jaw_taper)
 
             # Subtle clean anime nose bridge
             if 0.28 < t < 0.46 and front > 0.82:
-                nw = math.exp(-(x / 0.09) ** 2)
+                nw = math.exp(-(x / 0.10) ** 2)
                 nh = math.exp(-((t - 0.355) / 0.05) ** 2)
-                y -= 0.082 * nw * nh
+                y -= 0.085 * nw * nh
 
             # Gentle flat eye plane so curved eye overlays seat seamlessly
             if 0.39 < t < 0.55 and front > 0.55:
-                el = math.exp(-(((x + 0.29) / 0.18) ** 2 + ((t - 0.46) / 0.065) ** 2))
-                er = math.exp(-(((x - 0.29) / 0.18) ** 2 + ((t - 0.46) / 0.065) ** 2))
+                el = math.exp(-(((x + 0.33) / 0.20) ** 2 + ((t - 0.46) / 0.065) ** 2))
+                er = math.exp(-(((x - 0.33) / 0.20) ** 2 + ((t - 0.46) / 0.065) ** 2))
                 y += 0.022 * (el + er)
 
             row.append(bm.verts.new((x, y, z)))
@@ -218,13 +218,13 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
         bm.faces.new((ring_verts[0][sn], ring_verts[0][s], bottom_c))
         bm.faces.new((ring_verts[rings][s], ring_verts[rings][sn], top_c))
 
-    # Visible sculpted anime neck cleanly connecting head to high collar (z=0.22..0.82)
+    # Solid athletic anime neck cleanly connecting head into broad plush collar (z=0.18..0.82)
     neck_res = 16 if not mobile else 12
     n0, n1 = [], []
     for s in range(neck_res):
         a = (s / neck_res) * math.tau
-        n0.append(bm.verts.new((math.cos(a) * 0.34, math.sin(a) * 0.32 + 0.08, 0.22)))
-        n1.append(bm.verts.new((math.cos(a) * 0.30, math.sin(a) * 0.28 + 0.08, 0.80)))
+        n0.append(bm.verts.new((math.cos(a) * 0.46, math.sin(a) * 0.42 + 0.08, 0.18)))
+        n1.append(bm.verts.new((math.cos(a) * 0.40, math.sin(a) * 0.36 + 0.08, 0.80)))
     for s in range(neck_res):
         sn = (s + 1) % neck_res
         bm.faces.new((n0[s], n0[sn], n1[sn], n1[s]))
@@ -235,13 +235,13 @@ def build_sculpted_head_mesh(mat_skin, parent, mobile=False):
         prev = set(bm.faces)
         ret = bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=8, radius=1.0)
         for v in ret["verts"]:
-            vx, vy, vz = v.co.x * 0.095, v.co.y * 0.145, v.co.z * 0.22
+            vx, vy, vz = v.co.x * 0.105, v.co.y * 0.155, v.co.z * 0.23
             if vz < 0:
                 vy *= 0.72
             ang = side * 0.34
             rx = vx * math.cos(ang) - vy * math.sin(ang)
             ry = vx * math.sin(ang) + vy * math.cos(ang)
-            v.co = Vector((side * 0.82 + rx, 0.06 + ry, 1.18 + vz))
+            v.co = Vector((side * 0.93 + rx, 0.06 + ry, 1.18 + vz))
         ear_faces.extend(list(set(bm.faces) - prev))
 
     uv_layer = bm.loops.layers.uv.verify()
@@ -287,11 +287,11 @@ def build_blink_eyes_mesh(mat_eyes, parent):
             row = []
             for c in range(cols + 1):
                 tc = c / cols
-                cx = side * 0.295 + (tc - 0.5) * 0.32
-                nx = cx / 0.82
-                nz = lz / 0.72
+                cx = side * 0.335 + (tc - 0.5) * 0.35
+                nx = cx / 0.93
+                nz = lz / 0.74
                 depth = math.sqrt(max(0.18, 1.0 - nx * nx * 0.88 - nz * nz * 0.42))
-                cy = -(0.815 * depth + 0.005)
+                cy = -(0.915 * depth + 0.008)
                 v = bm.verts.new((cx, cy, lz))
                 row.append((v, tc, tr))
             grid.append(row)
@@ -449,8 +449,8 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
             z = rim_z + tv * (2.09 - rim_z)
             r_dome = math.cos(tv * math.pi * 0.495)
             # Full sculpted golden hair volume cleanly enclosing sides & rear skull down to nape!
-            rx = (0.935 + 0.045 * (1.0 - tv)) * r_dome
-            ry = (0.87 + 0.14 * max(0.0, sa)) * r_dome
+            rx = (1.035 + 0.045 * (1.0 - tv)) * r_dome
+            ry = (0.98 + 0.14 * max(0.0, sa)) * r_dome
             v = bm.verts.new((ca * rx, sa * ry + 0.04, z))
             row.append((v, tv))
         cap_rows.append(row)
@@ -510,8 +510,8 @@ def build_layered_hair(mat_hair, parent, transformed=False, mobile=False):
     ]
 
     for pts, w, th in blades:
-        spts = [(pt[0] * flare, pt[1] * (1.0 + (flare - 1.0) * 0.5), pt[2]) for pt in pts]
-        add_anime_hair_blade(bm, spts, w, th, hair_uv, subdiv=sub, tip_pull=0.07)
+        spts = [(pt[0] * flare * 1.11, pt[1] * (1.0 + (flare - 1.0) * 0.5) * 1.10, pt[2]) for pt in pts]
+        add_anime_hair_blade(bm, spts, w * 1.08, th * 1.06, hair_uv, subdiv=sub, tip_pull=0.07)
 
     return finalize_mesh("Kitsu_Hair", bm, mat_hair, parent, "Hair", silhouette=True)
 
@@ -528,8 +528,8 @@ def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
         for s in range(segs):
             a = (s / segs) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            rx = 0.875 + bulge
-            ry = (0.855 if sa < 0 else 0.945) + bulge
+            rx = 0.985 + bulge
+            ry = (0.965 if sa < 0 else 1.055) + bulge
             z_off = -0.09 * max(0.0, sa)
             v = bm.verts.new((ca * rx, sa * ry + 0.03, z + z_off))
             row.append((v, s / segs, iz / 2.0))
@@ -579,8 +579,8 @@ def build_headband_and_crest(mat_fabric, mat_metal, parent, mobile=False):
             tc = c / cols
             ang = -0.48 + tc * 0.96
             sx, cy = math.sin(ang), -math.cos(ang)
-            v_f = bm_p.verts.new((sx * 0.925, cy * 0.905, z))
-            v_b = bm_p.verts.new((sx * (0.925 - thick), cy * (0.905 - thick), z))
+            v_f = bm_p.verts.new((sx * 1.035, cy * 1.015, z))
+            v_b = bm_p.verts.new((sx * (1.035 - thick), cy * (1.015 - thick), z))
             fg.append((v_f, tc, tr))
             bg.append((v_b, tc, tr))
         front_grid.append(fg)
@@ -632,12 +632,12 @@ def build_shinobi_collar(mat_collar, parent, mobile=False):
 
     segs = 28 if not mobile else 18
     profile_rings = [
-        (0.06, 0.80, 0.78, 0.00),   # bottom base seamlessly joining smooth coil body
-        (0.24, 0.88, 0.84, 0.22),   # shoulder trim flare
-        (0.46, 0.76, 0.74, 0.52),   # mid collar
-        (0.76, 0.82, 0.78, 0.82),   # dramatic upturned flared anime shinobi lapel rim!
-        (0.77, 0.74, 0.70, 0.92),   # inner lip bevel
-        (0.42, 0.44, 0.42, 1.00),   # deep charcoal inner lining around neck
+        (0.02, 1.08, 1.04, 0.00),   # broad plush shoulder base seamlessly joining chunky smooth coil body!
+        (0.24, 1.16, 1.10, 0.22),   # athletic padded shinobi shoulder flare
+        (0.48, 0.96, 0.92, 0.52),   # mid collar
+        (0.78, 1.00, 0.94, 0.82),   # bold upturned flared anime shinobi lapel rim!
+        (0.79, 0.90, 0.84, 0.92),   # inner lip bevel
+        (0.42, 0.54, 0.50, 1.00),   # deep charcoal inner lining around neck
     ]
 
     v_rings = []

@@ -1578,6 +1578,7 @@ body.reduced-motion * { animation: none !important; transition-property: opacity
 #cinematic.fox .cinema-title strong { color: #ffe2a2; text-shadow: 0 2px 2px #4b242c, 0 0 16px #8e3b1c; }
 #cinematic.skybreaker .purple-flare { background: radial-gradient(ellipse, #ffd0cc, #d92140 36%, transparent 73%); }
 #cinematic.skybreaker .cinema-title strong { color: #fff1e9; text-shadow: 0 2px 2px #541725, 0 0 17px #bf2546; }
+.impact-yutapon-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 
 /* v1.6.1: shared dialog rhythm and a fixed Settings navigation. */
 .sheet:is(#help-dialog, #settings-dialog, #challenges-dialog)[open] {

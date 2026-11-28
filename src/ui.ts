@@ -14,6 +14,55 @@ function fallbackBadgeDataUri(color: string, symbol: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+const spiritImpactSvg = `<svg class="impact-yutapon-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="800" height="500" fill="#060c1a"/>
+  <g fill="#e9fbff">
+    <rect x="332" y="0" width="136" height="500"/>
+    <polygon points="400,260 0,70 0,120"/><polygon points="400,260 800,70 800,120"/>
+    <polygon points="400,260 0,340 0,395"/><polygon points="400,260 800,340 800,395"/>
+    <polygon points="400,260 150,0 210,0"/><polygon points="400,260 590,0 650,0"/>
+  </g>
+  <g fill="none" stroke="#30d4ff" stroke-width="10">
+    <polygon points="400,68 552,158 552,342 400,432 248,342 248,158"/>
+    <polygon points="400,118 508,184 508,316 400,382 292,316 292,184"/>
+  </g>
+  <g fill="#30d4ff">
+    <polygon points="118,210 185,180 165,248 106,242"/><polygon points="622,190 704,166 688,244 612,232"/>
+    <polygon points="178,358 242,326 232,398 164,394"/><polygon points="562,336 644,368 594,412 548,376"/>
+  </g>
+  <circle cx="400" cy="252" r="92" fill="#ffffff"/>
+</svg>`;
+
+const skybreakerImpactSvg = `<svg class="impact-yutapon-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="800" height="500" fill="#fffaf0"/>
+  <g fill="#0c0a12">
+    <polygon points="400,255 0,0 92,0"/><polygon points="400,255 182,0 245,0"/><polygon points="400,255 340,0 382,0"/>
+    <polygon points="400,255 462,0 518,0"/><polygon points="400,255 628,0 715,0"/><polygon points="400,255 800,90 800,170"/>
+    <polygon points="400,255 800,295 800,375"/><polygon points="400,255 710,500 618,500"/><polygon points="400,255 495,500 432,500"/>
+    <polygon points="400,255 296,500 225,500"/><polygon points="400,255 108,500 18,500"/><polygon points="400,255 0,340 0,262"/>
+    <polygon points="400,255 0,152 0,88"/>
+  </g>
+  <path d="M210,330 C160,290 165,210 230,195 C235,125 315,96 372,136 C418,86 522,102 542,174 C612,182 642,262 588,314 C610,378 525,425 464,386 C420,432 332,424 304,376 C242,402 186,374 210,330 Z" fill="#e12438" stroke="#0c0a12" stroke-width="14"/>
+  <path class="skybreaker-ink-fist" d="M286,216 L328,162 L374,174 L416,154 L468,176 L508,218 L484,322 L396,354 L310,322 Z" fill="#fffaf0" stroke="#0c0a12" stroke-width="12"/>
+  <path d="M332,174 L336,246 M382,168 L384,250 M434,170 L432,248" stroke="#0c0a12" stroke-width="11" stroke-linecap="round"/>
+</svg>`;
+
+const purpleImpactSvg = `<svg class="impact-yutapon-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="800" height="500" fill="#06020e"/>
+  <g fill="none" stroke="#c85cff" stroke-width="6">
+    <path d="M0,410 L215,310 L352,268 L446,232 L612,175 L800,72"/>
+    <path d="M72,500 L270,350 L400,250 L542,148 L724,0"/>
+    <path d="M0,185 L224,225 L400,250 L590,278 L800,324"/>
+  </g>
+  <polygon points="0,445 312,286 400,250 492,214 800,40 800,115 496,256 400,282 302,318 0,486" fill="#ff388c"/>
+  <circle class="purple-ink-cavity" cx="400" cy="250" r="118" fill="#04010a" stroke="#f7d6ff" stroke-width="14"/>
+  <circle cx="400" cy="250" r="82" fill="#04010a" stroke="#9b42ff" stroke-width="8" stroke-dasharray="28 14"/>
+  <g fill="#f7d6ff">
+    <polygon points="150,126 218,98 188,166"/><polygon points="614,330 694,296 668,382"/>
+    <polygon points="564,84 624,54 612,124"/><polygon points="166,356 238,342 204,412"/>
+  </g>
+</svg>`;
+
 const foxImpactSvg = `<svg class="fox-yutapon-svg" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <rect width="800" height="500" fill="#faf8f3"/>
   <g fill="#0c0d14">
@@ -43,7 +92,7 @@ export const ui = `
 <canvas id="boost-speed-lines" aria-hidden="true"></canvas>
 <div id="kill-stamps" aria-hidden="true"></div>
 <div id="skill-visual" hidden role="status" aria-live="polite"><strong id="skill-japanese" lang="ja"></strong><span id="skill-label" lang="ja"></span></div>
-<div id="cinematic" hidden aria-live="polite"><div class="cinema-dim"></div><div class="spirit-impact-art" aria-hidden="true"><div class="spirit-ink-rays"></div><div class="spirit-ink-contour"></div><div class="spirit-ink-core"></div></div><div class="fox-impact-art" aria-hidden="true">${foxImpactSvg}</div><div class="purple-impact-art" aria-hidden="true"><div class="purple-ink-rifts"></div><div class="purple-ink-left"></div><div class="purple-ink-right"></div><div class="purple-ink-cavity"></div><div class="purple-ink-core"></div></div><div class="skybreaker-impact-art" aria-hidden="true"><div class="skybreaker-ink-rays"></div><div class="skybreaker-ink-arm"></div><div class="skybreaker-ink-fist"></div><div class="skybreaker-ink-dent"></div><div class="skybreaker-ink-core"></div></div><div class="cinema-top"></div><div class="purple-flare"></div><div class="cinema-title"><small id="cinema-stage"></small><strong id="cinema-name">Hollow Purple</strong><span id="cinema-caption" lang="ja"></span></div><div class="cinema-bottom"></div></div>
+<div id="cinematic" hidden aria-live="polite"><div class="cinema-dim"></div><div class="spirit-impact-art" aria-hidden="true">${spiritImpactSvg}</div><div class="fox-impact-art" aria-hidden="true">${foxImpactSvg}</div><div class="purple-impact-art" aria-hidden="true">${purpleImpactSvg}</div><div class="skybreaker-impact-art" aria-hidden="true">${skybreakerImpactSvg}</div><div class="cinema-top"></div><div class="purple-flare"></div><div class="cinema-title"><small id="cinema-stage"></small><strong id="cinema-name">Hollow Purple</strong><span id="cinema-caption" lang="ja"></span></div><div class="cinema-bottom"></div></div>
 <main id="menu"><header class="topbar">${brand}<nav aria-label="Game tools">${tools}</nav></header>
 <section class="menu-content">
   <section id="lobby-showcase" class="lobby-showcase" aria-label="Selected fighter">

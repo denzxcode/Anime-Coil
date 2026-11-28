@@ -331,19 +331,20 @@ export class SmoothCoilMesh {
       const p1 = s.body[i1];
       const x = p0.x + (p1.x - p0.x) * frac;
       const z = p0.z + (p1.z - p0.z) * frac;
-      const y = (0.48 + breathing(time - fIdx * 0.14, s.id, s.boosting, still)) * size;
+      const y = (0.56 + breathing(time - fIdx * 0.14, s.id, s.boosting, still)) * size;
       this.pts[r].set(x, y, z);
 
-      // Smooth tapered tail tip on final 18% of body (matches 01_kitsu_master_turnaround.png!)
+      // Substantial heroic anime coil thickness (no double-tapering, no starved neck pinch!):
+      // Maintain full plush width through the whole body and only round-taper the final 10% tip.
       const tTail = r / Math.max(1, ringCount - 1);
-      const baseRad = bodyRadiusAt(Math.max(1, Math.round(fIdx)), srcLen, s.mass);
-      const tailTaper = tTail > 0.80 ? Math.max(0.14, 1.0 - ((tTail - 0.80) / 0.20) ** 1.45 * 0.86) : 1.0;
-      const neckPinch = r === 0 ? 0.88 : 1.0;
-      this.radii[r] = baseRad * tailTaper * neckPinch * compression;
+      const fullRad = 0.94 * size;
+      const tipTaper = tTail > 0.88 ? Math.max(0.32, 1.0 - ((tTail - 0.88) / 0.12) ** 1.35 * 0.68) : 1.0;
+      const shoulderSwell = r < 4 ? 1.0 + (1.0 - r / 4) * 0.12 : 1.0;
+      this.radii[r] = fullRad * tipTaper * shoulderSwell * compression;
     }
 
     if (this.transformed) this.cloakMat.uniforms.uTime.value = time;
-    this.writeTube(ringCount, 0.068 * size);
+    this.writeTube(ringCount, 0.062 * size);
   }
 
   private writeTube(ringCount: number, outlineOffset: number) {
@@ -366,8 +367,8 @@ export class SmoothCoilMesh {
       this.up.crossVectors(this.tan, this.right).normalize();
 
       const rx = this.radii[r];
-      const ry = rx * 0.84;
-      const vCoord = arcLen * 0.14;
+      const ry = rx * 0.94;
+      const vCoord = arcLen * 0.13;
 
       for (let s = 0; s <= RADIAL_SEGS; s++) {
         const u = s / RADIAL_SEGS;

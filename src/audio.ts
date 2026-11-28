@@ -23,6 +23,9 @@ export type SfxStemId =
   | "ui-select"
   | "ult-fox-charge"
   | "ult-fox-detonation"
+  | "ult-spirit-detonation"
+  | "ult-skybreaker-detonation"
+  | "ult-purple-detonation"
   | "shrine-dusk-ambience";
 
 const SFX_STEM_IDS: readonly SfxStemId[] = [
@@ -39,6 +42,9 @@ const SFX_STEM_IDS: readonly SfxStemId[] = [
   "ui-select",
   "ult-fox-charge",
   "ult-fox-detonation",
+  "ult-spirit-detonation",
+  "ult-skybreaker-detonation",
+  "ult-purple-detonation",
   "shrine-dusk-ambience",
 ];
 
@@ -453,10 +459,11 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     if (t - this.lastGraze < 0.12) return;
     this.lastGraze = t;
-    this.tone(920, 1840, 0.09, 0.048, 'triangle');
-    this.tone(1380, 2240, 0.11, 0.028, 'sine', 0.025);
-    this.noiseBurst(2600, 5200, 0.08, 0.032, 'highpass');
-    this.playSfxStem('graze-surge', 0.42);
+    if (!this.playSfxStem('graze-surge', 0.54)) {
+      this.tone(920, 1840, 0.09, 0.048, 'triangle');
+      this.tone(1380, 2240, 0.11, 0.028, 'sine', 0.025);
+      this.noiseBurst(2600, 5200, 0.08, 0.032, 'highpass');
+    }
   }
 
   /** Resonant chime for Spirit Convergence arena events. */
@@ -541,10 +548,11 @@ export class AudioEngine {
       this.tone(360, 220, .52, .038, "sine", .08);
     } else if (ultimate === "fox") {
       this.stopAmbience();
-      this.playSfxStem('ult-fox-charge', 0.56, 0.12);
-      this.tone(75, 155, .65, .09, "triangle");
-      this.tone(310, 95, .5, .038, "sine", .08);
-      this.tone(420, 780, .38, .022, "sine", .1);
+      if (!this.playSfxStem('ult-fox-charge', 0.68, 0.12)) {
+        this.tone(75, 155, .65, .09, "triangle");
+        this.tone(310, 95, .5, .038, "sine", .08);
+        this.tone(420, 780, .38, .022, "sine", .1);
+      }
     } else if (ultimate === "spirit") {
       [196, 294, 392, 587].forEach((f, i) =>
         this.tone(f, f * 2, 2.8 - i * 0.2, 0.048, "sine", i * 0.2));
@@ -552,29 +560,32 @@ export class AudioEngine {
       this.tone(95, 360, 1.7, 0.105, "sine");
       this.tone(180, 520, 1.7, 0.068, "sine", 0.1);
     } else if (character === "ember") {
-      this.playSfxStem('fox-rush-cast', 0.42);
-      for (let i = 0; i < 4; i++)
-        this.tone(
-          720 + i * 120,
-          1040 + i * 115,
-          0.16,
-          0.055,
-          "triangle",
-          i * 0.055,
-        );
+      if (!this.playSfxStem('fox-rush-cast', 0.62)) {
+        for (let i = 0; i < 4; i++)
+          this.tone(
+            720 + i * 120,
+            1040 + i * 115,
+            0.16,
+            0.055,
+            "triangle",
+            i * 0.055,
+          );
+      }
     } else if (character === "nova") {
       this.tone(180, 780, .3, .075, "sine");
       this.tone(360, 1240, .3, .04, "triangle");
     } else if (character === "cloud") {
-      this.playSfxStem('elastic-twist', 0.46);
-      this.tone(140, 820, .13, .095, "triangle");
-      this.tone(820, 190, .22, .075, "sine", .12);
-      this.tone(190, 440, .16, .055, "triangle", .3);
+      if (!this.playSfxStem('elastic-twist', 0.62)) {
+        this.tone(140, 820, .13, .095, "triangle");
+        this.tone(820, 190, .22, .075, "sine", .12);
+        this.tone(190, 440, .16, .055, "triangle", .3);
+      }
     } else {
-      this.playSfxStem('infinity-veil', 0.44);
-      [660, 880, 1320].forEach((f, i) =>
-        this.tone(f, f * 0.99, 0.8, 0.042, "sine", i * 0.08),
-      );
+      if (!this.playSfxStem('infinity-veil', 0.58)) {
+        [660, 880, 1320].forEach((f, i) =>
+          this.tone(f, f * 0.99, 0.8, 0.042, "sine", i * 0.08),
+        );
+      }
     }
   }
 
@@ -630,15 +641,17 @@ export class AudioEngine {
   cannon(stage: "fire" | "impact") {
     if (!this.ctx || !this.enabled || this.hidden) return;
     if (stage === "fire") {
-      this.playSfxStem('ki-cannon-fire', 0.48);
-      this.tone(1100, 180, .18, .09, "triangle");
-      this.tone(440, 90, .16, .045, "sine");
-      this.noiseBurst(2200, 480, 0.14, 0.065, 'bandpass');
+      if (!this.playSfxStem('ki-cannon-fire', 0.62)) {
+        this.tone(1100, 180, .18, .09, "triangle");
+        this.tone(440, 90, .16, .045, "sine");
+        this.noiseBurst(2200, 480, 0.14, 0.065, 'bandpass');
+      }
     } else {
-      this.playSfxStem('ki-cannon-impact', 0.52);
-      this.tone(240, 55, .22, .12, "triangle");
-      this.tone(850, 230, .12, .04, "sine");
-      this.noiseBurst(900, 140, 0.18, 0.085, 'lowpass');
+      if (!this.playSfxStem('ki-cannon-impact', 0.68)) {
+        this.tone(240, 55, .22, .12, "triangle");
+        this.tone(850, 230, .12, .04, "sine");
+        this.noiseBurst(900, 140, 0.18, 0.085, 'lowpass');
+      }
     }
   }
 
@@ -702,30 +715,37 @@ export class AudioEngine {
       this.tone(780, 1170, .28, .026, "sine", .045);
     }
     if (type === "blast" && ultimate === "skybreaker") {
-      this.tone(420, 48, .85, .14, "triangle");
-      this.tone(112, 25, 1.2, .12, "sine", .05);
-      this.tone(980, 120, .2, .045, "triangle", .07);
-      this.noiseBurst(1200, 110, 0.55, 0.11, 'lowpass');
+      if (!this.playSfxStem('ult-skybreaker-detonation', 0.84)) {
+        this.tone(420, 48, .85, .14, "triangle");
+        this.tone(112, 25, 1.2, .12, "sine", .05);
+        this.tone(980, 120, .2, .045, "triangle", .07);
+        this.noiseBurst(1200, 110, 0.55, 0.11, 'lowpass');
+      }
     } else if (type === "blast" && ultimate === "fox") {
-      this.playSfxStem('ult-fox-detonation', 0.72);
-      this.tone(170, 30, 1.1, .16, "triangle");
-      this.tone(74, 26, 1.3, .10, "sine");
-      this.tone(620, 120, .25, .045, "triangle");
-      this.tone(190, 48, .52, .047, "triangle", .18);
-      this.tone(880, 230, .12, .018, "triangle", .31);
-      this.tone(710, 140, .16, .015, "triangle", .46);
-      this.noiseBurst(1600, 95, 0.65, 0.11, 'lowpass');
+      if (!this.playSfxStem('ult-fox-detonation', 0.86)) {
+        this.tone(170, 30, 1.1, .16, "triangle");
+        this.tone(74, 26, 1.3, .10, "sine");
+        this.tone(620, 120, .25, .045, "triangle");
+        this.tone(190, 48, .52, .047, "triangle", .18);
+        this.tone(880, 230, .12, .018, "triangle", .31);
+        this.tone(710, 140, .16, .015, "triangle", .46);
+        this.noiseBurst(1600, 95, 0.65, 0.11, 'lowpass');
+      }
     } else if (type === "blast" && ultimate === "spirit") {
-      this.tone(180, 34, 1.5, .2, "triangle");
-      this.tone(440, 110, .7, .09, "sine");
-      this.tone(85, 42, 1.1, .055, 'sine', .15);
-      [523, 659, 784].forEach((f, i) => this.tone(f, f * .75, 1.4, .04, "sine", .25 + i * .12));
-      this.noiseBurst(1900, 180, 0.6, 0.095, 'bandpass');
+      if (!this.playSfxStem('ult-spirit-detonation', 0.84)) {
+        this.tone(180, 34, 1.5, .2, "triangle");
+        this.tone(440, 110, .7, .09, "sine");
+        this.tone(85, 42, 1.1, .055, 'sine', .15);
+        [523, 659, 784].forEach((f, i) => this.tone(f, f * .75, 1.4, .04, "sine", .25 + i * .12));
+        this.noiseBurst(1900, 180, 0.6, 0.095, 'bandpass');
+      }
     } else if (type === "blast") {
-      this.tone(120, 24, 1.8, 0.18, "triangle");
-      this.tone(62, 28, 1.7, 0.17);
-      this.tone(980, 150, .28, .05, 'triangle');
-      this.noiseBurst(1400, 90, 0.65, 0.11, 'lowpass');
+      if (!this.playSfxStem('ult-purple-detonation', 0.84)) {
+        this.tone(120, 24, 1.8, 0.18, "triangle");
+        this.tone(62, 28, 1.7, 0.17);
+        this.tone(980, 150, .28, .05, 'triangle');
+        this.noiseBurst(1400, 90, 0.65, 0.11, 'lowpass');
+      }
     }
   }
 
