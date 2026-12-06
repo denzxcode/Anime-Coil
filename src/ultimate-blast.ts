@@ -71,12 +71,12 @@ export class UltimateBlast {
         if (mainHit && keyframe > .5) elapsed = 0.;
         float t = max(0., elapsed);
         float expand = ease(t / .23);
-        float initial = style > 2.5 ? 24. : style > 1.5 ? 21. : style > .5 ? 24. : 20.;
-        float radius = mainHit ? initial + expand * (style < .5 ? 16. : 22.) : (5. + eventSeed.y * 8.) * ease(t / .095);
-        float life = mainHit ? (style < .5 ? .24 : .36) : eventData.z * .65;
-        vec3 centre = anchor + vec3(cos(eventSeed.x) * eventData.w, mainHit ? 5.5 : 3. + eventSeed.y * 7.,
+        float initial = style > 2.5 ? 36. : style > 1.5 ? 34. : style > .5 ? 38. : 30.;
+        float radius = mainHit ? initial + expand * (style < .5 ? 32. : 46.) : (8. + eventSeed.y * 14.) * ease(t / .095);
+        float life = mainHit ? (style < .5 ? .28 : .42) : eventData.z * .72;
+        vec3 centre = anchor + vec3(cos(eventSeed.x) * eventData.w, mainHit ? 7.5 : 4. + eventSeed.y * 10.,
           sin(eventSeed.x) * eventData.w);
-        if (mainHit) centre.y += expand * (style > 2.5 ? 2. : 4.5);
+        if (mainHit) centre.y += expand * (style > 2.5 ? 4. : 8.5);
         opacity = step(0., elapsed) * (1. - smoothstep(mainHit ? .06 : .05, life, t));
         if (mainHit && keyframe > .5) opacity = 1.;
         if (!mainHit) opacity *= (style < .5 ? .34 : .48);
@@ -166,7 +166,7 @@ export class UltimateBlast {
     this.add('warped-waves', new THREE.RingGeometry(.88, 1, 64), 3, common + `
       void main(){point=uv;noiseSeed=eventSeed.z;category=0.;float elapsed=age-eventData.y;
         float t=max(0.,elapsed),theta=atan(position.y,position.x);
-        float radius=mix(18.+reach*eventData.w*ease(t/(.72+eventSeed.y*.3)),82.,quiet);
+        float radius=mix(26.+reach*eventData.w*ease(t/(.64+eventSeed.y*.26)),96.,quiet);
         float warp = 1. + (style < .5 ? .06 : style < 1.5 ? .025 : style < 2.5 ? .07 : .04)
           * sin(theta * (style > 2.5 ? 8. : 5.) + eventSeed.z * 3.);
         warp += .014 * sin(theta * 11. + age * 2. * (1. - quiet));
@@ -211,11 +211,11 @@ export class UltimateBlast {
             width=.15+eventSeed.w*.28;lengthAlong=width*1.8;opacity*=.6;
           }
         }else{
-          float speed=mix(70.,reach*.84,eventSeed.y),distance=3.+speed*t;
-          centre=anchor+dir*distance+vec3(0.,3.+eventSeed.w*22.*t-9.*t*t,0.);
-          if(category<.5){lengthAlong=(12.+eventSeed.w*37.)*ease(t/.11)*fade;width=(.36+eventSeed.y*1.65)*fade;}
-          else if(category<1.5){width=(1.2+eventSeed.w*3.)*fade;lengthAlong=width*(1.3+eventSeed.y);centre.y+=sin(theta*3.)*t*4.;}
-          else{width=(.18+eventSeed.w*.6)*fade;lengthAlong=width*(2.+eventSeed.y*3.);centre.y+=eventSeed.y*5.;}
+          float speed=mix(95.,reach*1.02,eventSeed.y),distance=5.+speed*t;
+          centre=anchor+dir*distance+vec3(0.,4.+eventSeed.w*30.*t-10.*t*t,0.);
+          if(category<.5){lengthAlong=(18.+eventSeed.w*52.)*ease(t/.11)*fade;width=(.52+eventSeed.y*2.2)*fade;}
+          else if(category<1.5){width=(1.7+eventSeed.w*4.0)*fade;lengthAlong=width*(1.35+eventSeed.y);centre.y+=sin(theta*3.)*t*5.;}
+          else{width=(.26+eventSeed.w*.85)*fade;lengthAlong=width*(2.4+eventSeed.y*3.2);centre.y+=eventSeed.y*7.;}
           opacity=step(eventData.y,age)*fade*(category<.5?.88:category<1.5?.8:.65);
           if(quiet>.5){centre=anchor+dir*(24.+eventSeed.y*60.)+vec3(0.,2.+t*2.,0.);width=.5;lengthAlong=1.;}
         }
@@ -244,9 +244,9 @@ export class UltimateBlast {
     this.add('afterglow-clouds', new THREE.PlaneGeometry(1, 1), 24, common + `
       void main(){point=uv*2.-1.;noiseSeed=eventSeed.z;category=0.;float t=max(0.,age-eventData.y);
         float grow=ease(t/.35),fade=1.-smoothstep(.5,duration-eventData.y,t);
-        float radius=(12.+eventSeed.y*reach*.46)*grow;
-        vec3 centre=anchor+vec3(cos(eventSeed.x)*radius,4.+eventSeed.w*11.+t*4.,sin(eventSeed.x)*radius);
-        float size=(5.+eventSeed.w*11.)*grow;
+        float radius=(20.+eventSeed.y*reach*.62)*grow;
+        vec3 centre=anchor+vec3(cos(eventSeed.x)*radius,5.+eventSeed.w*16.+t*5.,sin(eventSeed.x)*radius);
+        float size=(9.+eventSeed.w*16.)*grow;
         opacity=step(eventData.y,age)*fade*grow*mix(style < .5 ? .11 : .18,.08,softened);
         heat=max(0.,1.-t*1.5)*.22;project(centre+(rightAxis()*point.x+upAxis()*point.y*.72)*size);
       }`, fragment + `

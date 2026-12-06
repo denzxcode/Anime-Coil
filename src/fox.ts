@@ -310,7 +310,9 @@ export class FoxCinematic {
     this.sculpture.muzzle.getWorldPosition(this.staged.muzzle);
     this.sculpture.muzzle.getWorldDirection(this.staged.firingDirection);
     this.updateSummonBounds(); this.staged.active = true;
-    const radius = (.6 + charge * 3.5) * 2.8;
+    const radius = reduced || !cinematicCamera
+      ? (.6 + charge * 3.5) * 2.8
+      : (.68 + charge * 4.05 + smooth(2.5, 3.1, t) * 1.45) * 2.8;
     this.chargeAnchor.copy(this.staged.muzzle).addScaledVector(this.staged.firingDirection, radius + 2.8);
     this.group.worldToLocal(this.chargeAnchor);
     const chargeX = this.chargeAnchor.x, chargeY = this.chargeAnchor.y, chargeZ = this.chargeAnchor.z;
@@ -318,7 +320,7 @@ export class FoxCinematic {
     foxFlight(this.orb.position,this.flightDirection,this.chargeAnchor,this.impact,launch,radius);
     this.orb.position.y = Math.max(radius + .28, this.orb.position.y);
     // Tighten the corona at the pressure beat without changing the sphere's path or radius.
-    // Tighten into a pinpoint Dead Silence Singularity at 3.15s-3.35s (04a Panel 3!) before impact frames!
+    // Tighten into a pinpoint Dead Silence Singularity at 3.15s-3.35s before colossal detonation!
     const silenceHold = !reduced && t >= 3.12 && t < 3.42;
     const compression = reduced ? 0 : smooth(3.05, 3.22, t);
     const pinScale = silenceHold ? Math.max(0.18, 1.0 - smooth(3.12, 3.24, t) * 0.82) : 1.0;
@@ -329,7 +331,7 @@ export class FoxCinematic {
       this.singularityStar.position.copy(this.orb.position);
       this.singularityStar.quaternion.copy(camera.quaternion);
       const starPulse = smooth(3.12, 3.18, t) * (1.0 - smooth(3.35, 3.42, t));
-      this.singularityStar.scale.setScalar(radius * (2.6 + starPulse * 1.4));
+      this.singularityStar.scale.setScalar(radius * (3.2 + starPulse * 1.9));
       this.singularityStar.material.uniforms.time.value = t;
       this.singularityStar.material.uniforms.alpha.value = starPulse;
     } else {
@@ -338,26 +340,26 @@ export class FoxCinematic {
     this.shell.visible = this.orb.visible || (b < 1.8 && shot.detonated);
     if (this.orb.visible) {
       this.shell.position.copy(this.orb.position);
-      this.shell.scale.setScalar(radius * (1.065 - compression * .032));
-      this.shell.material.uniforms.alpha.value = (.18 + charge * .30 + compression * .16) * smooth(.65, .92, t);
+      this.shell.scale.setScalar(radius * (1.36 - compression * .08));
+      this.shell.material.uniforms.alpha.value = (.28 + charge * .40 + compression * .22) * smooth(.65, .92, t);
     } else if (this.shell.visible) {
-      const dome = reduced ? 25 : 10 + b * 40;
-      this.shell.position.set(this.impact.x, 2.5, this.impact.z);
-      this.shell.scale.set(dome, dome * .46, dome);
-      this.shell.material.uniforms.alpha.value = (reduced ? .035 : .035+.15*(1-smooth(.04,.24,b))) * (1 - smooth(.1, 1.8, b));
+      const dome = reduced ? 32 : 16 + b * 68;
+      this.shell.position.set(this.impact.x, 3.0, this.impact.z);
+      this.shell.scale.set(dome, dome * .50, dome);
+      this.shell.material.uniforms.alpha.value = (reduced ? .04 : .04+.18*(1-smooth(.04,.24,b))) * (1 - smooth(.1, 1.8, b));
     }
     this.orb.material.uniforms.time.value = reduced ? 0 : t;
     this.orb.material.uniforms.alpha.value = THREE.MathUtils.clamp((t-.65) / .3, 0, 1);
-    this.orb.material.uniforms.pressure.value = reduced ? .25 : smooth(1.5, 2.5, t) + compression * .30;
+    this.orb.material.uniforms.pressure.value = reduced ? .25 : smooth(1.4, 2.5, t) + compression * .35;
 
     this.shell.material.uniforms.time.value = reduced ? 0 : t;
     this.wake.visible = !reduced && t >= 2.5 && t < 3.4;
-    const wakeLength = 4 + launch * 38;
+    const wakeLength = 6 + launch * 54;
     this.wake.position.copy(this.orb.position).addScaledVector(this.flightDirection, -wakeLength * .5);
     this.wake.quaternion.setFromUnitVectors(this.up, this.flightDirection);
-    this.wake.scale.set(radius * .83, wakeLength, radius * .83);
+    this.wake.scale.set(radius * .88, wakeLength, radius * .88);
     this.wake.material.uniforms.time.value = reduced ? 0 : t;
-    this.wake.material.uniforms.alpha.value = reduced ? 0 : smooth(2.50, 2.78, t) * .72;
+    this.wake.material.uniforms.alpha.value = reduced ? 0 : smooth(2.50, 2.78, t) * .84;
     this.flames.count = !visual?.managed && shot.detonated && b < 1.75 ? (reduced ? 4 : this.profile === 'mobile' ? 6 : 12) : 0;
     for(let i=0;i<this.flames.count;i++) {
       const layer=i%3,age=Math.max(0,b-layer*.07),a=i*2.39996+layer*.21;
@@ -396,11 +398,11 @@ export class FoxCinematic {
     for (let i = 0; i < 3; i++) {
       const ring = this.rings[i];
       const age=Math.max(0,b-i*.09);
-      ring.visible = b > 0 ? shot.detonated && age<1.9 && (this.profile !== 'mobile' || i < 2) : i === 0;
-      ring.position.set(b > 0 ? this.impact.x : this.beast.position.x, .15 + i * .17, b > 0 ? this.impact.z : this.beast.position.z);
-      const size = b > 0 ? (reduced ? 17 + i * 6 : Math.min(135,5+age*(112-i*16))) : 10 + manifest * 8;
-      ring.scale.set(size, size, b > 0 ? 3 + Math.max(0, 1-b) * 14 : 1);
-      ring.material.opacity = b > 0 ? Math.min(1,age/.12)*Math.max(0, 1-age/1.9) * .77 : manifest * .45;
+      ring.visible = b > 0 ? shot.detonated && age<1.9 && (this.profile !== 'mobile' || i < 2) : (i === 0 || (i === 1 && t > 0.7 && !reduced));
+      ring.position.set(b > 0 ? this.impact.x : (i === 1 ? chargeX : this.beast.position.x), .15 + i * .17, b > 0 ? this.impact.z : (i === 1 ? chargeZ : this.beast.position.z));
+      const size = b > 0 ? (reduced ? 22 + i * 8 : Math.min(148, 8+age*(132-i*14))) : (i === 1 ? radius * (1.28 + Math.sin(t * 9) * 0.08) : 14 + manifest * 12);
+      ring.scale.set(size, size, b > 0 ? 3 + Math.max(0, 1-b) * 14 : 1.4);
+      ring.material.opacity = b > 0 ? Math.min(1,age/.12)*Math.max(0, 1-age/1.9) * .82 : (i === 1 ? smooth(.7, 1.1, t) * .68 : manifest * .52);
     }
     const lines = this.ribbons.geometry.attributes.position as THREE.BufferAttribute;
     const tailAftermath=!visual?.managed && shot.detonated && b < 1.45;
@@ -420,13 +422,13 @@ export class FoxCinematic {
       } else {
         const lane = Math.floor(i / 6), segment = i % 6;
         const orbit = lane * 2.39996;
-        const feed = ((lane * .22 - t * .72) % 1 + 1) % 1;
+        const feed = ((lane * .22 - t * .85) % 1 + 1) % 1;
         for (let j = 0; j < 2; j++) {
           const sweep = (segment + j) / 6;
-          const angle = orbit + sweep * 1.36 + feed * .96;
-          const reach = radius + 1.1 + feed * (4 + radius * .36) + (1 - sweep) * 3.4;
+          const angle = orbit + sweep * 1.48 + feed * 1.12;
+          const reach = radius + 2.4 + feed * (36 + radius * 1.45) + (1 - sweep) * 7.5;
           lines.setXYZ(i * 2 + j, chargeX + Math.cos(angle) * reach,
-            chargeY + Math.sin(angle) * reach * .76, chargeZ + Math.sin(orbit) * reach * .37 - 1.4 * sweep);
+            Math.max(.5, chargeY + Math.sin(angle) * reach * .45), chargeZ + Math.sin(orbit) * reach * .58 - 1.8 * sweep);
         }
       }
     }
@@ -439,8 +441,8 @@ export class FoxCinematic {
       const a=i*2.39996, drift=reduced?0:t;
       const r=b>0?4+b*(17+i%16):6+i%14;
       if(t>.9&&t<2.5){
-        const flow=reduced?.4:((i*.173-t*.65)%1+1)%1, distance=radius+1+flow*(5+radius*.32);
-        particles.setXYZ(i,chargeX+Math.cos(a)*distance,chargeY+Math.sin(a)*distance*.72,chargeZ+Math.sin(i*.91)*distance*.38);
+        const flow=reduced?.4:((i*.173-t*.78)%1+1)%1, distance=radius+2+flow*(48+radius*1.4);
+        particles.setXYZ(i,chargeX+Math.cos(a)*distance,Math.max(.4, chargeY+Math.sin(a)*distance*.45),chargeZ+Math.sin(i*.91)*distance*.55);
         continue;
       }
       particles.setXYZ(i,(b>0?this.impact.x:this.beast.position.x)+Math.cos(a)*r,

@@ -243,9 +243,9 @@ export class SkybreakerCinematic {
     }));
     this.pressure.name = 'skybreaker-strike-pressure';
     const boltGeo=new THREE.BufferGeometry(),bolts:number[]=[];
-    for(let i=0;i<16;i++)for(let j=0;j<5;j++)for(const q of [j/5,(j+1)/5]){const a=i*Math.PI/8 + (j%2?.12:-.12),r=.62+q*.95;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q);}
+    for(let i=0;i<28;i++)for(let j=0;j<6;j++)for(const q of [j/6,(j+1)/6]){const a=i*Math.PI/14 + (j%2?.15:-.15),r=.64+q*2.35;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q*1.35);}
     boltGeo.setAttribute('position',new THREE.Float32BufferAttribute(bolts,3));
-    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.92});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.42)*.75;transformed.xy*=1.+.16*sin(boltTime*16.+position.z*23.);transformed.x+=sin(position.z*47.+position.y*11.+boltTime*19.)*.12;transformed.y+=cos(position.z*39.-position.x*13.+boltTime*17.)*.10;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning-v2';
+    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.96});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.42)*.95;transformed.xy*=1.+.22*sin(boltTime*18.+position.z*21.);transformed.x+=sin(position.z*43.+position.y*11.+boltTime*22.)*.20;transformed.y+=cos(position.z*37.-position.x*13.+boltTime*19.)*.18;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning-v3';
     this.lightning=new THREE.LineSegments(boltGeo,boltMat);this.lightning.frustumCulled=false;this.lightning.name='gear5-haki-lightning';
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 48), mat(HAKI.ink, .24));
     this.dent = new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.ShaderMaterial({
@@ -344,17 +344,18 @@ export class SkybreakerCinematic {
     this.staged.impact.set(target.x,0,target.z);
     const shoulderX = (anchor?.x ?? this.cast.position.x)-target.x, shoulderZ = (anchor?.z ?? this.cast.position.z)-target.z;
     const shoulderY=anchor?.y ?? 1;
-    const bend=reduced?0:Math.sin(Math.PI*strike)*9;
-    const sideOffset=reduced?5:10+windup*8;
+    const bend=reduced?0:Math.sin(Math.PI*strike)*13;
+    const sideOffset=reduced?5:13+windup*12;
     const headX = shoulderX * (1 - strike)-Math.sin(this.cast.angle)*(bend+sideOffset*(1-strike))+(shoulderX-Math.sin(this.cast.angle)*5)*retract;
     const headZ = shoulderZ * (1 - strike)+Math.cos(this.cast.angle)*(bend+sideOffset*(1-strike))+(shoulderZ+Math.cos(this.cast.angle)*5)*retract;
-    const baseSize=reduced?1.5+summon*4+windup*2:2+summon*4+smooth(1.65,2.5,t)*12;
+    // Colossal kaiju-titan Armament Haki fist dominating the sky (~1.65x bigger!)
+    const baseSize=reduced?1.5+summon*4+windup*2:3.2+summon*6.8+smooth(1.65,2.5,t)*18.5;
     const fistSize=baseSize*(1-retract*.94);
     // Animate the knuckle contact, then offset the root by its authored anchor.
     // The final cubic tangent is vertical for every captured snake heading.
-    const high=reduced?5+windup*4:10+windup*25;
+    const high=reduced?5+windup*4:14+windup*34;
     const [p0,p1,p2,p3]=this.path;
-    p0.set(headX,high,headZ);p1.set(headX*.72,high-3,headZ*.72);p2.set(0,14,0);p3.set(0,-.46,0);
+    p0.set(headX,high,headZ);p1.set(headX*.72,high-4,headZ*.72);p2.set(0,22,0);p3.set(0,-.46,0);
     const u=1-strike;
     this.contact.copy(p0).multiplyScalar(u*u*u).addScaledVector(p1,3*u*u*strike).addScaledVector(p2,3*u*strike*strike).addScaledVector(p3,strike*strike*strike);
     this.direction.copy(p1).sub(p0).multiplyScalar(3*u*u).addScaledVector(this.corner.copy(p2).sub(p1),6*u*strike).addScaledVector(this.corner.copy(p3).sub(p2),3*strike*strike).normalize();
@@ -381,16 +382,16 @@ export class SkybreakerCinematic {
     this.wrist.copy(this.wristAnchor).applyMatrix4(this.fist.matrix);this.staged.wristPosition.copy(this.wrist).add(this.group.position);
     this.cuff.position.copy(this.wrist);this.cuff.quaternion.copy(this.fist.quaternion);this.cuff.scale.setScalar(fistSize*.27);
     this.arm.position.set(0,0,0);this.arm.scale.setScalar(1);
-    this.armUniforms.armStart.value.set(shoulderX,shoulderY,shoulderZ);this.armUniforms.armEnd.value.copy(this.wrist);this.armUniforms.armRadius.value=fistSize*.255;
+    this.armUniforms.armStart.value.set(shoulderX,shoulderY,shoulderZ);this.armUniforms.armEnd.value.copy(this.wrist);this.armUniforms.armRadius.value=fistSize*.27;
     const reach=this.armUniforms.armStart.value.distanceTo(this.wrist),curve=Math.max(2,reach*.34);
-    this.armUniforms.armControlA.value.copy(this.armUniforms.armStart.value).lerp(this.wrist,.24);this.armUniforms.armControlA.value.y+=reduced?2:8;
+    this.armUniforms.armControlA.value.copy(this.armUniforms.armStart.value).lerp(this.wrist,.24);this.armUniforms.armControlA.value.y+=reduced?3:12;
     this.armUniforms.armControlB.value.copy(this.wrist).addScaledVector(this.direction,-curve);
     this.staged.armEndTangent.copy(this.wrist).sub(this.armUniforms.armControlB.value).normalize();
-    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>0.85&&t<3.55;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale).multiplyScalar(1.0 + strike * 0.25);this.boltUniforms.boltTime.value=t;
+    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>0.65&&t<3.65;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale).multiplyScalar(1.25 + strike * 0.45);this.boltUniforms.boltTime.value=t;
     this.shadow.visible = t < NUKE_BLAST;
     this.shadow.position.set(0,-.3,0);
-    this.shadow.rotation.x=-Math.PI/2;this.shadow.scale.setScalar(5+windup*14-strike*7);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = .1 + strike * .23;
+    this.shadow.rotation.x=-Math.PI/2;this.shadow.scale.setScalar(8+windup*26-strike*10);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = .14 + strike * .28;
     this.dent.visible = blast > 0&&!(visual?.managed&&shot.detonated);
     this.dent.position.set(0,-.31,0);
     this.dent.rotation.x=-Math.PI/2;this.dent.scale.setScalar(reduced?20:20+Math.sin(Math.min(1,blast/.7)*Math.PI)*12+blast*9);

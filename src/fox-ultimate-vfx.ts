@@ -263,7 +263,64 @@ function createFlameArcMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
   });
 }
 
-/** Instanced Concentric Cel-Shaded Anime Shockwave Rings (1 draw call for 3 staggered rings). */
+/** Arena-spanning cel-shaded crimson-gold shock dome (NormalBlending, dark ink Fresnel contour, zero peach-white washout). */
+function createFoxShockDomeMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uNoiseMap: { value: noiseTex },
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: `
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+      void main() {
+        vLocalDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uNoiseMap;
+      uniform float uTime;
+      uniform float uProgress;
+      uniform float uOpacity;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+
+      void main() {
+        float ndv = clamp(abs(dot(normalize(vNormalV), normalize(vViewPos))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.0);
+        float ang = atan(vLocalDir.z, vLocalDir.x);
+        float n = texture2D(uNoiseMap, vec2(ang * 0.48 + uTime * 0.18, vLocalDir.y * 1.8 - uTime * 0.9)).r;
+        float shear = smoothstep(0.18 + uProgress * 0.65, 0.34 + uProgress * 0.65, n + fresnel * 0.55);
+        float baseBand = smoothstep(0.0, 0.07, vLocalDir.y) * smoothstep(0.32, 0.02, vLocalDir.y);
+        float fade = smoothstep(0.0, 0.05, uProgress) * (1.0 - smoothstep(0.28, 1.0, uProgress));
+        float alpha = (fresnel * 0.72 + baseBand * 0.48 + shear * 0.14) * fade * uOpacity;
+        if (alpha < 0.015) discard;
+
+        vec3 inkRim = vec3(0.14, 0.02, 0.04);
+        vec3 crimson = vec3(0.92, 0.14, 0.05);
+        vec3 gold = vec3(1.0, 0.88, 0.44);
+        vec3 col = mix(crimson, gold, clamp(baseBand * 0.75 + (1.0 - uProgress) * 0.45 + n * 0.25, 0.0, 1.0));
+        col = mix(col, inkRim, smoothstep(0.72, 0.94, fresnel) * 0.78);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Instanced Concentric Cel-Shaded Anime Shockwave Rings (1 draw call for 4 arena-perimeter rings). */
 function createShockRingMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -526,60 +583,73 @@ export class FoxUltimateVfx {
 
   private fallbackNoise = createFallbackNoiseTexture();
 
-  // 1. Sweeping Concentric Cel-Flame Pillar (1 draw)
+  // 1. Sky-Piercing Sweeping Concentric Cel-Flame Pillar (1 draw, height -> 108u!)
   private pillarGeo: THREE.BufferGeometry;
   private pillarMat: THREE.ShaderMaterial;
   private pillarMesh: THREE.Mesh;
 
-  // 2. 9-Tail Directional Sweeping Flame Arcs (1 instanced draw, 9 instances)
+  // 1b. Arena-Spanning Crimson-Gold Shock Dome (1 draw, r -> 128u!)
+  private shockDomeGeo: THREE.SphereGeometry;
+  private shockDomeMat: THREE.ShaderMaterial;
+  private shockDomeMesh: THREE.Mesh;
+
+  // 2. 9-Tail Directional Sweeping Flame Arcs (1 instanced draw, 9 instances reaching 118u across arena!)
   private flameArcGeo = createFlameArcGeometry();
   private flameArcMat: THREE.ShaderMaterial;
   private flameArcMesh: THREE.InstancedMesh;
 
-  // 3. Concentric Anime Shockwave Rings (1 instanced draw, 3 instances)
+  // 3. Multi-Tier Concentric Anime Shockwave Rings (1 instanced draw, 4 instances racing to 136u perimeter!)
   private shockGeo = new THREE.PlaneGeometry(2, 2);
   private shockMat = createShockRingMaterial();
-  private shockAttr = new THREE.InstancedBufferAttribute(new Float32Array(3 * 4), 4);
+  private shockAttr = new THREE.InstancedBufferAttribute(new Float32Array(4 * 4), 4);
   private shockMesh: THREE.InstancedMesh;
 
-  // 4. Stylized Anime Cel-Smoke Plumes (1 instanced draw, 12 instances — replaces 21 individual billboards!)
+  // 4. Stylized Anime Cel-Smoke Crown & Aftermath Plumes (1 instanced draw, 18 instances)
   private plumeGeo = new THREE.PlaneGeometry(1, 1);
   private plumeMat: THREE.ShaderMaterial;
-  private plumeAttr = new THREE.InstancedBufferAttribute(new Float32Array(12 * 4), 4);
+  private plumeAttr = new THREE.InstancedBufferAttribute(new Float32Array(18 * 4), 4);
   private plumeMesh: THREE.InstancedMesh;
   private plumes: AftermathPlume[] = [];
-  private readonly plumeCount = 12;
+  private readonly plumeCount = 18;
 
-  // 5. High-Contrast Charred Obsidian & Magma Crater Ground Decal (1 draw)
+  // 5. Arena-Scale Charred Obsidian & Glowing Magma Crater Ground Decal (1 draw, 124x124!)
   private craterMat: THREE.ShaderMaterial;
   private craterMesh: THREE.Mesh;
 
-  // 6. Tumbling Cel-Shaded Volcanic Basalt Shards (1 instanced draw, 24 instances)
-  private debrisGeo = new THREE.OctahedronGeometry(0.62, 0);
+  // 6. Tumbling Cel-Shaded Volcanic Basalt Shards (1 instanced draw, 32 instances)
+  private debrisGeo = new THREE.OctahedronGeometry(0.82, 0);
   private debrisMat = createVolcanicDebrisMaterial();
   private debrisMesh: THREE.InstancedMesh;
   private debris: DebrisPiece[] = [];
-  private readonly debrisCount = 24;
+  private readonly debrisCount = 32;
 
-  // 7. Swirling Kyoto Autumn Leaves & Incandescent Embers (1 instanced draw, 36 instances)
+  // 7. Swirling Kyoto Autumn Leaves & Incandescent Embers (1 instanced draw, 48 instances)
   private emberGeo = createLeafShardGeometry();
   private emberMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   private emberMesh: THREE.InstancedMesh;
   private embers: MapleEmber[] = [];
-  private readonly emberCount = 36;
+  private readonly emberCount = 48;
 
   constructor() {
     this.group.name = 'fox-ultimate-v5-mantaflow-vfx';
     this.group.visible = false;
 
-    this.pillarGeo = new THREE.CylinderGeometry(3.2, 6.4, 24, 24, 6, true);
-    this.pillarGeo.translate(0, 12, 0);
+    this.pillarGeo = new THREE.CylinderGeometry(4.8, 10.2, 42, 28, 8, true);
+    this.pillarGeo.translate(0, 21, 0);
     this.pillarMat = createFlamePillarMaterial(this.fallbackNoise);
     this.pillarMesh = new THREE.Mesh(this.pillarGeo, this.pillarMat);
     this.pillarMesh.name = 'fox-cel-flame-pillar';
     this.pillarMesh.renderOrder = 14;
     this.pillarMesh.visible = false;
     this.group.add(this.pillarMesh);
+
+    this.shockDomeGeo = new THREE.SphereGeometry(1, 48, 20, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    this.shockDomeMat = createFoxShockDomeMaterial(this.fallbackNoise);
+    this.shockDomeMesh = new THREE.Mesh(this.shockDomeGeo, this.shockDomeMat);
+    this.shockDomeMesh.name = 'fox-arena-shock-dome';
+    this.shockDomeMesh.renderOrder = 13;
+    this.shockDomeMesh.visible = false;
+    this.group.add(this.shockDomeMesh);
 
     this.flameArcMat = createFlameArcMaterial(this.fallbackNoise);
     this.flameArcMesh = new THREE.InstancedMesh(this.flameArcGeo, this.flameArcMat, 9);
@@ -593,7 +663,7 @@ export class FoxUltimateVfx {
 
     this.shockGeo.rotateX(-Math.PI / 2);
     this.shockGeo.setAttribute('aRing', this.shockAttr);
-    this.shockMesh = new THREE.InstancedMesh(this.shockGeo, this.shockMat, 3);
+    this.shockMesh = new THREE.InstancedMesh(this.shockGeo, this.shockMat, 4);
     this.shockMesh.name = 'fox-anime-shock-rings';
     this.shockMesh.count = 0;
     this.shockMesh.visible = false;
@@ -615,11 +685,11 @@ export class FoxUltimateVfx {
     for (let i = 0; i < this.plumeCount; i++) {
       this.plumes.push({
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-        age: 0, life: 1, startSize: 5, endSize: 14, seed: (i * 0.618034) % 1, phase: i,
+        age: 0, life: 1, startSize: 8, endSize: 22, seed: (i * 0.618034) % 1, phase: i,
       });
     }
 
-    const craterGeo = new THREE.PlaneGeometry(58, 58);
+    const craterGeo = new THREE.PlaneGeometry(124, 124);
     this.craterMat = createFoxCraterMaterial(this.fallbackNoise);
     this.craterMesh = new THREE.Mesh(craterGeo, this.craterMat);
     this.craterMesh.rotation.x = -Math.PI / 2;
@@ -650,6 +720,7 @@ export class FoxUltimateVfx {
     const tex = pilotV5Assets.getFoxTextures();
     if (tex.erosionNoise) {
       this.pillarMat.uniforms.uNoiseMap.value = tex.erosionNoise;
+      this.shockDomeMat.uniforms.uNoiseMap.value = tex.erosionNoise;
       this.flameArcMat.uniforms.uNoiseMap.value = tex.erosionNoise;
       this.plumeMat.uniforms.uNoiseMap.value = tex.erosionNoise;
       this.craterMat.uniforms.uNoiseMap.value = tex.erosionNoise;
@@ -707,66 +778,67 @@ export class FoxUltimateVfx {
     this.craterMesh.position.set(x, -0.35, z);
     this.craterMesh.visible = true;
     this.pillarMesh.position.set(x, -0.2, z);
+    this.shockDomeMesh.position.set(x, -0.2, z);
 
-    // Seed stylized billowing cel-smoke & blast plumes (4 initial impact crown + 8 rising aftermath)
+    // Seed stylized billowing cel-smoke crown (8 colossal impact crown puffs + 10 rising aftermath)
     for (let i = 0; i < this.plumes.length; i++) {
       const a = (i / this.plumes.length) * Math.PI * 2 + (i % 3) * 0.38;
-      const isCrown = i < 4;
-      const r = isCrown ? 6.5 + (i % 2) * 3.0 : 4.0 + (i % 4) * 4.2;
+      const isCrown = i < 8;
+      const r = isCrown ? 14.0 + (i % 3) * 6.5 : 8.0 + (i % 4) * 8.5;
       const p = this.plumes[i];
       p.x = x + Math.cos(a) * r;
       p.z = z + Math.sin(a) * r;
-      p.y = isCrown ? 5.5 + (i % 2) * 2.5 : 1.4 + (i % 3) * 1.2;
-      p.vx = Math.cos(a) * (isCrown ? 7.5 : 1.4 + (i % 3) * 0.45);
-      p.vz = Math.sin(a) * (isCrown ? 7.5 : 1.4 + (i % 3) * 0.45);
-      p.vy = isCrown ? 5.8 : 2.8 + (i % 4) * 0.85;
-      p.age = isCrown ? 0 : -0.45 - (i % 4) * 0.42;
-      p.life = isCrown ? 1.85 : 4.2 + (i % 3) * 0.9;
-      p.startSize = isCrown ? 9.5 : 5.5 + (i % 3) * 1.8;
-      p.endSize = isCrown ? 22.0 : 15.5 + (i % 4) * 2.4;
+      p.y = isCrown ? 9.0 + (i % 3) * 5.0 : 2.2 + (i % 3) * 2.0;
+      p.vx = Math.cos(a) * (isCrown ? 22.0 : 2.8 + (i % 3) * 0.9);
+      p.vz = Math.sin(a) * (isCrown ? 22.0 : 2.8 + (i % 3) * 0.9);
+      p.vy = isCrown ? 11.5 : 4.2 + (i % 4) * 1.2;
+      p.age = isCrown ? 0 : -0.45 - (i % 5) * 0.36;
+      p.life = isCrown ? 2.1 : 4.6 + (i % 3) * 0.9;
+      p.startSize = isCrown ? 16.0 : 9.0 + (i % 3) * 2.8;
+      p.endSize = isCrown ? 38.0 : 24.0 + (i % 4) * 4.2;
     }
 
-    // Seed 24 angular cel-shaded volcanic basalt shards
+    // Seed 32 angular cel-shaded volcanic basalt shards blasting across the arena
     this.debris = [];
     for (let i = 0; i < this.debrisCount; i++) {
       const a = (i / this.debrisCount) * Math.PI * 2 + ((i * 19) % 11) * 0.08;
-      const spd = 14 + (i % 7) * 5.6;
+      const spd = 22 + (i % 7) * 8.5;
       this.debris.push({
-        x: x + Math.cos(a) * (2.6 + (i % 4) * 1.5),
-        y: 0.7 + (i % 3) * 0.7,
-        z: z + Math.sin(a) * (2.6 + (i % 4) * 1.5),
+        x: x + Math.cos(a) * (5.5 + (i % 4) * 3.0),
+        y: 1.0 + (i % 3) * 1.1,
+        z: z + Math.sin(a) * (5.5 + (i % 4) * 3.0),
         vx: Math.cos(a) * spd,
-        vy: 15 + (i % 5) * 4.8,
+        vy: 20 + (i % 5) * 6.8,
         vz: Math.sin(a) * spd,
         rx: i * 0.7, ry: i * 1.1, rz: i * 0.4,
-        vrx: 4.2 + (i % 4) * 1.6,
-        vry: 3.1 + (i % 3) * 1.9,
-        sx: 0.55 + (i % 3) * 0.35,
-        sy: 0.95 + (i % 4) * 0.42,
-        sz: 0.45 + (i % 3) * 0.25,
+        vrx: 4.4 + (i % 4) * 1.6,
+        vry: 3.2 + (i % 3) * 1.9,
+        sx: 0.95 + (i % 3) * 0.52,
+        sy: 1.45 + (i % 4) * 0.65,
+        sz: 0.72 + (i % 3) * 0.38,
         age: 0,
-        life: 3.4 + (i % 4) * 0.65,
+        life: 3.8 + (i % 4) * 0.65,
         bounced: false,
       });
     }
 
-    // Seed 36 swirling crimson-gold embers & Kyoto maple leaves
+    // Seed 48 swirling crimson-gold embers & Kyoto maple leaves across the arena
     this.embers = [];
     for (let i = 0; i < this.emberCount; i++) {
       const a = (i / this.emberCount) * Math.PI * 2 + (i % 5) * 0.25;
-      const spd = 10 + (i % 8) * 4.2;
+      const spd = 18 + (i % 8) * 6.8;
       const isLeaf = i % 3 === 0;
       this.embers.push({
-        x: x + Math.cos(a) * (3.5 + (i % 6) * 2.4),
-        y: 1.4 + (i % 5) * 1.6,
-        z: z + Math.sin(a) * (3.5 + (i % 6) * 2.4),
+        x: x + Math.cos(a) * (7.0 + (i % 6) * 4.2),
+        y: 2.0 + (i % 5) * 2.4,
+        z: z + Math.sin(a) * (7.0 + (i % 6) * 4.2),
         vx: Math.cos(a) * spd,
-        vy: 7.5 + (i % 6) * 2.5,
+        vy: 11.0 + (i % 6) * 3.8,
         vz: Math.sin(a) * spd,
         rot: i * 0.6,
-        spin: 3.6 + (i % 4) * 1.8,
+        spin: 3.8 + (i % 4) * 1.8,
         age: 0,
-        life: 4.0 + (i % 5) * 1.0,
+        life: 4.4 + (i % 5) * 1.0,
         isLeaf,
       });
       tmpCol.set(isLeaf ? (i % 2 === 0 ? '#d82818' : '#ff6a18') : '#ffd452');
@@ -780,6 +852,7 @@ export class FoxUltimateVfx {
     this.age = 0;
     this.group.visible = false;
     this.pillarMesh.visible = false;
+    this.shockDomeMesh.visible = false;
     this.flameArcMesh.visible = false;
     this.flameArcMesh.count = 0;
     this.shockMesh.visible = false;
@@ -804,15 +877,15 @@ export class FoxUltimateVfx {
 
     const t = this.age;
 
-    // 1. Sweeping Concentric Cel-Flame Pillar (0.0s .. 1.95s)
-    if (t < 1.95) {
-      const p = t / 1.95;
-      const erupt = 1.0 - Math.pow(1.0 - Math.min(1, p * 2.4), 2.5);
+    // 1. Sky-Piercing Concentric Cel-Flame Pillar (0.0s .. 2.15s, height -> 108u!)
+    if (t < 2.15) {
+      const p = t / 2.15;
+      const erupt = 1.0 - Math.pow(1.0 - Math.min(1, p * 2.5), 2.5);
       this.pillarMesh.visible = true;
-      const rad = (reducedMotion ? 1.1 : 1.0 + erupt * 1.95) * (1.0 - p * 0.18);
-      const h = reducedMotion ? 0.85 : 0.65 + erupt * 1.45;
+      const rad = (reducedMotion ? 1.5 : 1.4 + erupt * 2.45) * (1.0 - p * 0.16);
+      const h = reducedMotion ? 1.15 : 0.95 + erupt * 1.72;
       this.pillarMesh.scale.set(rad, h, rad);
-      this.pillarMesh.rotation.y = reducedMotion ? 0 : t * 1.9;
+      this.pillarMesh.rotation.y = reducedMotion ? 0 : t * 2.1;
       this.pillarMat.uniforms.uTime.value = reducedMotion ? 0 : t;
       this.pillarMat.uniforms.uProgress.value = p;
       this.pillarMat.uniforms.uOpacity.value = (1.0 - Math.pow(p, 2.2)) * (reducedMotion ? 0.55 : 1.0);
@@ -820,21 +893,36 @@ export class FoxUltimateVfx {
       this.pillarMesh.visible = false;
     }
 
-    // 2. 9-Tail Sweeping Directional Cel-Flame Arcs (0.0s .. 1.85s)
-    if (t < 1.85) {
-      const p = t / 1.85;
+    // 1b. Arena-Spanning Crimson-Gold Shock Dome (0.0s .. 1.90s, r -> 128u!)
+    if (t < 1.90) {
+      const p = t / 1.90;
+      const ease = 1.0 - Math.pow(1.0 - p, 2.4);
+      this.shockDomeMesh.visible = true;
+      const domeR = reducedMotion ? 42.0 : 16.0 + ease * 116.0;
+      this.shockDomeMesh.scale.set(domeR, domeR * 0.54, domeR);
+      this.shockDomeMesh.rotation.y = reducedMotion ? 0 : t * 0.55;
+      this.shockDomeMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+      this.shockDomeMat.uniforms.uProgress.value = p;
+      this.shockDomeMat.uniforms.uOpacity.value = reducedMotion ? 0.48 : 0.96;
+    } else {
+      this.shockDomeMesh.visible = false;
+    }
+
+    // 2. 9-Tail Sweeping Directional Cel-Flame Arcs (0.0s .. 2.05s, reaching 118u across the entire arena!)
+    if (t < 2.05) {
+      const p = t / 2.05;
       const erupt = 1.0 - Math.pow(1.0 - Math.min(1, p * 2.6), 2.4);
       const count = reducedMotion ? 3 : 9;
-      const swirl = reducedMotion ? 0 : p * 0.65;
+      const swirl = reducedMotion ? 0 : p * 0.72;
       for (let i = 0; i < count; i++) {
         const ang = (i / count) * Math.PI * 2 + swirl;
         const variance = 0.88 + (i % 3) * 0.13;
-        dummy.position.set(this.originX, 1.0 + erupt * 1.6, this.originZ);
+        dummy.position.set(this.originX, 1.4 + erupt * 2.6, this.originZ);
         dummy.rotation.set(0, ang, (i % 2 === 0 ? 0.08 : -0.04) + p * 0.12);
         dummy.scale.set(
-          (14.0 + erupt * 46.0) * variance,
-          (14.0 + erupt * 24.0) * variance,
-          (12.0 + erupt * 18.0) * variance,
+          (24.0 + erupt * 96.0) * variance,
+          (24.0 + erupt * 48.0) * variance,
+          (20.0 + erupt * 34.0) * variance,
         );
         dummy.updateMatrix();
         this.flameArcMesh.setMatrixAt(i, dummy.matrix);
@@ -844,26 +932,26 @@ export class FoxUltimateVfx {
       this.flameArcMesh.instanceMatrix.needsUpdate = true;
       this.flameArcMat.uniforms.uTime.value = reducedMotion ? 0 : t;
       this.flameArcMat.uniforms.uProgress.value = p;
-      this.flameArcMat.uniforms.uOpacity.value = (1.0 - p * 0.72) * (reducedMotion ? 0.55 : 1.0);
+      this.flameArcMat.uniforms.uOpacity.value = (1.0 - p * 0.70) * (reducedMotion ? 0.55 : 1.0);
     } else {
       this.flameArcMesh.visible = false;
       this.flameArcMesh.count = 0;
     }
 
-    // 3. Concentric Anime Shockwave Rings (0.0s .. 1.65s)
-    if (t < 1.65) {
-      const ringDelays = [0.0, 0.14, 0.28];
-      const ringCount = reducedMotion ? 1 : 3;
+    // 3. Multi-Tier Concentric Anime Shockwave Rings racing to arena perimeter (0.0s .. 1.95s, r -> 136u!)
+    if (t < 1.95) {
+      const ringDelays = [0.0, 0.12, 0.25, 0.38];
+      const ringCount = reducedMotion ? 1 : 4;
       let vis = 0;
       for (let i = 0; i < ringCount; i++) {
         const local = t - ringDelays[i];
-        const dur = 1.25 - i * 0.08;
+        const dur = 1.45 - i * 0.06;
         if (local < 0 || local >= dur) continue;
         const prog = local / dur;
-        const ease = 1.0 - Math.pow(1.0 - prog, 2.5);
-        const rad = reducedMotion ? 26.0 : 8.0 + ease * (96.0 - i * 14.0);
-        dummy.position.set(this.originX, 0.15 + i * 0.25, this.originZ);
-        dummy.rotation.set(0, reducedMotion ? 0 : t * (i % 2 ? -0.4 : 0.4), 0);
+        const ease = 1.0 - Math.pow(1.0 - prog, 2.3);
+        const rad = reducedMotion ? 45.0 : 12.0 + ease * (132.0 - i * 10.0);
+        dummy.position.set(this.originX, 0.2 + i * 0.3, this.originZ);
+        dummy.rotation.set(0, reducedMotion ? 0 : t * (i % 2 ? -0.45 : 0.45), 0);
         dummy.scale.set(rad, 1, rad);
         dummy.updateMatrix();
         this.shockMesh.setMatrixAt(vis, dummy.matrix);
@@ -876,7 +964,7 @@ export class FoxUltimateVfx {
         this.shockMesh.instanceMatrix.needsUpdate = true;
         this.shockAttr.needsUpdate = true;
         this.shockMat.uniforms.uTime.value = reducedMotion ? 0 : t;
-        this.shockMat.uniforms.uOpacity.value = reducedMotion ? 0.45 : 0.95;
+        this.shockMat.uniforms.uOpacity.value = reducedMotion ? 0.45 : 0.96;
       }
     } else {
       this.shockMesh.visible = false;
@@ -897,12 +985,12 @@ export class FoxUltimateVfx {
       p.age += dt;
       if (p.age < 0) continue;
       if (p.age >= p.life) {
-        if (i >= 4 && t < 7.2) {
+        if (i >= 8 && t < 7.2) {
           const a = (i / this.plumeCount) * Math.PI * 2 + t * 0.7;
-          const r = 3.2 + (i % 4) * 3.6;
+          const r = 7.0 + (i % 4) * 7.5;
           p.x = this.originX + Math.cos(a) * r;
           p.z = this.originZ + Math.sin(a) * r;
-          p.y = 1.2;
+          p.y = 1.8;
           p.age = 0;
         } else {
           continue;
@@ -913,8 +1001,8 @@ export class FoxUltimateVfx {
       p.z += p.vz * dt * (1.0 - prog * 0.55);
       p.y += p.vy * dt * (0.78 + 0.3 * (1.0 - prog));
       const sz = p.startSize + (p.endSize - p.startSize) * Math.pow(prog, 0.7);
-      const heat = i < 4 ? Math.max(0, 1.0 - prog * 1.15) : Math.max(0, 0.55 * globalCool * (1.0 - prog));
-      const fade = Math.sin(prog * Math.PI) * (i < 4 ? 0.85 : 0.58 * globalCool);
+      const heat = i < 8 ? Math.max(0, 1.0 - prog * 1.15) : Math.max(0, 0.55 * globalCool * (1.0 - prog));
+      const fade = Math.sin(prog * Math.PI) * (i < 8 ? 0.86 : 0.58 * globalCool);
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(sz, sz, 1);
@@ -1002,6 +1090,8 @@ export class FoxUltimateVfx {
     this.fallbackNoise.dispose();
     this.pillarGeo.dispose();
     this.pillarMat.dispose();
+    this.shockDomeGeo.dispose();
+    this.shockDomeMat.dispose();
     this.flameArcGeo.dispose();
     this.flameArcMat.dispose();
     this.shockGeo.dispose();
