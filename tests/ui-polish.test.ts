@@ -133,4 +133,20 @@ test('CombatMicroFeedback consumes GameEventFeelFields cleanly and respects paus
   // Suppression during cinematics clears immediately.
   fb.update({ dt: 0.05, paused: false }, true);
   assert.equal(fb.active, false);
+
+  // Non-impact casts use crisp accurate subtitles and never print "IMPACT".
+  const kiFire = combatCueFromEvents([{ type: 'ki-launch', id: 0, x: 0, z: 0, tag: 'ki-launch' }]);
+  assert.deepEqual({ label: kiFire?.label, sub: kiFire?.sub }, { label: 'KI CANNON', sub: 'FIRE' });
+  const whipCast = combatCueFromEvents([{ type: 'ability', id: 0, x: 0, z: 0, tag: 'elastic-twist' }]);
+  assert.deepEqual({ label: whipCast?.label, sub: whipCast?.sub }, { label: 'ELASTIC TWIST', sub: 'WHIP ACTIVE' });
+  const veilCast = combatCueFromEvents([{ type: 'ability', id: 0, x: 0, z: 0, tag: 'infinity-veil' }]);
+  assert.deepEqual({ label: veilCast?.label, sub: veilCast?.sub }, { label: 'INFINITY VEIL', sub: 'DOMAIN' });
+  const rushCast = combatCueFromEvents([{ type: 'ability', id: 0, x: 0, z: 0, tag: 'fox-rush' }]);
+  assert.deepEqual({ label: rushCast?.label, sub: rushCast?.sub }, { label: 'FOX RUSH', sub: 'SURGE' });
+  const rivalKiHit = combatCueFromEvents([{ type: 'ki-impact', id: 3, targetId: 0, x: 0, z: 0, tag: 'ki-impact' }]);
+  assert.deepEqual({ label: rivalKiHit?.label, sub: rivalKiHit?.sub }, { label: 'KI HIT', sub: 'STAGGERED' });
+
+  // Fox ultimate title uses vivid solid gold foreground (never darkened transparent background-clip).
+  const css = readFileSync(new URL('../src/overhaul.css', import.meta.url), 'utf8');
+  assert.match(css, /#cinematic\.fox\s+#cinema-name\s*\{[\s\S]*color:\s*#fff3c9;/);
 });
