@@ -279,6 +279,16 @@ const NAMES = [
   "Raijin",
   "Zen",
 ];
+export interface FighterCombatState {
+  stagger: number;
+  veilRecoil: number;
+  prevSlowed: boolean;
+  shovedBy?: { ownerId: number; remaining: number; kind: "ki" | "whip" };
+  whipAccum: number;
+  whipCooldown: number;
+  aiTelegraph?: { kind: "boost" | "ability"; remaining: number; targetAngle: number };
+  aiBurstRemaining: number;
+}
 export class Arena {
   snakes: Serpent[] = [];
   food: Food[] = [];
@@ -301,6 +311,10 @@ export class Arena {
   private nextConvergenceAt = 14;
   private convergenceIndex = 0;
   private grazeCooldowns = new Map<number, number>();
+  private combatState: Record<number, FighterCombatState> = {};
+  private combatChain = 0;
+  private combatChainTimer = 0;
+  private lastElimAt = -10;
   private foodQueryBuf: Food[] = [];
   private bodyQueryBuf: BodyPoint[] = [];
   cinematic: { kind: CinematicKind; impact: { x: number; z: number }; time: number; detonated: boolean } | undefined;
@@ -460,6 +474,9 @@ export class Arena {
     returned.peak = fallen.peak;
     returned.kills = fallen.kills;
     this.snakes[0] = returned;
+    delete this.combatState[0];
+    this.combatChain = 0;
+    this.combatChainTimer = 0;
     this.playerRespawnRemaining = 0;
     this.deathReason = "";
     this.reindex(true);
@@ -552,6 +569,30 @@ export class Arena {
     }
     cache.bodyCells = this.bodyGrid.cells.size;
   }
+  /** Read-only view of per-fighter combat feel state (stagger, recoil, telegraphs). */
+  fighterCombatState(id: number): Readonly<FighterCombatState> | undefined {
+    return this.combatState[id];
+  }
+  private ensureCombatState(id: number): FighterCombatState {
+    let cs = this.combatState[id];
+    if (!cs) {
+      cs = {
+        stagger: 0,
+        veilRecoil: 0,
+        prevSlowed: false,
+        whipAccum: 0,
+        whipCooldown: 0,
+        aiBurstRemaining: 0,
+      };
+      this.combatState[id] = cs;
+    }
+    return cs;
+  }
+  private bumpCombatChain(amount: number, window = 2.8): number {
+    this.combatChain += amount;
+    this.combatChainTimer = Math.max(this.combatChainTimer, window);
+    return this.combatChain;
+  }
   activate(s: Serpent) {
     if (this.cinematic || this.state !== "playing") return false;
     if (!s.alive || s.frozen || s.cooldown > 0) return false;
@@ -560,20 +601,79 @@ export class Arena {
     s.cooldown = c.cooldown;
     s.active = c.duration;
     if (s.character === "nova") s.charge = { remaining: KI_CHARGE, direction: s.angle };
-    this.events.push({ type: "ability", id: s.id, character: s.character, direction: s.angle, x: s.x, z: s.z });
+    if (s.character === "cloud") {
+      const cs = this.ensureCombatState(s.id);
+      cs.whipAccum = 0;
+      cs.whipCooldown = 0;
+    }
+    const abilityFeel =
+      s.character === "ember"
+        ? { intensity: 0.62, knockbackStrength: 0.4, tag: "fox-rush" }
+        : s.character === "nova"
+          ? { intensity: 0.45, tag: "ki-charge" }
+          : s.character === "cloud"
+            ? { intensity: 0.56, tag: "elastic-twist" }
+            : { intensity: 0.66, hitstop: 0.035, tag: "infinity-veil" };
+    this.events.push({
+      type: "ability",
+      id: s.id,
+      character: s.character,
+      direction: s.angle,
+      x: s.x,
+      z: s.z,
+      ...abilityFeel,
+    });
     return true;
   }
   ai(s: Serpent, dt: number): Input {
+    const cs = this.combatState[s.id];
+    let telegraphAbility = false;
+    if (cs) {
+      if (cs.aiBurstRemaining > 0) cs.aiBurstRemaining = Math.max(0, cs.aiBurstRemaining - dt);
+      if (cs.aiTelegraph) {
+        cs.aiTelegraph.remaining = Math.max(0, cs.aiTelegraph.remaining - dt);
+        s.target = cs.aiTelegraph.targetAngle;
+        if (cs.aiTelegraph.remaining <= 1e-6) {
+          const kind = cs.aiTelegraph.kind;
+          cs.aiTelegraph = undefined;
+          if (kind === "boost") cs.aiBurstRemaining = 0.72;
+          else telegraphAbility = true;
+        }
+      }
+    }
+    const staggered = !!s.knockback || (cs ? cs.stagger > 0 : false);
+    if (staggered && cs?.aiTelegraph) cs.aiTelegraph = undefined;
+    if (staggered && cs) cs.aiBurstRemaining = 0;
+
     s.botClock -= dt;
+    let nearestThreat: Serpent | undefined;
+    let nearestThreatD2 = Infinity;
+    let interceptRival: Serpent | undefined;
+    let interceptD2 = Infinity;
+    for (let i = 0; i < this.snakes.length; i++) {
+      const o = this.snakes[i];
+      if (o.id === s.id || !o.alive) continue;
+      const d2 = dist2(s, o);
+      if (d2 < nearestThreatD2) {
+        nearestThreatD2 = d2;
+        nearestThreat = o;
+      }
+      if (d2 > 9 ** 2 && d2 < 22 ** 2 && d2 < interceptD2) {
+        interceptD2 = d2;
+        interceptRival = o;
+      }
+    }
+
     if (s.botClock <= 0) {
-      s.botClock = 0.14 + this.random() * 0.13;
+      s.botClock = 0.13 + this.random() * 0.12;
+      const style = this.mode === "bounty" ? s.botStyle : undefined;
       const near = this.foodGrid.queryInto(s, 26, this.foodQueryBuf);
       let best: Food | undefined,
         score = Infinity;
       for (let i = 0; i < near.length; i++) {
         const f = near[i];
         // Prioritize high-value dropped & convergence orbs to spark dynamic skirmishes.
-        const valueWeight = f.value >= 2 ? 0.36 : 1;
+        const valueWeight = f.value >= 2 ? (s.character === "eclipse" ? 0.28 : 0.36) : 1;
         const cost =
           dist2(s, f) *
           valueWeight *
@@ -583,31 +683,77 @@ export class Arena {
           best = f;
         }
       }
-      if (this.convergence && dist2(s, this.convergence) < 48 ** 2 && (!best || best.value < 2)) {
+      const convRange = s.character === "eclipse" ? 58 : 48;
+      if (this.convergence && dist2(s, this.convergence) < convRange ** 2 && (!best || best.value < 2)) {
         s.target = Math.atan2(this.convergence.z - s.z, this.convergence.x - s.x);
       } else {
         s.target = best
           ? Math.atan2(best.z - s.z, best.x - s.x)
           : s.angle + (this.random() - 0.5) * 0.8;
       }
-      // Occasionally aim across a rival's projected path, without sacrificing obstacle avoidance.
-      const rival = this.snakes.find(
-        (o) =>
-          o.id !== s.id &&
-          o.alive &&
-          dist2(s, o) < 18 ** 2 &&
-          dist2(s, o) > 10 ** 2,
-      );
-      const style = this.mode === "bounty" ? s.botStyle : undefined;
-      if (rival && s.mass > 30 && (style === "interceptor" || (!style && this.random() < 0.15)))
-        s.target = Math.atan2(
-          rival.z + Math.sin(rival.angle) * 8 - s.z,
-          rival.x + Math.cos(rival.angle) * 8 - s.x,
+
+      // Archetype tactical positioning & readable pre-attack telegraphs.
+      if (s.slowed) {
+        // Caught inside Infinity Veil: brief entry disorientation recoil, then peel outward.
+        const outAngle = Math.atan2(s.z - this.player.z, s.x - this.player.x);
+        const recoil = cs && cs.veilRecoil > 0 ? (s.id % 2 === 0 ? 0.65 : -0.65) : 0;
+        s.target = outAngle + recoil;
+      } else if (staggered) {
+        // Knocked back or staggered by Ki Cannon / Elastic Whip: defensive evade away from threat.
+        if (s.knockback) {
+          const kbAngle = Math.atan2(s.knockback.z, s.knockback.x);
+          const side = s.id % 2 === 0 ? Math.PI * 0.45 : -Math.PI * 0.45;
+          s.target = kbAngle + side;
+        } else if (nearestThreat && nearestThreatD2 < 20 ** 2) {
+          s.target = Math.atan2(s.z - nearestThreat.z, s.x - nearestThreat.x);
+        }
+      } else if (style === "evasive") {
+        if (nearestThreat && nearestThreatD2 < 16 ** 2) {
+          s.target = Math.atan2(s.z - nearestThreat.z, s.x - nearestThreat.x);
+        }
+      } else if (interceptRival && s.mass > 26) {
+        const leadDist = s.character === "ember" ? 9.5 : 7.5;
+        const cutAngle = Math.atan2(
+          interceptRival.z + Math.sin(interceptRival.angle) * leadDist - s.z,
+          interceptRival.x + Math.cos(interceptRival.angle) * leadDist - s.x,
         );
-      if (style === "evasive") {
-        const threat = this.snakes.find(o => o.id !== s.id && o.alive && dist2(s, o) < 16 ** 2);
-        if (threat) s.target = Math.atan2(s.z - threat.z, s.x - threat.x);
+        if (s.character === "nova" && s.cooldown <= 0.6 && interceptD2 <= KI_RANGE ** 2) {
+          // Kairo lines up a readable mid-range sightline before firing Ki Cannon.
+          s.target = Math.atan2(interceptRival.z - s.z, interceptRival.x - s.x);
+        } else if (
+          style === "interceptor" ||
+          (s.character === "ember" && this.random() < 0.42) ||
+          (s.character === "cloud" && interceptD2 < 15 ** 2 && this.random() < 0.34) ||
+          (!style && this.random() < 0.16)
+        ) {
+          s.target = cutAngle;
+          // Prime a readable pre-boost or pre-skill aggression beat before lunging.
+          const st = this.ensureCombatState(s.id);
+          if (!st.aiTelegraph && st.aiBurstRemaining <= 0 && Math.abs(angleDelta(s.angle, cutAngle)) < 0.85) {
+            if (s.character === "ember" && s.cooldown === 0 && this.random() < 0.48) {
+              st.aiTelegraph = { kind: "ability", remaining: 0.3, targetAngle: cutAngle };
+            } else if (s.mass > 32 && this.random() < 0.42) {
+              st.aiTelegraph = { kind: "boost", remaining: 0.32, targetAngle: cutAngle };
+            }
+          }
+        }
       }
+
+      // Incoming Ki Cannon sidestep reaction for evasive & agile bots.
+      if (!s.slowed && !staggered && this.projectiles.length > 0 && (style === "evasive" || s.character === "cloud" || this.random() < 0.45)) {
+        for (let pi = 0; pi < this.projectiles.length; pi++) {
+          const p = this.projectiles[pi];
+          if (p.ownerId === s.id) continue;
+          const dx = s.x - p.x, dz = s.z - p.z;
+          const ahead = dx * Math.cos(p.direction) + dz * Math.sin(p.direction);
+          const side = -dx * Math.sin(p.direction) + dz * Math.cos(p.direction);
+          if (ahead > 0 && ahead < 15 && Math.abs(side) < 3.4) {
+            s.target = p.direction + (side >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+            break;
+          }
+        }
+      }
+
       let vx = Math.cos(s.target),
         vz = Math.sin(s.target);
       const look = {
@@ -620,44 +766,87 @@ export class Arena {
         if (b.owner !== s.id) {
           const d = dist2(look, b);
           if (d < 49) {
-            const w = ((49 - d) / Math.max(d, 1)) * 0.22;
+            const w = ((49 - d) / Math.max(d, 1)) * 0.24;
             vx += (look.x - b.x) * w;
             vz += (look.z - b.z) * w;
           }
         }
       }
+      // Head-on clash avoidance: swerve away from closely approaching rival heads.
+      if (nearestThreat && nearestThreatD2 < 8.5 ** 2) {
+        if (cs?.aiTelegraph) cs.aiTelegraph = undefined;
+        const d = Math.max(0.5, Math.sqrt(nearestThreatD2));
+        const awayX = (s.x - nearestThreat.x) / d;
+        const awayZ = (s.z - nearestThreat.z) / d;
+        const urgency = ((8.5 - d) / 8.5) * 1.8;
+        vx += awayX * urgency;
+        vz += awayZ * urgency;
+      }
       const r = Math.hypot(s.x, s.z);
       if (r > RADIUS - 20) {
-        vx -= (s.x / r) * (r - (RADIUS - 20)) * 0.5;
-        vz -= (s.z / r) * (r - (RADIUS - 20)) * 0.5;
+        vx -= (s.x / r) * (r - (RADIUS - 20)) * 0.55;
+        vz -= (s.z / r) * (r - (RADIUS - 20)) * 0.55;
       }
       s.target = Math.atan2(vz, vx);
+      if (cs?.aiTelegraph) cs.aiTelegraph.targetAngle = s.target;
     }
+
     const nearClear = this.bodyGrid.queryInto(s, 9, this.bodyQueryBuf);
     let clear = true;
     for (let i = 0; i < nearClear.length; i++) {
       const b = nearClear[i];
       if (b.owner !== s.id && dist2(b, s) <= 64) { clear = false; break; }
     }
+    const telegraphing = !!cs?.aiTelegraph;
+    const burstActive = !!cs && cs.aiBurstRemaining > 0;
+    const wantBoost =
+      !s.slowed &&
+      !staggered &&
+      !telegraphing &&
+      s.mass > 28 &&
+      clear &&
+      Math.abs(angleDelta(s.angle, s.target)) < 0.34 &&
+      (burstActive || (s.mass > 32 && Math.sin(this.elapsed * 1.15 + s.id * 1.7) > 0.88));
+
+    let wantAbility = false;
+    if (s.cooldown === 0 && !s.slowed && !staggered) {
+      if (s.character === "nova") {
+        const cosA = Math.cos(s.angle), sinA = Math.sin(s.angle);
+        for (let i = 0; i < this.snakes.length && !wantAbility; i++) {
+          const o = this.snakes[i];
+          if (o.id === s.id || !o.alive) continue;
+          for (let bi = 0; bi < o.body.length; bi++) {
+            const p = o.body[bi];
+            const dx = p.x - s.x, dz = p.z - s.z;
+            const ahead = dx * cosA + dz * sinA;
+            if (ahead > 3 && ahead <= KI_RANGE) {
+              const sideways = Math.abs(-dx * sinA + dz * cosA);
+              if (sideways < 1.3) {
+                wantAbility = true;
+                break;
+              }
+            }
+          }
+        }
+      } else if (s.character === "eclipse") {
+        wantAbility = false;
+      } else if (telegraphAbility) {
+        wantAbility = true;
+      } else if (s.character === "cloud") {
+        const sharpTurn = Math.abs(angleDelta(s.angle, s.target)) > 0.85;
+        const closeThreat = !!nearestThreat && nearestThreatD2 < 9.5 ** 2;
+        wantAbility = (sharpTurn && closeThreat) || this.random() < dt * 0.14;
+      } else {
+        // ember Fox Rush: opportunistic convergence/intercept sprint
+        const contestingConv = !!this.convergence && dist2(s, this.convergence) < 28 ** 2;
+        wantAbility = (contestingConv && clear && this.random() < dt * 0.9) || this.random() < dt * 0.1;
+      }
+    }
+
     return {
       angle: s.target,
-      boost:
-        s.mass > 30 &&
-        clear &&
-        Math.abs(angleDelta(s.angle, s.target)) < 0.3 &&
-        Math.sin(this.elapsed + s.id) > 0.82,
-      ability:
-        s.cooldown === 0 &&
-        (s.character === "nova"
-          ? this.snakes.some(o => o.id !== s.id && o.alive && o.body.some(p => {
-              const dx = p.x - s.x, dz = p.z - s.z;
-              const ahead = dx * Math.cos(s.angle) + dz * Math.sin(s.angle);
-              const sideways = Math.abs(-dx * Math.sin(s.angle) + dz * Math.cos(s.angle));
-              return ahead > 3 && ahead <= KI_RANGE && sideways < 1.2;
-            }))
-          : s.character === "eclipse"
-            ? false
-            : this.random() < dt * 0.12),
+      boost: wantBoost,
+      ability: wantAbility,
     };
   }
   step(dt: number, input: Input) {
@@ -690,6 +879,10 @@ export class Arena {
       if (next <= 0) this.grazeCooldowns.delete(ownerId);
       else this.grazeCooldowns.set(ownerId, next);
     }
+    if (this.combatChainTimer > 0) {
+      this.combatChainTimer = Math.max(0, this.combatChainTimer - dt);
+      if (this.combatChainTimer <= 0) this.combatChain = 0;
+    }
     this.updateConvergence(dt);
     this.reindex(true);
     const controls = new Map<number, Input>();
@@ -700,6 +893,17 @@ export class Arena {
       s.frozen = false;
       s.cooldown = Math.max(0, s.cooldown - dt);
       s.active = Math.max(0, s.active - dt);
+      const cs = this.combatState[s.id];
+      if (cs) {
+        if (cs.stagger > 0) cs.stagger = Math.max(0, cs.stagger - dt);
+        if (cs.veilRecoil > 0) cs.veilRecoil = Math.max(0, cs.veilRecoil - dt);
+        if (cs.whipCooldown > 0) cs.whipCooldown = Math.max(0, cs.whipCooldown - dt);
+        if (cs.shovedBy) {
+          cs.shovedBy.remaining = Math.max(0, cs.shovedBy.remaining - dt);
+          if (cs.shovedBy.remaining <= 1e-8) cs.shovedBy = undefined;
+        }
+        if (s.character === "cloud" && s.active <= 0) cs.whipAccum = 0;
+      }
       if (s.charge) {
         s.charge.remaining = Math.max(0, s.charge.remaining - dt);
         if (s.charge.remaining < 1e-8) {
@@ -707,7 +911,17 @@ export class Arena {
           const offset = HEAD_HIT_RADIUS * serpentScale(s.mass) + KI_RADIUS + 0.1;
           const x = s.x + Math.cos(direction) * offset, z = s.z + Math.sin(direction) * offset;
           this.projectiles.push({ id: this.projectileId++, ownerId: s.id, x, z, previous: { x, z }, direction, remaining: KI_RANGE, radius: KI_RADIUS });
-          this.events.push({ type: "ki-launch", id: s.id, character: s.character, x, z, direction });
+          this.events.push({
+            type: "ki-launch",
+            id: s.id,
+            character: s.character,
+            x,
+            z,
+            direction,
+            intensity: 0.48,
+            knockbackStrength: 0.35,
+            tag: "ki-launch",
+          });
           s.charge = undefined;
           s.active = 0;
         }
@@ -728,11 +942,39 @@ export class Arena {
       for (const s of this.snakes) {
         if (!s.alive) continue;
         const c = controls.get(s.id)!;
-        const turn = 2.65 * (s.character === "cloud" && s.active > 0 ? 2 : 1) * h;
+        const cs = this.combatState[s.id];
+        const staggerFactor = cs && cs.stagger > 0 ? 0.35 : 1;
+        const turn = 2.65 * (s.character === "cloud" && s.active > 0 ? 2 : 1) * staggerFactor * h;
+        const angleBefore = s.angle;
         s.angle += Math.max(-turn, Math.min(turn, angleDelta(s.angle, c.angle)));
+        if (s.character === "cloud" && s.active > 0 && h > 0) {
+          const state = this.ensureCombatState(s.id);
+          const turned = angleDelta(angleBefore, s.angle);
+          if (Math.abs(turned) > 1e-4) {
+            if (state.whipAccum !== 0 && Math.sign(turned) !== Math.sign(state.whipAccum)) {
+              state.whipAccum = turned;
+            } else {
+              state.whipAccum += turned;
+            }
+          } else {
+            state.whipAccum *= Math.max(0, 1 - h * 4);
+          }
+          if (Math.abs(state.whipAccum) >= 0.65 && state.whipCooldown <= 0) {
+            state.whipAccum = 0;
+            state.whipCooldown = 0.55;
+            this.triggerElasticWhip(s, consumed);
+          }
+        }
         const free = (s.character === "ember" && s.active > 0);
-        s.boosting = free || (c.boost && s.mass > MIN_MASS + 0.05);
-        const speed = BASE_SPEED * (s.boosting ? 1.7 : 1) * (s.slowed ? VEIL_SPEED : 1);
+        // Infinity Veil suppresses normal rival boosting; Fox Rush free sprint remains active at 0.6x.
+        s.boosting = free || (!s.slowed && c.boost && s.mass > MIN_MASS + 0.05);
+        // Fox Rush snappy front-loaded dash burst right after the launch frame (0.03s..0.38s).
+        let dashBurst = 1;
+        if (free && s.active < 2.97 && s.active > 2.62) {
+          const u = (2.97 - s.active) / 0.35;
+          dashBurst = 1 + 0.38 * Math.sin(Math.PI * u);
+        }
+        const speed = BASE_SPEED * (s.boosting ? 1.7 : 1) * dashBurst * (s.slowed ? VEIL_SPEED : 1);
         s.x += Math.cos(s.angle) * speed * h;
         s.z += Math.sin(s.angle) * speed * h;
         if (s.knockback) {
@@ -762,7 +1004,7 @@ export class Arena {
               : 1;
         const pickup = 1.55 * serpentScale(s.mass) * synergyPickup;
         if (s.character === "eclipse" && s.active > 0 && s.id === 0) {
-          const pullRange = VEIL_RADIUS * 0.85;
+          const pullRange = VEIL_RADIUS;
           const pullRange2 = pullRange * pullRange;
           const pulled = this.foodGrid.queryInto(s, pullRange, this.foodQueryBuf);
           let movedFood = false;
@@ -773,7 +1015,8 @@ export class Arena {
             const d2 = dx * dx + dz * dz;
             if (d2 > 0.25 && d2 < pullRange2) {
               const d = Math.sqrt(d2);
-              const stepPull = Math.min(d, 6.5 * h);
+              const pullSpeed = 7.2 + (1 - d / pullRange) * 4.8;
+              const stepPull = Math.min(d, pullSpeed * h);
               f.x += (dx / d) * stepPull;
               f.z += (dz / d) * stepPull;
               movedFood = true;
@@ -810,6 +1053,7 @@ export class Arena {
     this.updateSlows();
     if (consumed.size) this.food = this.food.filter(f => !consumed.has(f.id));
     const removed = this.snakes.filter(s => s.id !== 0 && !s.alive);
+    for (const s of removed) delete this.combatState[s.id];
     this.snakes = this.snakes.filter(s => s.id === 0 || s.alive);
     if (this.mode !== "practice") for (const s of removed)
       this.pendingBotRespawns.push({ remaining: RESPAWN_DELAY, index: Math.max(0, NAMES.indexOf(s.name)) });
@@ -817,6 +1061,69 @@ export class Arena {
     if (this.food.length > 1600) this.food.splice(0, this.food.length - 1600);
     if (this.elapsed >= SPRINT_DURATION) this.finishSprint();
     this.assignBounty();
+  }
+  private triggerElasticWhip(s: Serpent, consumed: Set<number>) {
+    const whipRadius = 6.8 * serpentScale(s.mass);
+    const whipRadius2 = whipRadius * whipRadius;
+    // Snatch nearby orbs sharply toward Pomu on tight elastic snap turns.
+    const pulled = this.foodGrid.queryInto(s, whipRadius, this.foodQueryBuf);
+    let movedFood = false;
+    for (let fi = 0; fi < pulled.length; fi++) {
+      const f = pulled[fi];
+      if (consumed.has(f.id)) continue;
+      const dx = s.x - f.x, dz = s.z - f.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0.25 && d2 < whipRadius2) {
+        const d = Math.sqrt(d2);
+        const stepPull = Math.min(d, 3.2);
+        f.x += (dx / d) * stepPull;
+        f.z += (dz / d) * stepPull;
+        movedFood = true;
+      }
+    }
+    if (movedFood) indexSnapshot(this).revision++;
+    // Short-range whip shockwave pushes nearby rivals and rewards a whip-snap graze hit-confirm.
+    let awardedPlayerWhip = false;
+    for (let i = 0; i < this.snakes.length; i++) {
+      const o = this.snakes[i];
+      if (o.id === s.id || !o.alive) continue;
+      const dx = o.x - s.x, dz = o.z - s.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < whipRadius2) {
+        const d = Math.max(0.01, Math.sqrt(d2));
+        const nx = dx / d, nz = dz / d;
+        o.knockback = { x: nx * 18, z: nz * 18, remaining: 0.24 };
+        const ocs = this.ensureCombatState(o.id);
+        ocs.stagger = Math.max(ocs.stagger, 0.35);
+        ocs.shovedBy = { ownerId: s.id, remaining: 0.75, kind: "whip" };
+        if (s.id === 0 && !awardedPlayerWhip) {
+          awardedPlayerWhip = true;
+          this.grazeCooldowns.set(o.id, 0.55);
+          this.grazes++;
+          s.mass += 1.2;
+          s.peak = Math.max(s.peak, s.mass);
+          s.cooldown = Math.max(0, s.cooldown - 0.65);
+          this.nukeCooldown = Math.max(0, this.nukeCooldown - 1.5);
+          if (this.mode === "bounty") {
+            this.bountyPoints += 30;
+            this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + 10);
+          }
+          const comboCount = this.bumpCombatChain(3, 2.8);
+          this.events.push({
+            type: "graze",
+            id: 0,
+            targetId: o.id,
+            x: (s.x + o.x) * 0.5,
+            z: (s.z + o.z) * 0.5,
+            hitstop: 0.046,
+            intensity: 0.68,
+            knockbackStrength: 0.55,
+            comboCount,
+            tag: "whip-snap",
+          });
+        }
+      }
+    }
   }
   private updateConvergence(dt: number) {
     if (this.mode === "practice" || this.botCount < 4 || this.foodTarget <= 0) return;
@@ -836,7 +1143,14 @@ export class Arena {
         remaining: 3.0,
         duration: 3.0,
       };
-      this.events.push({ type: "convergence-telegraph", id: idx, x, z });
+      this.events.push({
+        type: "convergence-telegraph",
+        id: idx,
+        x,
+        z,
+        intensity: 0.35,
+        tag: "convergence-telegraph",
+      });
       return;
     }
     this.convergence.remaining = Math.max(0, this.convergence.remaining - dt);
@@ -855,7 +1169,17 @@ export class Arena {
           "convergence",
         );
       }
-      this.events.push({ type: "convergence-burst", id: this.convergence.index, x: cx, z: cz });
+      const playerNear = this.player.alive && dist2(this.player, { x: cx, z: cz }) <= 28 ** 2;
+      this.events.push({
+        type: "convergence-burst",
+        id: this.convergence.index,
+        x: cx,
+        z: cz,
+        hitstop: playerNear ? 0.045 : 0,
+        intensity: playerNear ? 0.72 : 0.45,
+        comboCount: this.combatChain > 0 ? this.combatChain : undefined,
+        tag: "convergence-burst",
+      });
     } else if (this.convergence.phase === "active" && this.convergence.remaining <= 1e-6) {
       this.convergence = undefined;
       this.nextConvergenceAt = this.elapsed + 24;
@@ -863,7 +1187,20 @@ export class Arena {
   }
   private updateSlows() {
     const field = hasVeil(this.player);
-    for (const s of this.snakes) s.slowed = field && s.alive && s.id !== 0 && dist2(s, this.player) <= VEIL_RADIUS ** 2;
+    for (const s of this.snakes) {
+      const nowSlowed = field && s.alive && s.id !== 0 && dist2(s, this.player) <= VEIL_RADIUS ** 2;
+      const cs = this.combatState[s.id];
+      const wasSlowed = cs?.prevSlowed ?? false;
+      s.slowed = nowSlowed;
+      if (nowSlowed && !wasSlowed) {
+        const state = this.ensureCombatState(s.id);
+        state.prevSlowed = true;
+        state.stagger = Math.max(state.stagger, 0.45);
+        state.veilRecoil = 0.45;
+      } else if (!nowSlowed && wasSlowed && cs) {
+        cs.prevSlowed = false;
+      }
+    }
   }
   private followBody(s: Serpent) {
     s.body[0] = { x: s.x, z: s.z };
@@ -945,10 +1282,31 @@ export class Arena {
       if (hit) {
         const target = this.snakes.find(s => s.id === hit!.owner)!;
         target.knockback = { x: vx * KI_IMPULSE, z: vz * KI_IMPULSE, remaining: KI_IMPULSE_DURATION };
-        this.events.push({ type: "ki-impact", id: p.ownerId, targetId: target.id, character: "nova", x: p.x, z: p.z, direction: p.direction });
+        const tcs = this.ensureCombatState(target.id);
+        tcs.stagger = Math.max(tcs.stagger, 0.55);
+        tcs.shovedBy = { ownerId: p.ownerId, remaining: 1.15, kind: "ki" };
+        const traveled = KI_RANGE - p.remaining;
+        const pointBlank = traveled < 8;
+        const nearEdge = Math.hypot(target.x, target.z) > RADIUS - 18;
+        const comboCount = p.ownerId === 0 ? this.bumpCombatChain(2, 2.8) : undefined;
+        this.events.push({
+          type: "ki-impact",
+          id: p.ownerId,
+          targetId: target.id,
+          character: "nova",
+          x: p.x,
+          z: p.z,
+          direction: p.direction,
+          hitstop: pointBlank ? 0.064 : 0.052,
+          intensity: nearEdge ? 0.9 : pointBlank ? 0.86 : 0.76,
+          knockbackStrength: pointBlank ? 1.0 : 0.85,
+          comboCount,
+          tag: nearEdge ? "ki-edge-shove" : pointBlank ? "ki-point-blank" : "ki-impact",
+        });
         if (this.foodTarget > 0) {
-          for (let k = 0; k < 3; k++) {
-            const a = p.direction + (k - 1) * 0.95;
+          const orbCount = nearEdge ? 4 : 3;
+          for (let k = 0; k < orbCount; k++) {
+            const a = p.direction + (k - (orbCount - 1) * 0.5) * 0.85;
             this.spawnFood({ x: p.x + Math.cos(a) * 1.9, z: p.z + Math.sin(a) * 1.9 }, 1.5, 1, "drop");
           }
         }
@@ -959,20 +1317,27 @@ export class Arena {
   private resolveCollisions() {
     const living = this.snakes.filter(s => s.alive);
     const dead = new Map<number, string>(), hitOwners = new Map<number, number>();
+    const deadKind = new Map<number, "wall" | "coil" | "head">();
+    const foxRushActive = this.player.alive && this.player.character === "ember" && this.player.active > 0;
     let playerGraze: { owner: number; x: number; z: number } | undefined;
     for (let i = 0; i < living.length; i++) {
       const s = living[i], headRadius = HEAD_HIT_RADIUS * serpentScale(s.mass);
-      if (Math.hypot(s.x, s.z) > RADIUS - HEAD_RADIUS * serpentScale(s.mass)) dead.set(s.id, "You crossed the spirit barrier.");
+      if (Math.hypot(s.x, s.z) > RADIUS - HEAD_RADIUS * serpentScale(s.mass)) {
+        dead.set(s.id, "You crossed the spirit barrier.");
+        deadKind.set(s.id, "wall");
+      }
       for (let j = i + 1; j < living.length; j++) {
         const o = living[j];
         if (dist2(s, o) < (headRadius + HEAD_HIT_RADIUS * serpentScale(o.mass)) ** 2) {
           dead.set(s.id, "Head-on clash. Both spirits fell.");
           dead.set(o.id, "Head-on clash. Both spirits fell.");
+          if (!deadKind.has(s.id)) deadKind.set(s.id, "head");
+          if (!deadKind.has(o.id)) deadKind.set(o.id, "head");
           if (!hitOwners.has(s.id)) hitOwners.set(s.id, o.id);
           if (!hitOwners.has(o.id)) hitOwners.set(o.id, s.id);
         }
       }
-      const queryMargin = s.id === 0 ? 1.65 : 0;
+      const queryMargin = s.id === 0 ? (foxRushActive ? 2.45 : 1.65) : 0;
       const near = this.bodyGrid.queryInto(s, headRadius + BODY_RADIUS * MAX_SIZE + queryMargin, this.bodyQueryBuf);
       for (let bi = 0; bi < near.length; bi++) {
         const b = near[bi];
@@ -980,7 +1345,11 @@ export class Arena {
         const d2 = dist2(s, b);
         const lethal = headRadius + b.radius;
         if (d2 < lethal * lethal) {
-          if (!dead.has(s.id)) { dead.set(s.id, "Your head touched a rival’s coil."); hitOwners.set(s.id, b.owner); }
+          if (!dead.has(s.id)) {
+            dead.set(s.id, "Your head touched a rival’s coil.");
+            deadKind.set(s.id, "coil");
+            hitOwners.set(s.id, b.owner);
+          }
           break;
         }
         if (
@@ -989,7 +1358,7 @@ export class Arena {
           this.elapsed > 0.15 &&
           !this.grazeCooldowns.has(b.owner)
         ) {
-          const grazeR = lethal + 1.55;
+          const grazeR = lethal + (foxRushActive ? 2.35 : 1.55);
           if (d2 < grazeR * grazeR) {
             playerGraze = { owner: b.owner, x: (s.x + b.x) * 0.5, z: (s.z + b.z) * 0.5 };
           }
@@ -997,53 +1366,150 @@ export class Arena {
       }
     }
     if (playerGraze && !dead.has(0) && this.player.alive) {
-      this.grazeCooldowns.set(playerGraze.owner, 0.65);
+      this.grazeCooldowns.set(playerGraze.owner, foxRushActive ? 0.45 : 0.65);
       this.grazes++;
-      this.player.mass += 1.2;
+      this.player.mass += foxRushActive ? 1.5 : 1.2;
       this.player.peak = Math.max(this.player.peak, this.player.mass);
-      this.player.cooldown = Math.max(0, this.player.cooldown - 0.65);
-      this.nukeCooldown = Math.max(0, this.nukeCooldown - 1.5);
+      this.player.cooldown = Math.max(0, this.player.cooldown - (foxRushActive ? 0.9 : 0.65));
+      this.nukeCooldown = Math.max(0, this.nukeCooldown - (foxRushActive ? 2.0 : 1.5));
       if (this.mode === "bounty") {
-        this.bountyPoints += 25;
-        this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + 8);
+        this.bountyPoints += foxRushActive ? 35 : 25;
+        this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + (foxRushActive ? 10 : 8));
       }
+      const comboCount = this.bumpCombatChain(foxRushActive ? 3 : 2, 2.8);
       this.events.push({
         type: "graze",
         id: 0,
         targetId: playerGraze.owner,
         x: playerGraze.x,
         z: playerGraze.z,
+        intensity: foxRushActive ? 0.58 : 0.42,
+        comboCount,
+        tag: foxRushActive ? "fox-graze" : "graze",
       });
+    }
+    let tickCreditedCount = 0;
+    const shoveKillIds = new Set<number>();
+    if (!dead.has(0)) {
+      for (const [id] of dead) {
+        if (id === 0) continue;
+        const kind = deadKind.get(id);
+        const shove = this.combatState[id]?.shovedBy;
+        const directCredit = hitOwners.get(id) === 0;
+        const shoveCredit = !directCredit && shove?.ownerId === 0 && (kind === "wall" || kind === "coil");
+        if (shoveCredit) shoveKillIds.add(id);
+        if (directCredit || shoveCredit) tickCreditedCount++;
+      }
     }
     for (const [id, reason] of dead) {
       const s = living.find(s => s.id === id)!;
-      this.eliminate(s, id !== 0 && !dead.has(0) && hitOwners.get(id) === 0, reason, hitOwners.get(id));
+      const shoveKill = shoveKillIds.has(id);
+      const credited = id !== 0 && !dead.has(0) && (hitOwners.get(id) === 0 || shoveKill);
+      const killerId = shoveKill ? 0 : hitOwners.get(id);
+      this.eliminate(s, credited, reason, killerId, {
+        kind: deadKind.get(id),
+        shoveKill,
+        multiKo: tickCreditedCount >= 2,
+      });
     }
   }
-  private eliminate(s: Serpent, credited: boolean, reason: string, killerId?: number) {
+  private eliminate(
+    s: Serpent,
+    credited: boolean,
+    reason: string,
+    killerId?: number,
+    context?: { kind?: "wall" | "coil" | "head"; shoveKill?: boolean; multiKo?: boolean },
+  ) {
     if (!s.alive) return false;
     s.alive = false;
     s.charge = undefined;
     s.knockback = undefined;
     s.active = 0;
     for (let i = 0; i < s.body.length; i += 2) this.spawnFood(s.body[i], 2, CHARACTERS.findIndex(c => c.id === s.character));
-    this.events.push({ type: "death", id: s.id, x: s.x, z: s.z, reason, killerId,
-      killerName: this.snakes.find(other => other.id === killerId)?.name });
-    if (s.id === 0) {
+    const isPlayerDeath = s.id === 0;
+    this.events.push({
+      type: "death",
+      id: s.id,
+      x: s.x,
+      z: s.z,
+      reason,
+      killerId,
+      killerName: this.snakes.find(other => other.id === killerId)?.name,
+      ...(isPlayerDeath ? { hitstop: 0.075, intensity: 0.9, tag: "player-death" } : {}),
+    });
+    if (isPlayerDeath) {
       this.playerRespawnRemaining = RESPAWN_DELAY; this.deathReason = reason;
+      this.combatChain = 0;
+      this.combatChainTimer = 0;
       if (this.mode === "bounty") this.bountyCharge = Math.floor(this.bountyCharge / 2);
     }
     else if (credited) {
       this.player.kills++;
       const bounty = this.mode === "bounty" && s.id === this.bountyTargetId;
+      const shoveKill = !!context?.shoveKill;
+      const isWallSlam = shoveKill && context?.kind === "wall";
+      const rapidChain = this.elapsed - this.lastElimAt <= 1.6;
+      const multiKo = !!context?.multiKo || rapidChain;
+      this.lastElimAt = this.elapsed;
+      if (shoveKill && this.foodTarget > 0) {
+        // Wall-slam / coil-slam disruption drops bonus orbs around impact.
+        for (let k = 0; k < 4; k++) {
+          const a = k * (Math.PI * 0.5) + 0.4;
+          this.spawnFood({ x: s.x + Math.cos(a) * 2.2, z: s.z + Math.sin(a) * 2.2 }, 2, 1, "drop");
+        }
+      }
       if (this.mode === "bounty") {
         this.directEliminations++;
         this.bountyPoints += 100 + (bounty ? 200 : 0);
         this.bountyCharge = Math.min(BOUNTY_CHARGE_MAX, this.bountyCharge + 20 + (bounty ? 15 : 0));
         if (bounty) this.bountiesClaimed++;
       }
-      this.events.push({ type: "player-elimination", id: s.id, x: s.x, z: s.z,
-        sequence: ++this.eliminationSequence, source: "collision", bounty });
+      const closeCutoff = dist2(this.player, s) < 12 ** 2;
+      const hitstop = shoveKill
+        ? 0.088
+        : bounty
+          ? 0.092
+          : multiKo
+            ? 0.082
+            : closeCutoff
+              ? 0.06
+              : 0.048;
+      const intensity = shoveKill
+        ? 0.96
+        : bounty
+          ? 0.95
+          : multiKo
+            ? 0.92
+            : closeCutoff
+              ? 0.82
+              : 0.7;
+      const tag = isWallSlam
+        ? "wall-slam"
+        : shoveKill
+          ? "coil-slam"
+          : bounty
+            ? "bounty-ko"
+            : multiKo
+              ? "multi-ko"
+              : closeCutoff
+                ? "cutoff-ko"
+                : "ko";
+      const comboCount = this.bumpCombatChain(shoveKill || bounty ? 5 : 3, 3.0);
+      this.events.push({
+        type: "player-elimination",
+        id: s.id,
+        killerId: 0,
+        x: s.x,
+        z: s.z,
+        sequence: ++this.eliminationSequence,
+        source: "collision",
+        bounty,
+        hitstop,
+        intensity,
+        knockbackStrength: shoveKill ? 1.0 : undefined,
+        comboCount,
+        tag,
+      });
     }
     if (s.id === this.bountyTargetId) this.bountyTargetId = undefined;
     return true;
@@ -1061,14 +1527,29 @@ export class Arena {
     )
       return false;
     this.projectiles = [];
-    for (const snake of this.snakes) { snake.charge = undefined; snake.knockback = undefined; snake.slowed = false; }
+    for (const snake of this.snakes) {
+      snake.charge = undefined; snake.knockback = undefined; snake.slowed = false;
+      const cs = this.combatState[snake.id];
+      if (cs) {
+        cs.stagger = 0; cs.veilRecoil = 0; cs.prevSlowed = false;
+        cs.shovedBy = undefined; cs.whipAccum = 0; cs.aiTelegraph = undefined; cs.aiBurstRemaining = 0;
+      }
+    }
     this.nukeCooldown = definition.cooldown;
     if (this.mode === "bounty") this.bountyCharge = 0;
     const impact = { x: s.x + Math.cos(s.angle) * 22, z: s.z + Math.sin(s.angle) * 22 };
     const reach = Math.hypot(impact.x, impact.z);
     if (reach > RADIUS - 18) { impact.x *= (RADIUS - 18) / reach; impact.z *= (RADIUS - 18) / reach; }
     this.cinematic = { impact, kind: definition.id, time: 0, detonated: false };
-    this.events.push({ type: "nuke", id: 0, ultimate: definition.id, x: s.x, z: s.z });
+    this.events.push({
+      type: "nuke",
+      id: 0,
+      ultimate: definition.id,
+      x: s.x,
+      z: s.z,
+      intensity: 0.75,
+      tag: "ultimate-cast",
+    });
     return true;
   }
   private stepNuke(dt: number) {
@@ -1096,12 +1577,22 @@ export class Arena {
       for (const s of this.snakes) {
         if (s.id === 0 || !s.alive) continue;
         s.alive = false;
+        delete this.combatState[s.id];
         if (this.mode !== "practice")
           this.pendingBotRespawns.push({ remaining: RESPAWN_DELAY, index: Math.max(0, NAMES.indexOf(s.name)) });
         p.kills++;
         if (this.mode === "bounty") this.ultimateEliminations++;
-        this.events.push({ type: "player-elimination", id: s.id, x: s.x, z: s.z,
-          sequence: ++this.eliminationSequence, source: "ultimate" });
+        this.events.push({
+          type: "player-elimination",
+          id: s.id,
+          killerId: 0,
+          x: s.x,
+          z: s.z,
+          sequence: ++this.eliminationSequence,
+          source: "ultimate",
+          intensity: 0.65,
+          tag: "ultimate-ko",
+        });
         if (s.id === this.bountyTargetId) this.bountyTargetId = undefined;
         for (let i = 0; i < s.body.length; i += 2)
           this.spawnFood(
@@ -1111,7 +1602,17 @@ export class Arena {
           );
         this.events.push({ type: "death", id: s.id, x: s.x, z: s.z });
       }
-      this.events.push({ type: "blast", id: 0, x: p.x, z: p.z });
+      this.events.push({
+        type: "blast",
+        id: 0,
+        x: p.x,
+        z: p.z,
+        hitstop: 0.11,
+        intensity: 1.0,
+        knockbackStrength: 1.0,
+        comboCount: this.combatChain > 0 ? this.combatChain : undefined,
+        tag: "ultimate-blast",
+      });
       if (this.food.length > 1600) this.food.splice(0, this.food.length - 1600);
     }
     if (shot.time >= NUKE_DURATION) {

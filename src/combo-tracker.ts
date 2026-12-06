@@ -74,14 +74,21 @@ export class ComboTracker {
         const weight = event.source === 'convergence' ? 3 : event.source === 'drop' ? 2 : 1;
         this.count += weight;
         if (event.source === 'drop' || event.source === 'convergence') out.dropCollected = true;
-        this.remaining = COMBO_WINDOW;
+        this.remaining = Math.max(this.remaining, COMBO_WINDOW);
         out.collected++;
       } else if (event.type === 'graze' && event.id === 0) {
+        const bonus = event.tag === 'whip-snap' || event.tag === 'fox-graze' ? 1 : 0;
+        this.count += 2 + bonus;
+        this.remaining = Math.max(this.remaining, COMBO_WINDOW + 0.45);
+      } else if (event.type === 'ki-impact' && event.id === 0) {
         this.count += 2;
-        this.remaining = COMBO_WINDOW + 0.35;
+        this.remaining = Math.max(this.remaining, COMBO_WINDOW + 0.45);
       } else if (event.type === 'player-elimination') {
-        this.count += 3;
-        this.remaining = COMBO_WINDOW + 0.6;
+        const bonus = event.bounty || event.tag === 'wall-slam' || event.tag === 'coil-slam' ? 2 : 0;
+        this.count += 3 + bonus;
+        this.remaining = Math.max(this.remaining, COMBO_WINDOW + 0.65);
+      } else if (event.type === 'convergence-burst' && this.count > 0) {
+        this.remaining = Math.max(this.remaining, COMBO_WINDOW);
       }
     }
     if (this.count > this.peak) this.peak = this.count;
