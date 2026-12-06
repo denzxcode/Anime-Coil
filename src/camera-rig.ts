@@ -16,8 +16,6 @@ export class CameraRig {
   private readonly focusTarget = new THREE.Vector3();
   private readonly lookAhead = new THREE.Vector3();
   private readonly recoilOffset = new THREE.Vector3();
-  private readonly forwardAxis = new THREE.Vector3();
-  private readonly rollQuat = new THREE.Quaternion();
   readonly gameplayPosition = new THREE.Vector3();
   readonly gameplayRotation = new THREE.Quaternion();
 
@@ -34,7 +32,6 @@ export class CameraRig {
   private impactShakeDuration = 0.22;
   private impactShakeAmp = 0;
   private cinematicFovOffset = 0;
-  private cinematicRollRad = 0;
   private hasActiveCinematic = false;
 
   setAngle(angle: CameraAngleChoice): void {
@@ -127,7 +124,7 @@ export class CameraRig {
   }
 
   setCinematicFovOffset(offset: number): void {
-    this.cinematicFovOffset = THREE.MathUtils.clamp(offset, -6, 10);
+    this.cinematicFovOffset = THREE.MathUtils.clamp(offset, -6, 13);
   }
 
   reset(camera?: THREE.PerspectiveCamera): void {
@@ -140,7 +137,6 @@ export class CameraRig {
     this.impactShakeDuration = 0.22;
     this.impactShakeAmp = 0;
     this.cinematicFovOffset = 0;
-    this.cinematicRollRad = 0;
     this.hasActiveCinematic = false;
     this.lookAhead.set(0, 0, 0);
     this.recoilOffset.set(0, 0, 0);
@@ -161,18 +157,18 @@ export class CameraRig {
   ): void {
     const allowDynamic = !reducedMotion && cinematicCameraEnabled;
     const dynamicFov = allowDynamic
-      ? Math.min(14, this.blastFovKick) + (this.hasActiveCinematic ? this.cinematicFovOffset : 0)
+      ? Math.min(15, this.blastFovKick) + (this.hasActiveCinematic ? this.cinematicFovOffset : 0)
       : 0;
     const nextFov = menu
       ? this.menuFov
-      : THREE.MathUtils.clamp(boostMotion.fov(reducedMotion) + dynamicFov, 36, 60);
+      : THREE.MathUtils.clamp(boostMotion.fov(reducedMotion) + dynamicFov, 36, 64);
     if (Math.abs(nextFov - camera.fov) > 0.005) {
       camera.fov = nextFov;
       camera.updateProjectionMatrix();
     }
     if (!paused) {
-      if (this.blastTrauma > 0) this.blastTrauma = Math.max(0, this.blastTrauma - dt * 1.25);
-      if (this.blastFovKick > 0) this.blastFovKick = Math.max(0, this.blastFovKick - dt * 17.5);
+      if (this.blastTrauma > 0) this.blastTrauma = Math.max(0, this.blastTrauma - dt * 1.12);
+      if (this.blastFovKick > 0) this.blastFovKick = Math.max(0, this.blastFovKick - dt * 15.5);
     }
   }
 
@@ -189,17 +185,15 @@ export class CameraRig {
   ): void {
     const p = arena.player;
 
-    // Sync distinct ultimate cinematic FOV/roll choreography beats automatically from arena.cinematic
+    // Sync distinct ultimate cinematic FOV choreography beats automatically from arena.cinematic
     if (arena.cinematic) {
       this.hasActiveCinematic = true;
       const beat = evaluateUltimateCameraBeat(arena.cinematic.kind, arena.cinematic.time, reducedMotion);
       const camWeight = ultimateFrame(arena.cinematic.kind, arena.cinematic.time, reducedMotion).cameraWeight;
       this.cinematicFovOffset = cinematicCameraEnabled && !reducedMotion ? beat.fovOffset * camWeight : 0;
-      this.cinematicRollRad = cinematicCameraEnabled && !reducedMotion ? beat.rollRad * camWeight : 0;
     } else {
       this.hasActiveCinematic = false;
       this.cinematicFovOffset = 0;
-      this.cinematicRollRad = 0;
     }
 
     const zoom =
@@ -299,20 +293,17 @@ export class CameraRig {
     cinematicCameraEnabled: boolean,
   ): void {
     if (menu || reducedMotion || !cinematicCameraEnabled) return;
-    let touched = false;
-    if (this.hasActiveCinematic && Math.abs(this.cinematicRollRad) > 1e-4) {
-      camera.getWorldDirection(this.forwardAxis);
-      this.rollQuat.setFromAxisAngle(this.forwardAxis, this.cinematicRollRad);
-      camera.quaternion.premultiply(this.rollQuat);
-      touched = true;
-    }
     if (this.blastTrauma > 0.005) {
       const tr = this.blastTrauma * this.blastTrauma;
-      camera.position.x += Math.sin(time * 74.0) * tr * 2.4;
-      camera.position.y += Math.cos(time * 63.0) * tr * 1.85;
-      camera.position.z += Math.sin(time * 89.0 + 1.3) * tr * 2.4;
-      touched = true;
+      // Monumental multi-frequency damped shockwave trauma with zero long-term drift
+      const hiX = Math.sin(time * 74.0) * 0.68 + Math.sin(time * 121.0 + 0.5) * 0.32;
+      const hiY = Math.cos(time * 63.0) * 0.65 + Math.sin(time * 108.0 + 1.1) * 0.35;
+      const hiZ = Math.sin(time * 89.0 + 1.3) * 0.68 + Math.cos(time * 134.0) * 0.32;
+      const scale = this.hasActiveCinematic ? 3.1 : 2.3;
+      camera.position.x += hiX * tr * scale;
+      camera.position.y += hiY * tr * (scale * 0.78);
+      camera.position.z += hiZ * tr * scale;
+      camera.updateMatrixWorld();
     }
-    if (touched) camera.updateMatrixWorld();
   }
 }

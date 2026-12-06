@@ -326,129 +326,129 @@ export function evaluateKuramaChoreography(time: number, reduced = false): Kuram
   const beastScaleY =
     beastScaleX *
     (1 -
-      crouch * 0.11 +
-      chargeEnv * (0.04 + 0.055 * inhaleWave) -
-      recoilCompress * 0.095 +
-      throwback * 0.085 +
-      recoverBreath * 0.025);
+      crouch * 0.14 +
+      chargeEnv * (0.055 + 0.065 * inhaleWave) -
+      recoilCompress * 0.12 +
+      throwback * 0.11 +
+      recoverBreath * 0.03);
   const beastScaleZ =
     beastScaleX *
     (1 +
-      crouch * 0.06 +
-      chargeEnv * (0.055 + 0.06 * inhaleWave) +
-      recoilCompress * 0.075 -
-      throwback * 0.04);
+      crouch * 0.08 +
+      chargeEnv * (0.07 + 0.07 * inhaleWave) +
+      recoilCompress * 0.095 -
+      throwback * 0.05);
 
   const beastYOffset =
-    -4.0 * drop -
-    1.85 * crouch +
-    chargeRamp * 0.75 +
-    chargeEnv * inhaleWave * 0.34 -
-    recoilCompress * 1.45 +
-    throwback * 0.92 +
-    recoverBreath * 0.22;
+    -4.75 * drop -
+    2.25 * crouch +
+    chargeRamp * 1.02 +
+    chargeEnv * inhaleWave * 0.42 -
+    recoilCompress * 1.85 +
+    throwback * 1.18 +
+    recoverBreath * 0.26;
 
   const beastPitch =
     0.025 +
-    crouch * 0.22 +
-    chargeRamp * 0.06 -
-    chargeEnv * inhaleWave * 0.05 +
-    launchLunge * 0.16 +
-    recoilCompress * 0.14 -
-    throwback * 0.26 +
-    recoverBreath * 0.03;
+    crouch * 0.27 +
+    chargeRamp * 0.075 -
+    chargeEnv * inhaleWave * 0.06 +
+    launchLunge * 0.23 +
+    recoilCompress * 0.18 -
+    throwback * 0.34 +
+    recoverBreath * 0.035;
 
   const beastYaw =
-    Math.sin(t * 2.6) * 0.075 * chargeEnv +
-    launchLunge * 0.06 -
-    throwback * 0.05 +
-    Math.sin(t * 1.3) * 0.03 * recoveryEnv;
+    Math.sin(t * 2.6) * 0.088 * chargeEnv +
+    launchLunge * 0.075 -
+    throwback * 0.065 +
+    Math.sin(t * 1.3) * 0.035 * recoveryEnv;
 
   const beastRoll =
-    Math.cos(t * 2.3) * 0.045 * chargeEnv + blastFlutter * 0.035;
+    Math.cos(t * 2.3) * 0.055 * chargeEnv + blastFlutter * 0.048;
 
-  // Head: tucked during drop/crouch -> cranes upward roaring during charge -> snaps forward on fire -> hurled back on blast
+  // Head: tucked deep on slam -> cranes roaring high against enlarged Bijuudama -> snaps forward on launch -> hurled skyward on blast
   const headPitch =
     0.06 -
-    crouch * 0.16 +
-    chargeRamp * 0.24 +
-    chargeEnv * Math.sin(t * 5.2) * 0.065 -
-    launchLunge * 0.22 +
-    recoilCompress * 0.10 -
-    throwback * 0.30 +
-    recoverBreath * 0.04;
+    crouch * 0.19 +
+    chargeRamp * 0.28 +
+    chargeEnv * Math.sin(t * 5.2) * 0.075 -
+    launchLunge * 0.26 +
+    recoilCompress * 0.12 -
+    throwback * 0.36 +
+    recoverBreath * 0.045;
 
   const headYaw =
-    Math.sin(t * 3.1 + 0.4) * 0.10 * chargeEnv +
-    blastFlutter * 0.05 +
-    Math.sin(t * 1.6) * 0.04 * recoveryEnv;
+    Math.sin(t * 3.1 + 0.4) * 0.115 * chargeEnv +
+    blastFlutter * 0.06 +
+    Math.sin(t * 1.6) * 0.045 * recoveryEnv;
 
   const headRoll =
-    Math.cos(t * 2.7) * 0.08 * chargeEnv -
-    recoilCompress * 0.06 +
-    blastFlutter * 0.045;
+    Math.cos(t * 2.7) * 0.09 * chargeEnv -
+    recoilCompress * 0.075 +
+    blastFlutter * 0.055;
 
-  // Paws: brace wide on crouch -> haul back & spread wide during charge -> lunge & clench -> flung skyward on detonation
-  const pawSway = Math.sin(t * 4.4) * 0.095 * chargeEnv;
+  // Paws: heavy ground brace -> towering wide chakra draw -> violent launch lunge & clench -> flung skyward on catastrophe recoil
+  const pawSway = Math.sin(t * 4.4) * 0.11 * chargeEnv;
   const leftPawPitch =
     -0.12 +
-    crouch * 0.26 -
-    chargeRamp * 0.40 +
+    crouch * 0.31 -
+    chargeRamp * 0.48 +
     pawSway +
-    launchLunge * 0.24 +
-    recoilCompress * 0.12 -
-    throwback * 0.56 +
-    recoverBreath * 0.05;
+    launchLunge * 0.32 +
+    recoilCompress * 0.15 -
+    throwback * 0.68 +
+    recoverBreath * 0.055;
 
   const rightPawPitch =
     -0.12 +
-    crouch * 0.24 -
-    chargeRamp * 0.44 -
+    crouch * 0.29 -
+    chargeRamp * 0.52 -
     pawSway +
-    launchLunge * 0.28 +
-    recoilCompress * 0.14 -
-    throwback * 0.62 -
-    recoverBreath * 0.04;
+    launchLunge * 0.35 +
+    recoilCompress * 0.17 -
+    throwback * 0.74 -
+    recoverBreath * 0.045;
 
   const leftPawRoll =
     -0.04 -
-    crouch * 0.10 -
-    chargeRamp * 0.20 +
-    recoilCompress * 0.18 -
-    throwback * 0.34;
+    crouch * 0.13 -
+    chargeRamp * 0.24 +
+    recoilCompress * 0.22 -
+    throwback * 0.40;
 
   const rightPawRoll =
     0.04 +
-    crouch * 0.10 +
-    chargeRamp * 0.20 -
-    recoilCompress * 0.18 +
-    throwback * 0.34;
+    crouch * 0.13 +
+    chargeRamp * 0.24 -
+    recoilCompress * 0.22 +
+    throwback * 0.40;
 
   const leftPawYaw =
-    crouch * 0.12 - chargeRamp * 0.16 + recoilCompress * 0.22 - throwback * 0.24;
+    crouch * 0.14 - chargeRamp * 0.19 + recoilCompress * 0.26 - throwback * 0.29;
   const rightPawYaw =
-    -crouch * 0.12 + chargeRamp * 0.16 - recoilCompress * 0.22 + throwback * 0.24;
+    -crouch * 0.14 + chargeRamp * 0.19 - recoilCompress * 0.26 + throwback * 0.29;
 
-  // Nine tails: staggered unfurl -> travelling rhythmic chakra whips -> coiled cage -> radial shockwave fan -> majestic sway
+  // Nine tails: staggered unfurl -> monumental travelling chakra whips -> coiled spring cage -> huge 1.38x radial blast fan -> regal sway
   const tails: KuramaTailBeat[] = [];
   for (let i = 0; i < 9; i++) {
     const rank = i - 4;
     const absRank = Math.abs(rank);
     const unfurl = smoothBeat(0.08 + absRank * 0.04, 0.72 + absRank * 0.045, t);
     const fanSpread =
-      (0.46 + 0.54 * unfurl) *
-      (1 + chargeRamp * 0.14 - recoilCompress * 0.24 + throwback * 0.28);
+      (0.44 + 0.56 * unfurl) *
+      (1 + chargeRamp * 0.20 - recoilCompress * 0.28 + throwback * 0.38);
 
-    const wavePhase = t * 4.4 - absRank * 0.52 + i * 0.38;
+    const wavePhase = t * 4.5 - absRank * 0.54 + i * 0.38;
     const chargeWhip =
-      (Math.sin(wavePhase) * 0.22 + Math.sin(wavePhase * 1.85 + i) * 0.075) *
+      (Math.sin(wavePhase) * 0.26 + Math.sin(wavePhase * 1.85 + i) * 0.09) *
       (0.35 + 0.65 * chargeEnv);
     const launchSweep =
       Math.sin(Math.min(1, Math.max(0, (t - 2.5 - i * 0.032) / 0.55)) * Math.PI) *
-      (i % 2 === 0 ? 0.30 : -0.28);
+      (i % 2 === 0 ? 0.36 : -0.34);
     const shockFlick =
-      throwback * (Math.sin((t - 3.4) * 20.0 + i * 0.9) * 0.18 + (rank >= 0 ? -0.14 : 0.14));
-    const settleSway = Math.sin(t * 2.1 + i * 0.65) * 0.11 * recoveryEnv;
+      throwback * (Math.sin((t - 3.4) * 22.0 + i * 0.9) * 0.22 + (rank >= 0 ? -0.18 : 0.18));
+    const settleSway = Math.sin(t * 2.1 + i * 0.65) * 0.12 * recoveryEnv;
 
     const fanAngle =
       -rank * 0.253 * fanSpread +
@@ -458,26 +458,26 @@ export function evaluateKuramaChoreography(time: number, reduced = false): Kuram
       settleSway;
 
     const whipPitch =
-      -crouch * 0.18 +
-      chargeEnv * Math.cos(wavePhase * 0.9) * 0.14 +
-      launchLunge * 0.32 +
-      recoilCompress * 0.24 -
-      throwback * (0.42 + absRank * 0.03) +
-      Math.cos(t * 1.9 + i * 0.5) * 0.08 * recoveryEnv;
+      -crouch * 0.22 +
+      chargeEnv * Math.cos(wavePhase * 0.9) * 0.17 +
+      launchLunge * 0.40 +
+      recoilCompress * 0.30 -
+      throwback * (0.52 + absRank * 0.035) +
+      Math.cos(t * 1.9 + i * 0.5) * 0.09 * recoveryEnv;
 
     const whipYaw =
       rank * 0.052 * fanSpread +
-      Math.sin(wavePhase + 0.6) * 0.16 * (0.3 + 0.7 * chargeEnv) +
-      launchSweep * 0.22 +
-      shockFlick * 0.6;
+      Math.sin(wavePhase + 0.6) * 0.19 * (0.3 + 0.7 * chargeEnv) +
+      launchSweep * 0.26 +
+      shockFlick * 0.68;
 
     const flareScale =
       (0.72 + 0.28 * unfurl) *
       (1 +
-        chargeRamp * 0.08 +
-        Math.sin(wavePhase) * 0.055 * chargeEnv -
-        recoilCompress * 0.06 +
-        throwback * 0.14);
+        chargeRamp * 0.11 +
+        Math.sin(wavePhase) * 0.065 * chargeEnv -
+        recoilCompress * 0.07 +
+        throwback * 0.20);
 
     tails.push({ fanAngle, whipPitch, whipYaw, flareScale });
   }
