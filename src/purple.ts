@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CinematicCamera, stagePurpleCamera } from './cinematic-staging';
 import { Arena, NUKE_BLAST, NUKE_DURATION } from "./simulation";
 import { ultimateFrame } from './ultimate-presentation';
 import type { DetailProfile } from './worlds/types';
@@ -88,10 +89,9 @@ export class PurpleCinematic {
   private corona: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private reflections: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
   private dummy = new THREE.Object3D();
-  private basePosition = new THREE.Vector3();
   private targetPosition = new THREE.Vector3();
-  private baseQuaternion = new THREE.Quaternion();
-  private targetQuaternion = new THREE.Quaternion();
+  private lookTarget = new THREE.Vector3();
+  private cameraBlend = new CinematicCamera();
   private profile: DetailProfile;
   private light = new THREE.PointLight("#a347ff", 0, 200, 1);
   private disposed=false;
@@ -437,15 +437,8 @@ export class PurpleCinematic {
       this.light.intensity=visual.reducedFlashes||reduced?0:Math.max(0,1-blast/.16)*8;
     }
     if (frame.cameraWeight > 0 && cinematicCamera) {
-      const zoom = t < 1.2 ? 43 : t < 2.5 ? 43 + merge * 10 : t < NUKE_BLAST ? 53 + compress * 31 : 94 + blast * 8;
-      const width = Math.max(1, .85 / camera.aspect);
-      this.basePosition.copy(camera.position); this.baseQuaternion.copy(camera.quaternion);
-      this.targetPosition.set(p.x + Math.cos(p.angle + .6) * zoom * .36,
-        Math.max(29, zoom * width), p.z + Math.sin(p.angle + .6) * zoom * .36 + zoom * .58);
-      camera.position.lerpVectors(this.basePosition, this.targetPosition, frame.cameraWeight);
-      camera.lookAt(p.x, blast ? 0 : 3, p.z);
-      this.targetQuaternion.copy(camera.quaternion);
-      camera.quaternion.copy(this.baseQuaternion).slerp(this.targetQuaternion, frame.cameraWeight);
+      const beat = stagePurpleCamera(this.targetPosition, this.lookTarget, camera, p.x, p.z, p.angle, t, reduced);
+      this.cameraBlend.blend(camera, this.targetPosition, this.lookTarget, frame.cameraWeight, beat.rollRad);
     }
   }
 }

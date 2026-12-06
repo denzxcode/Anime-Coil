@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CastSnapshot, CinematicCamera, CinematicFit } from './cinematic-staging';
+import { CastSnapshot, CinematicCamera, CinematicFit, evaluateUltimateCameraBeat } from './cinematic-staging';
 import type { RenderAnchor } from './vfx-anchors';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -448,15 +448,15 @@ export class SkybreakerCinematic {
       for(const ring of this.rings)ring.visible=false;this.smoke.visible=false;this.stars.visible=false;this.curls.visible=false;
     }
     if (frame.cameraWeight > 0 && cinematicCamera) {
-      const recovery=smooth(3.4,4.1,t);
+      const beat = evaluateUltimateCameraBeat('skybreaker', t, reduced);
       this.cameraBounds.min.set(shoulderX+target.x-3,0,shoulderZ+target.z-3);this.cameraBounds.max.set(shoulderX+target.x+3,5,shoulderZ+target.z+3);
       this.cameraBounds.union(this.staged.fistBounds);
       this.cameraBounds.expandByPoint(this.corner.copy(this.armUniforms.armControlA.value).add(this.group.position));
       this.cameraBounds.expandByPoint(this.corner.copy(this.armUniforms.armControlB.value).add(this.group.position));
-      this.cameraBounds.getCenter(this.cameraFocus);this.corner.set(target.x,7,target.z);this.cameraFocus.lerp(this.corner,recovery*.65);
-      const settle=smooth(4.05,4.5,t);
-      this.fit.fit(this.targetPosition,camera,this.cameraBounds,this.cameraFocus,this.cast.angle+.85,.48+recovery*.4,18+windup*37+recovery*(32-24*settle));
-      this.cameraBlend.blend(camera,this.targetPosition,this.cameraFocus,frame.cameraWeight);
+      this.cameraBounds.getCenter(this.cameraFocus);this.corner.set(target.x,beat.focusLift,target.z);this.cameraFocus.lerp(this.corner,beat.impactFocusWeight);
+      this.fit.fit(this.targetPosition,camera,this.cameraBounds,this.cameraFocus,this.cast.angle+beat.azimuthOffset,beat.elevation,beat.minDistance,beat.minHeight);
+      this.targetPosition.y += beat.punchY;
+      this.cameraBlend.blend(camera,this.targetPosition,this.cameraFocus,frame.cameraWeight,beat.rollRad);
     }
   }
 }

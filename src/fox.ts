@@ -1,7 +1,7 @@
 // Kurama sculpture with a fractured chakra core and a braided launch wake.
 import * as THREE from 'three';
-import { CastSnapshot, foxFlight } from './cinematic-staging';
-import { foxTailGeometry, type FoxSummonModel } from './fox-model';
+import { CastSnapshot, CinematicCamera, evaluateUltimateCameraBeat, foxFlight } from './cinematic-staging';
+import { applyKuramaChoreography, foxTailGeometry, type FoxSummonModel } from './fox-model';
 import { createKuramaSummon, kuramaAssets, disposeKuramaInstance, kuramaFadeMaterial } from './kurama-assets';
 export { foxTailGeometry } from './fox-model';
 import { Arena, NUKE_BLAST, NUKE_DURATION, RADIUS } from './simulation';
@@ -304,27 +304,8 @@ export class FoxCinematic {
     this.group.updateMatrixWorld(true);
     this.impact.set(shot.impact.x, .2, shot.impact.z); this.group.worldToLocal(this.impact);
     this.beast.position.copy(this.summonOrigin); this.group.worldToLocal(this.beast.position);
-    this.beast.position.y = .45 - (reduced ? 0 : 4 * (1 - manifest));
-    this.beast.scale.setScalar((reduced ? 1 : .84 + manifest * .16) * 1.8);
-    const tension = smooth(.65,2.4,t)*(1-smooth(3.4,4.3,t));
-    this.beast.rotation.x = reduced ? .025 : .025+tension*.025;
-    this.sculpture.head.rotation.x = reduced ? .06 : .06+tension*.13;
-    this.sculpture.leftPaw.rotation.x = reduced ? -.12 : -.12-tension*.22;
-    this.sculpture.rightPaw.rotation.x = reduced ? -.12 : -.12-tension*.25;
-    this.sculpture.leftPaw.rotation.z = reduced ? -.04 : -.04-tension*.055;
-    this.sculpture.rightPaw.rotation.z = reduced ? .04 : .04+tension*.055;
-    for(const material of this.beastMaterials)material.opacity=manifest*fade;
-    this.tailTilt.setFromAxisAngle(this.xAxis, -Math.PI / 2 - .20);
-    for (let i = 0; i < 9; i++) {
-      const rank=i-4, recoil=Math.max(0,t-2.5-i*.035), sweep=Math.sin(Math.min(1,recoil/.6)*Math.PI), flex=reduced?0:Math.sin(t*1.4+i*.73)*.065*tension+sweep*(i%2?-.27:.25)*(1-Math.min(1,b/1.1));
-      this.dummy.position.set(rank*.34,7.2+Math.abs(rank)*.1,-2.3-(i%2)*.35);
-      this.dummy.quaternion.setFromAxisAngle(this.zAxis,-rank*.253+flex).multiply(this.tailTilt);
-      this.dummy.rotateY(rank*.052+(reduced?0:Math.sin(t*1.8+i*.63)*.07*tension+sweep*.14));
-      this.dummy.scale.set(5.0+Math.abs(rank)*.10,5.1-(i%3)*.23,8.6-Math.abs(rank)*.35+(i%2)*.28);
-      this.dummy.updateMatrix(); this.tails.setMatrixAt(i, this.dummy.matrix);
-      this.dummy.scale.multiplyScalar(1.018); this.dummy.updateMatrix(); this.tailEdges.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.tails.instanceMatrix.needsUpdate = this.tailEdges.instanceMatrix.needsUpdate = true;
+    applyKuramaChoreography(this.sculpture, this.tails, this.tailEdges, t, reduced);
+    for (const material of this.beastMaterials) material.opacity = manifest * fade;
     this.group.updateMatrixWorld(true);
     this.sculpture.muzzle.getWorldPosition(this.staged.muzzle);
     this.sculpture.muzzle.getWorldDirection(this.staged.firingDirection);
@@ -471,17 +452,13 @@ export class FoxCinematic {
       this.shell.visible=false;this.flames.visible=false;this.smoke.visible=false;this.fragments.visible=false;
       this.ribbons.visible=false;this.embers.visible=false;for(const ring of this.rings)ring.visible=false;
     }
-    this.stageCamera(camera,t,radius);
-    if (frame.cameraWeight>0 && cinematicCamera) {
-      this.basePosition.copy(camera.position);
-      camera.getWorldDirection(this.gameplayDirection);
-      this.returnFocus.copy(this.basePosition).addScaledVector(this.gameplayDirection,-this.basePosition.y / Math.min(-.001,this.gameplayDirection.y));
-      if (shot.detonated && t>=NUKE_BLAST && b < .11 && !reduced) this.target.y += (1-b/.11)*1.0;
-      camera.position.lerpVectors(this.basePosition,this.target,frame.cameraWeight);
-      this.returnFocus.lerp(this.look,frame.cameraWeight);
-      camera.lookAt(this.returnFocus);
+    const cameraBeat = this.stageCamera(camera, t, radius, reduced);
+    if (frame.cameraWeight > 0 && cinematicCamera) {
+      const effectiveRoll = cameraBeat.rollRad * Math.min(1, camera.aspect);
+      this.cameraBlend.blend(camera, this.target, this.look, frame.cameraWeight, effectiveRoll);
     }
   }
+  private cameraBlend = new CinematicCamera();
   private updateSummonBounds() {
     this.bounds.makeEmpty();
     for (const mesh of this.sculpture.meshes) {
@@ -493,35 +470,41 @@ export class FoxCinematic {
     }
     this.staged.summonBounds.min.copy(this.bounds.min); this.staged.summonBounds.max.copy(this.bounds.max);
   }
-  private stageCamera(camera: THREE.PerspectiveCamera,t:number,radius:number) {
-    const chargeView=smooth(.6,1.55,t), launchView=smooth(2.5,3.4,t), aftermath=smooth(3.4,4.1,t);
+  private stageCamera(camera: THREE.PerspectiveCamera, t: number, radius: number, reduced: boolean) {
+    const beat = evaluateUltimateCameraBeat('fox', t, reduced);
     this.framingBounds.copy(this.bounds);
     // Retain the small unrevealed core and the captured blast volume in the fit;
     // adding/removing an invisible orb at .65 or 3.4 would cause a camera cut.
-    this.corner.copy(this.staged.bombCenter).addScalar(radius*1.09); this.framingBounds.expandByPoint(this.corner);
-    this.corner.copy(this.staged.bombCenter).addScalar(-radius*1.09); this.framingBounds.expandByPoint(this.corner);
+    this.corner.copy(this.staged.bombCenter).addScalar(radius * 1.09); this.framingBounds.expandByPoint(this.corner);
+    this.corner.copy(this.staged.bombCenter).addScalar(-radius * 1.09); this.framingBounds.expandByPoint(this.corner);
     this.framingBounds.getCenter(this.look);
-    // Move the look direction through three connected compositions, never hard cuts.
-    this.localFocus.set(this.impact.x,16,this.impact.z); this.group.localToWorld(this.localFocus);
-    this.look.lerp(this.localFocus,aftermath*.72);
+    // Move the look direction through connected compositions driven by Kurama's camera beat.
+    this.localFocus.set(this.impact.x, beat.focusLift, this.impact.z); this.group.localToWorld(this.localFocus);
+    const focusWeight = beat.impactFocusWeight * (camera.aspect < 0.7 ? 0.45 : 1);
+    this.look.lerp(this.localFocus, focusWeight);
     this.staged.cameraFocus.copy(this.look);
-    const azimuth=THREE.MathUtils.lerp(.47,1.05,chargeView)+launchView*.15;
-    this.back.set(Math.sin(azimuth),.22+launchView*.10+aftermath*.12,Math.cos(azimuth)).normalize();
+    this.back.set(Math.sin(beat.azimuthOffset), beat.elevation, Math.cos(beat.azimuthOffset)).normalize();
     this.back.transformDirection(this.group.matrixWorld);
-    this.right.crossVectors(this.up,this.back).normalize(); this.cameraUp.crossVectors(this.back,this.right).normalize();
-    const tanY=Math.tan(THREE.MathUtils.degToRad(camera.fov*.5)),tanX=tanY*camera.aspect;
-    let distance=45;
-    for (let i=0;i<8;i++) {
-      this.corner.set(i&1?this.framingBounds.max.x:this.framingBounds.min.x,i&2?this.framingBounds.max.y:this.framingBounds.min.y,i&4?this.framingBounds.max.z:this.framingBounds.min.z).sub(this.look);
-      const depth=this.corner.dot(this.back);
-      distance=Math.max(distance,depth+Math.abs(this.corner.dot(this.right))/(tanX*.84),depth+Math.abs(this.corner.dot(this.cameraUp))/(tanY*.76));
+    this.right.crossVectors(this.up, this.back).normalize(); this.cameraUp.crossVectors(this.back, this.right).normalize();
+    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * .5)), tanX = tanY * camera.aspect;
+    const effectiveRoll = Math.abs(beat.rollRad) * Math.min(1, camera.aspect);
+    const cosR = Math.cos(effectiveRoll), sinR = Math.sin(effectiveRoll);
+    let distance = beat.minDistance;
+    for (let i = 0; i < 8; i++) {
+      this.corner.set(i & 1 ? this.framingBounds.max.x : this.framingBounds.min.x, i & 2 ? this.framingBounds.max.y : this.framingBounds.min.y, i & 4 ? this.framingBounds.max.z : this.framingBounds.min.z).sub(this.look);
+      const depth = this.corner.dot(this.back);
+      const rx = Math.abs(this.corner.dot(this.right));
+      const uy = Math.abs(this.corner.dot(this.cameraUp));
+      const rotX = rx * cosR + uy * sinR;
+      const rotY = uy * cosR + rx * sinR;
+      distance = Math.max(distance, depth + rotX / (tanX * .84), depth + rotY / (tanY * .76));
     }
-    distance+=aftermath*34;
-    this.target.copy(this.look).addScaledVector(this.back,distance);
-    this.target.y=Math.max(30,this.target.y);
+    this.target.copy(this.look).addScaledVector(this.back, distance);
+    this.target.y = Math.max(beat.minHeight, this.target.y) + beat.punchY;
     // Only raise the eye when the path leaves the tall-scenery-free arena.
-    const sceneryClearance = smooth(RADIUS-24,RADIUS-8,Math.hypot(this.target.x,this.target.z));
-    this.target.y = THREE.MathUtils.lerp(this.target.y,Math.max(64,this.target.y),sceneryClearance);
+    const sceneryClearance = smooth(RADIUS - 24, RADIUS - 8, Math.hypot(this.target.x, this.target.z));
+    this.target.y = THREE.MathUtils.lerp(this.target.y, Math.max(64, this.target.y), sceneryClearance);
+    return beat;
   }
   dispose() {
     if(this.disposed)return; this.disposed=true; this.clear();
