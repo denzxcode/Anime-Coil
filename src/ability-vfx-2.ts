@@ -22,7 +22,7 @@ interface GroundScorch {
   age: number;
   duration: number;
   radius: number;
-  kind: 'fox' | 'ki' | 'veil' | 'graze';
+  kindIdx: number; // 0=fox, 1=ki, 2=veil, 3=graze
 }
 
 interface BurstParticle {
@@ -57,14 +57,14 @@ const tmpColor = new THREE.Color();
 
 /** Procedural fallback twisted helical lance geometry (upgraded when Blender pilot GLB is loaded). */
 function createFallbackKiLance(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(0.12, 0.68, 4.6, 12, 10, true);
+  const geo = new THREE.CylinderGeometry(0.14, 0.72, 4.8, 12, 8, true);
   geo.rotateX(Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const twist = z * 0.95;
     const c = Math.cos(twist), s = Math.sin(twist);
-    const rib = 1 + 0.16 * Math.sin(Math.atan2(y, x) * 4 + z * 2.2);
+    const rib = 1 + 0.14 * Math.sin(Math.atan2(y, x) * 4 + z * 2.2);
     pos.setXYZ(i, (x * c - y * s) * rib, (x * s + y * c) * rib, z);
   }
   geo.computeVertexNormals();
@@ -73,15 +73,15 @@ function createFallbackKiLance(): THREE.BufferGeometry {
 
 /** Procedural fallback swept flame-vortex mantle for Fox Rush (upgraded when Blender pilot GLB is loaded). */
 function createFallbackFoxMantle(): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(1.45, 3.8, 14, 8, true);
+  const geo = new THREE.ConeGeometry(1.35, 3.5, 14, 6, true);
   geo.rotateX(-Math.PI / 2);
-  geo.translate(0, 0.1, -1.2);
+  geo.translate(0, 0.1, -1.1);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const swirl = z * 0.65;
     const c = Math.cos(swirl), s = Math.sin(swirl);
-    const flute = 1 + 0.18 * Math.sin(Math.atan2(y, x) * 5 + z * 1.4);
+    const flute = 1 + 0.16 * Math.sin(Math.atan2(y, x) * 5 + z * 1.4);
     pos.setXYZ(i, (x * c - y * s) * flute, (x * s + y * c) * flute * 0.78, z);
   }
   geo.computeVertexNormals();
@@ -92,7 +92,7 @@ function createFireMantleMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
@@ -126,28 +126,26 @@ function createFireMantleMaterial() {
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
       }
       void main() {
-        // vUv.y = 1.0 at fox snout tip, 0.0 at trailing cheek wings; flames stream backward
-        float flow = noise(vec2(vUv.x * 7.0 + uTime * 1.4, vUv.y * 5.5 + uTime * 9.5));
-        float flow2 = noise(vec2(vUv.x * 13.0 - uTime * 2.1, vUv.y * 9.0 + uTime * 14.0));
+        float flow = noise(vec2(vUv.x * 7.0 + uTime * 1.4, vUv.y * 5.5 + uTime * 10.5));
+        float flow2 = noise(vec2(vUv.x * 13.0 - uTime * 2.1, vUv.y * 9.0 + uTime * 14.5));
         float flames = flow * 0.62 + flow2 * 0.38;
-        float rearFade = smoothstep(0.0, 0.24, vUv.y);
+        float rearFade = smoothstep(0.0, 0.26, vUv.y);
         float ridge = 1.0 - abs(vUv.x - 0.5) * 2.0;
-        // Fierce glowing fox-mask eye slits on left/right brow ridges
-        float eyeL = exp(-dot((vUv - vec2(0.31, 0.50)) * vec2(7.5, 13.0), (vUv - vec2(0.31, 0.50)) * vec2(7.5, 13.0)));
-        float eyeR = exp(-dot((vUv - vec2(0.69, 0.50)) * vec2(7.5, 13.0), (vUv - vec2(0.69, 0.50)) * vec2(7.5, 13.0)));
-        float eyeGlow = clamp(eyeL + eyeR, 0.0, 1.0);
-        float erode = smoothstep(0.18, 0.66, flames + vUv.y * 0.48 + ridge * 0.22);
-        float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.45);
-        // Cel-stepped anime chakra palette (03_kitsu_fox_rush_vfx_breakdown.png)
-        vec3 core = vec3(1.0, 0.96, 0.72);
-        vec3 mid = vec3(1.0, 0.44, 0.10);
-        vec3 rim = vec3(0.86, 0.12, 0.06);
-        float band = floor(clamp(flames + fresnel * 0.32 + ridge * 0.18, 0.0, 0.99) * 3.0) / 2.0;
-        vec3 col = mix(rim, mid, smoothstep(0.15, 0.55, band));
-        col = mix(col, core, smoothstep(0.55, 0.92, band + vUv.y * 0.28) + eyeGlow * 0.95);
-        float alpha = clamp((erode * rearFade * (0.48 + fresnel * 0.55) + eyeGlow * 0.65) * uIntensity, 0.0, 0.96);
+        float erode = smoothstep(0.24, 0.68, flames + vUv.y * 0.44 + ridge * 0.18);
+        float fresnel = pow(1.0 - abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.55);
+        // High-contrast cel crimson-gold flame mantle (zero white blowout over Kitsu's head!)
+        vec3 inkRim = vec3(0.24, 0.03, 0.04);
+        vec3 crimson = vec3(0.92, 0.15, 0.05);
+        vec3 orange = vec3(1.0, 0.48, 0.08);
+        vec3 gold = vec3(1.0, 0.90, 0.45);
+        float band = clamp(flames + fresnel * 0.28 + ridge * 0.16, 0.0, 1.0);
+        vec3 col = mix(crimson, orange, smoothstep(0.25, 0.55, band));
+        col = mix(col, gold, smoothstep(0.66, 0.90, band + vUv.y * 0.22));
+        col = mix(col, inkRim, smoothstep(0.68, 0.92, fresnel) * 0.55);
+        float alpha = clamp(erode * rearFade * (0.42 + fresnel * 0.48) * uIntensity, 0.0, 0.84);
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(col * (1.28 + eyeGlow * 0.7), alpha);
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -157,7 +155,7 @@ function createFoxRibbonMaterial(tintHex: string) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
@@ -187,14 +185,17 @@ function createFoxRibbonMaterial(tintHex: string) {
       }
       void main() {
         float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
-        float streak = noise(vec2(vUv.x * 8.0 - uTime * 11.5, vUv.y * 3.0));
-        float tailFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.12, vUv.x);
-        float erode = smoothstep(0.18, 0.72, across * 0.85 + streak * 0.45 - vUv.x * 0.25);
-        vec3 core = vec3(1.0, 0.96, 0.72);
-        vec3 col = mix(uTint, core, smoothstep(0.52, 0.92, across + streak * 0.2));
-        float alpha = erode * tailFade * uIntensity * 0.88;
+        float streak = noise(vec2(vUv.x * 8.0 - uTime * 12.0, vUv.y * 3.0));
+        float tailFade = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.12, vUv.x);
+        float erode = smoothstep(0.20, 0.68, across * 0.88 + streak * 0.42 - vUv.x * 0.22);
+        vec3 core = vec3(1.0, 0.94, 0.62);
+        vec3 inkEdge = vec3(0.28, 0.04, 0.04);
+        vec3 col = mix(uTint, core, smoothstep(0.55, 0.88, across + streak * 0.18));
+        col = mix(inkEdge, col, smoothstep(0.08, 0.28, across));
+        float alpha = erode * tailFade * uIntensity * 0.90;
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(col * 1.32, alpha);
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -224,17 +225,16 @@ function createFoxClawMaterial() {
       uniform float uIntensity;
       varying vec2 vUv;
       void main() {
-        // 3 sharp parallel fiery fox-claw rake lines carved onto wet Kyoto slate
-        float c1 = smoothstep(0.14, 0.02, abs(vUv.y - 0.24));
-        float c2 = smoothstep(0.16, 0.02, abs(vUv.y - 0.50));
-        float c3 = smoothstep(0.14, 0.02, abs(vUv.y - 0.76));
-        float claws = clamp(c1 + c2 * 1.15 + c3, 0.0, 1.0);
-        float flicker = 0.78 + 0.22 * sin(vUv.x * 18.0 - uTime * 16.0);
+        float c1 = smoothstep(0.12, 0.02, abs(vUv.y - 0.28));
+        float c2 = smoothstep(0.14, 0.02, abs(vUv.y - 0.50));
+        float c3 = smoothstep(0.12, 0.02, abs(vUv.y - 0.72));
+        float claws = clamp(c1 + c2 * 1.1 + c3, 0.0, 1.0);
+        float flicker = 0.80 + 0.20 * sin(vUv.x * 18.0 - uTime * 16.0);
         float tailFade = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.08, vUv.x);
-        vec3 col = mix(vec3(0.95, 0.22, 0.06), vec3(1.0, 0.88, 0.45), claws * 0.75);
-        float alpha = claws * tailFade * flicker * uIntensity * 0.78;
+        vec3 col = mix(vec3(0.95, 0.22, 0.06), vec3(1.0, 0.88, 0.45), claws * 0.72);
+        float alpha = claws * tailFade * flicker * uIntensity * 0.62;
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(col * 1.25, alpha);
+        gl_FragColor = vec4(col * 1.15, alpha);
       }
     `,
   });
@@ -266,6 +266,7 @@ function createDynamicRibbonGeometry(segments: number): THREE.BufferGeometry {
   return geo;
 }
 
+/** Instanced Ki Cannon Energy Lance material — blazing ice-white core & azure plasma helix. */
 function createKiLanceMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -281,9 +282,10 @@ function createKiLanceMaterial() {
       varying vec3 vViewPos;
       void main() {
         vUv = uv;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        vec4 mv = modelViewMatrix * worldPos;
         vViewPos = -mv.xyz;
-        vNormalView = normalize(normalMatrix * normal);
+        vNormalView = normalize(normalMatrix * mat3(instanceMatrix) * normal);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -293,18 +295,166 @@ function createKiLanceMaterial() {
       varying vec3 vNormalView;
       varying vec3 vViewPos;
       void main() {
-        float helix = sin((vUv.x * 6.28318 * 3.0) + (vUv.y * 14.0) - uTime * 22.0) * 0.5 + 0.5;
-        float coreBand = smoothstep(0.15, 0.85, helix);
-        float ndv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-        float rim = pow(1.0 - ndv, 1.4);
-        float tail = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-        vec3 whiteCore = vec3(0.95, 0.99, 1.0);
-        vec3 azure = vec3(0.24, 0.78, 1.0);
-        vec3 goldArc = vec3(1.0, 0.74, 0.28);
-        vec3 col = mix(azure, whiteCore, ndv * 0.75 + coreBand * 0.25);
-        col = mix(col, goldArc, rim * step(0.65, helix) * 0.7);
-        float alpha = (0.38 + coreBand * 0.48 + rim * 0.35) * tail;
-        gl_FragColor = vec4(col * 1.3, clamp(alpha, 0.0, 0.95));
+        float helix = sin((vUv.x * 6.28318 * 3.0) + (vUv.y * 16.0) - uTime * 26.0) * 0.5 + 0.5;
+        float coreBand = smoothstep(0.12, 0.86, helix);
+        float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewPos))), 0.0, 1.0);
+        float rim = pow(1.0 - ndv, 1.45);
+        float tail = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+        vec3 whiteCore = vec3(0.96, 1.0, 1.0);
+        vec3 azure = vec3(0.14, 0.78, 1.0);
+        vec3 goldArc = vec3(1.0, 0.82, 0.34);
+        vec3 col = mix(azure, whiteCore, clamp(ndv * 0.85 + coreBand * 0.35, 0.0, 1.0));
+        col = mix(col, goldArc, rim * step(0.62, helix) * 0.65);
+        float alpha = (0.48 + coreBand * 0.45 + rim * 0.38) * tail;
+        gl_FragColor = vec4(col * 1.45, clamp(alpha, 0.0, 0.98));
+      }
+    `,
+  });
+}
+
+/** Instanced crisp Ki Cannon plasma beam trail streaking behind every shot. */
+function createKiTrailMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float across = abs(vUv.y * 2.0 - 1.0);
+        float core = 1.0 - smoothstep(0.05, 0.45, across);
+        float halo = 1.0 - smoothstep(0.20, 0.95, across);
+        float pulse = 0.8 + 0.2 * sin(vUv.x * 24.0 - uTime * 32.0);
+        float along = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.08, vUv.x);
+        vec3 col = mix(vec3(0.12, 0.74, 1.0), vec3(0.94, 1.0, 1.0), core);
+        float alpha = (halo * 0.55 + core * 0.65) * along * pulse;
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col * 1.4, clamp(alpha, 0.0, 0.92));
+      }
+    `,
+  });
+}
+
+/** Pomu Elastic Twist: Bold cel-shaded stretching pink-cream rubber whip-arc & wind-snap ring! */
+function createPomuWhipRingMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uTurn: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uTurn;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        // Dynamic rubber stretch oval responding to Pomu's turn whip
+        float stretch = 1.0 + abs(uTurn) * 0.28;
+        vec2 sp = vec2(p.x / stretch, p.y * (1.0 + abs(uTurn) * 0.12));
+        float r = length(sp);
+        if (r > 1.0) discard;
+        float ang = atan(sp.y, sp.x);
+
+        // Twin sweeping rubber whip-arcs + crisp outer wind-snap ring
+        float spinA = ang - uTime * 6.5 * (uTurn >= 0.0 ? 1.0 : -1.0);
+        float arcMaskA = smoothstep(-0.25, 0.55, sin(spinA * 2.0));
+        float whipBand = smoothstep(0.92, 0.84, r) * smoothstep(0.58, 0.72, r) * arcMaskA;
+        float innerSnap = smoothstep(0.62, 0.56, r) * smoothstep(0.46, 0.51, r) * smoothstep(-0.1, 0.6, cos(spinA * 2.0 + 0.8));
+        float inkRim = smoothstep(0.95, 0.90, r) * smoothstep(0.84, 0.88, r) * arcMaskA;
+
+        vec3 ink = vec3(0.22, 0.08, 0.14);
+        vec3 bubblePink = vec3(1.0, 0.36, 0.62);
+        vec3 cream = vec3(1.0, 0.94, 0.82);
+
+        vec3 col = mix(bubblePink, cream, smoothstep(0.68, 0.84, r) * 0.85 + innerSnap * 0.75);
+        col = mix(col, ink, inkRim * 0.72);
+        float alpha = clamp(max(whipBand * 0.92, max(innerSnap * 0.80, inkRim * 0.85)), 0.0, 0.92) * uIntensity;
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Shiro Infinity Veil: Translucent volumetric violet spatial dome with Fresnel distortion & caustic rim! */
+function createVeilDomeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uCollapse: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+      void main() {
+        vLocalDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uCollapse;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocalDir;
+      void main() {
+        float ndv = clamp(abs(dot(normalize(vNormalV), normalize(vViewPos))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.1);
+
+        // Subtle spatial refraction bands + shimmering caustic rim
+        float ang = atan(vLocalDir.z, vLocalDir.x);
+        float caustic = sin(ang * 8.0 + vLocalDir.y * 12.0 - uTime * 3.4) * cos(ang * 5.0 - vLocalDir.y * 9.0 + uTime * 2.2);
+        float shimmer = smoothstep(0.15, 0.92, caustic * 0.5 + 0.5);
+        float baseBand = smoothstep(0.0, 0.08, vLocalDir.y) * smoothstep(0.32, 0.02, vLocalDir.y);
+        float collapseWave = uCollapse > 0.01 ? smoothstep(0.14, 0.0, abs(vLocalDir.y - (1.0 - uCollapse))) : 0.0;
+
+        vec3 voidViolet = vec3(0.28, 0.10, 0.68);
+        vec3 spatialLavender = vec3(0.68, 0.44, 1.0);
+        vec3 causticCyan = vec3(0.56, 0.92, 1.0);
+
+        vec3 col = mix(voidViolet, spatialLavender, clamp(fresnel * 0.72 + shimmer * 0.35, 0.0, 1.0));
+        col = mix(col, causticCyan, clamp(fresnel * shimmer * 0.78 + baseBand * 0.68 + collapseWave, 0.0, 1.0));
+
+        float alpha = (0.06 + fresnel * 0.46 + baseBand * 0.34 + shimmer * fresnel * 0.22 + collapseWave * 0.55) * uOpacity;
+        if (alpha < 0.015) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.78));
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -337,19 +487,19 @@ function createVeilDomainMaterial() {
         float r = length(p);
         if (r > 1.0) discard;
         float ang = atan(p.y, p.x);
-        float ripple = sin(r * 22.0 - uTime * 5.2 + sin(ang * 6.0 + uTime * 1.8) * 0.6) * 0.5 + 0.5;
-        float grid = abs(sin(ang * 12.0 + r * 6.0 - uTime * 1.4)) * smoothstep(0.25, 0.96, r);
-        float outerRing = smoothstep(0.89, 0.97, r) * smoothstep(1.0, 0.96, r);
-        float innerRing = smoothstep(0.60, 0.63, r) * smoothstep(0.66, 0.63, r);
-        float collapseRing = uCollapse > 0.01 ? smoothstep(0.08, 0.0, abs(r - (1.0 - uCollapse * 0.85))) : 0.0;
-        vec3 deepVoid = vec3(0.26, 0.14, 0.58);
-        vec3 cyanGlow = vec3(0.55, 0.88, 1.0);
-        vec3 violet = vec3(0.75, 0.54, 1.0);
-        vec3 col = mix(deepVoid, violet, ripple * 0.6 + grid * 0.35);
-        col = mix(col, cyanGlow, outerRing * 0.95 + innerRing * 0.55 + collapseRing);
-        float fill = (0.09 + ripple * 0.07 + grid * 0.06) * smoothstep(1.0, 0.72, r);
-        float alpha = (fill + outerRing * 0.78 + innerRing * 0.32 + collapseRing * 0.85) * uOpacity;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+        float ripple = sin(r * 18.0 - uTime * 4.8 + sin(ang * 6.0 + uTime * 1.8) * 0.5) * 0.5 + 0.5;
+        float outerRing = smoothstep(0.92, 0.97, r) * smoothstep(1.0, 0.96, r);
+        float caustic = smoothstep(0.75, 0.98, abs(sin(ang * 10.0 + r * 5.0 - uTime * 1.6))) * smoothstep(0.35, 0.96, r);
+        float collapseRing = uCollapse > 0.01 ? smoothstep(0.07, 0.0, abs(r - (1.0 - uCollapse * 0.88))) : 0.0;
+        vec3 deepVoid = vec3(0.22, 0.10, 0.52);
+        vec3 cyanGlow = vec3(0.56, 0.90, 1.0);
+        vec3 violet = vec3(0.72, 0.48, 1.0);
+        vec3 col = mix(deepVoid, violet, ripple * 0.55 + caustic * 0.45);
+        col = mix(col, cyanGlow, outerRing * 0.95 + collapseRing);
+        float fill = (0.06 + ripple * 0.04 + caustic * 0.06) * smoothstep(1.0, 0.65, r);
+        float alpha = (fill + outerRing * 0.72 + collapseRing * 0.85) * uOpacity;
+        if (alpha < 0.015) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
       }
     `,
   });
@@ -399,79 +549,85 @@ function createConvergenceMaterial() {
   });
 }
 
-function createScorchMaterial() {
+/** Instanced ground scorch shader (1 draw call for all 10 scorches instead of 10 separate meshes!). */
+function createInstancedScorchMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
-    uniforms: {
-      uColor: { value: new THREE.Color('#ff6a2b') },
-      uOpacity: { value: 0 },
-      uHeat: { value: 0 },
-    },
     vertexShader: `
+      attribute vec4 aScorch;
       varying vec2 vUv;
+      varying vec4 vScorch;
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vScorch = aScorch;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
       }
     `,
     fragmentShader: `
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      uniform float uHeat;
       varying vec2 vUv;
+      varying vec4 vScorch;
       void main() {
+        float opacity = vScorch.x;
+        float heat = vScorch.y;
+        float kindIdx = vScorch.z;
+        if (opacity < 0.015) discard;
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
         if (r > 1.0) discard;
         float ang = atan(p.y, p.x);
         float crack = smoothstep(0.76, 0.96, abs(sin(ang * 7.0 + r * 5.0)));
         float ring = smoothstep(0.55, 0.78, r) * smoothstep(0.96, 0.72, r);
-        float charFill = smoothstep(0.98, 0.18, r) * 0.58;
-        vec3 darkChar = vec3(0.07, 0.06, 0.09);
-        vec3 col = mix(darkChar, uColor * 1.35, clamp((crack * 0.75 + ring * 0.8) * uHeat, 0.0, 1.0));
-        float alpha = (charFill + ring * uHeat * 0.55) * uOpacity;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.86));
+        float charFill = smoothstep(0.98, 0.18, r) * 0.54;
+        vec3 tint = kindIdx < 0.5 ? vec3(1.0, 0.42, 0.16)
+                  : kindIdx < 1.5 ? vec3(0.24, 0.82, 1.0)
+                  : kindIdx < 2.5 ? vec3(0.65, 0.48, 1.0)
+                  : vec3(1.0, 0.86, 0.44);
+        vec3 darkChar = vec3(0.06, 0.05, 0.08);
+        vec3 col = mix(darkChar, tint * 1.32, clamp((crack * 0.72 + ring * 0.82) * heat, 0.0, 1.0));
+        float alpha = (charFill + ring * heat * 0.52) * opacity;
+        if (alpha < 0.015) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.84));
       }
     `,
   });
 }
 
 /**
- * Choreographed v2.1 normal-ability VFX & arena-event visuals.
- * Lives as a sibling group to SkillEffects so SkillEffects' 6-mesh unit contract remains unchanged.
+ * Choreographed normal-ability VFX, volumetric spatial domains, elastic whip-arcs,
+ * hit-confirm/elimination spark bursts & arena-event visuals.
+ * Instanced/pooled for minimal draw calls and cleanly hidden during ultimates.
  */
 export class AbilityVfx2 {
   readonly group = new THREE.Group();
   private profile: DetailProfile = 'desktop';
 
-  // Mesh-assisted Fox Rush v3 (03_kitsu_fox_rush_vfx_breakdown.png):
-  // Layer 01 Sculpted Fox-Mask Spirit Cowl + Anticipation Ring + Layer 02 Braided Chakra Ribbons +
-  // Layer 03 Twin Molten Claw-Wake Streaks + Layer 04 Golden Magnetic Orb Pull Arcs.
+  // 1. Kitsu Fox Rush: Sleek crimson-gold flame mantle + twin braided speed ribbons + flank claws
   private foxMantleGeo: THREE.BufferGeometry;
   private foxMantleOwnsGeo = true;
   private foxMantleMat = createFireMantleMaterial();
   private foxMantle: THREE.Mesh;
 
-  private readonly foxRibbonSegs = 16;
-  private foxRibbonGeoA = createDynamicRibbonGeometry(16);
-  private foxRibbonGeoB = createDynamicRibbonGeometry(16);
-  private foxRibbonMatA = createFoxRibbonMaterial('#ff6216');
-  private foxRibbonMatB = createFoxRibbonMaterial('#ffbe32');
+  private readonly foxRibbonSegs = 14;
+  private foxRibbonGeoA = createDynamicRibbonGeometry(14);
+  private foxRibbonGeoB = createDynamicRibbonGeometry(14);
+  private foxRibbonMatA = createFoxRibbonMaterial('#ff3c10');
+  private foxRibbonMatB = createFoxRibbonMaterial('#ffcc44');
   private foxRibbonA: THREE.Mesh;
   private foxRibbonB: THREE.Mesh;
 
-  private foxClawGeoL = createDynamicRibbonGeometry(14);
-  private foxClawGeoR = createDynamicRibbonGeometry(14);
+  private foxClawGeoL = createDynamicRibbonGeometry(12);
+  private foxClawGeoR = createDynamicRibbonGeometry(12);
   private foxClawMat = createFoxClawMaterial();
   private foxClawL: THREE.Mesh;
   private foxClawR: THREE.Mesh;
 
-  private foxAnticipationGeo = new THREE.RingGeometry(0.72, 1.35, 28);
+  private foxAnticipationGeo = new THREE.RingGeometry(0.72, 1.30, 28);
   private foxAnticipationMat = new THREE.MeshBasicMaterial({
-    color: '#ff9c38',
+    color: '#ff8a28',
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0,
@@ -481,30 +637,27 @@ export class AbilityVfx2 {
   private foxAnticipationRing: THREE.Mesh;
   private foxElapsed = 0;
 
-  private readonly maxOrbPulls = 16;
-  private foxOrbPullPos = new Float32Array(16 * 2 * 3);
-  private foxOrbPullGeo = new THREE.BufferGeometry();
-  private foxOrbPullMat = new THREE.LineBasicMaterial({
-    color: '#ffe88a',
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  private foxOrbPullLines: THREE.LineSegments;
-
-  // Mesh-assisted Kairo Ki Cannon lances (pooled up to 6 concurrent shots) + charge halo.
+  // 2. Kairo Ki Cannon: Instanced charged energy lances (1 draw) + instanced crisp beam trails (1 draw) + charge halo
   private kiLanceGeo: THREE.BufferGeometry;
   private kiLanceOwnsGeo = true;
   private kiLanceMat = createKiLanceMaterial();
-  private kiLances: THREE.Mesh[] = [];
+  private kiLancePool: THREE.InstancedMesh;
+  private kiTrailGeo: THREE.PlaneGeometry;
+  private kiTrailMat = createKiTrailMaterial();
+  private kiTrailPool: THREE.InstancedMesh;
   private kiChargeRing: THREE.Mesh;
   private kiChargeCore: THREE.Mesh;
 
-  // Shiro Infinity Veil domain barrier + cursed shackle rings for slowed rivals.
+  // 3. Pomu Elastic Twist: Dedicated stretching pink-cream rubber whip-arc & wind-snap ring
+  private pomuWhipGeo = new THREE.PlaneGeometry(2, 2);
+  private pomuWhipMat = createPomuWhipRingMaterial();
+  private pomuWhipMesh: THREE.Mesh;
+
+  // 4. Shiro Infinity Veil: Volumetric translucent violet spatial dome + caustic ground boundary + instanced shackles (1 draw)
   private veilDiscMat = createVeilDomainMaterial();
   private veilDisc: THREE.Mesh;
-  private veilRim: THREE.Mesh;
+  private veilDomeMat = createVeilDomeMaterial();
+  private veilDome: THREE.Mesh;
   private veilCollapseAge = -1;
   private veilLastPos = new THREE.Vector3();
   private wasVeilActive = false;
@@ -516,30 +669,30 @@ export class AbilityVfx2 {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  private shacklePool: THREE.Mesh[] = [];
+  private shacklePool: THREE.InstancedMesh;
 
-  // Spirit Convergence arena-event ground sigil + vertical light pillar.
+  // 5. Spirit Convergence arena-event ground sigil + vertical light pillar
   private convMat = createConvergenceMaterial();
   private convDisc: THREE.Mesh;
   private convPillar: THREE.Mesh;
 
-  // Bounded instanced particles (sparks, embers, Pomu comic steam) + whip slash arcs + ground scorches.
-  private particleGeo = new THREE.IcosahedronGeometry(0.45, 0);
+  // 6. Pooled particles (sparks, embers, steam, hit-confirm bursts) + whip/impact arcs + instanced scorches
+  private particleGeo = new THREE.OctahedronGeometry(0.42, 0);
   private particleMat = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.90,
     depthWrite: false,
   });
   private particlePool: THREE.InstancedMesh;
   private particles: BurstParticle[] = [];
 
-  private whipGeo = new THREE.RingGeometry(0.75, 1.35, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
+  private whipGeo = new THREE.RingGeometry(0.72, 1.32, 20, 1, -Math.PI * 0.45, Math.PI * 0.9);
   private whipMat = new THREE.MeshBasicMaterial({
-    color: '#fff2d2',
+    color: '#ffffff',
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.86,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -547,14 +700,18 @@ export class AbilityVfx2 {
   private whips: WhipArc[] = [];
 
   private scorchGeo = new THREE.PlaneGeometry(1, 1);
-  private scorches: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial; data: GroundScorch | null }> = [];
+  private scorchAttr = new THREE.InstancedBufferAttribute(new Float32Array(10 * 4), 4);
+  private scorchMat = createInstancedScorchMaterial();
+  private scorchPool: THREE.InstancedMesh;
+  private scorches: GroundScorch[] = [];
+
   private foxTrailClock = 0;
   private pomuSteamClock = 0;
   private wasFoxActive = false;
   private lastPlayerPos = new THREE.Vector3();
 
   private readonly maxParticles = 140;
-  private readonly maxWhips = 18;
+  private readonly maxWhips = 22;
   private readonly maxScorches = 10;
 
   constructor() {
@@ -583,57 +740,63 @@ export class AbilityVfx2 {
     this.foxAnticipationRing.visible = false;
     this.foxAnticipationRing.renderOrder = 3;
 
-    const pullAttr = new THREE.BufferAttribute(this.foxOrbPullPos, 3);
-    pullAttr.setUsage(THREE.DynamicDrawUsage);
-    this.foxOrbPullGeo.setAttribute('position', pullAttr);
-    this.foxOrbPullGeo.setDrawRange(0, 0);
-    this.foxOrbPullLines = new THREE.LineSegments(this.foxOrbPullGeo, this.foxOrbPullMat);
-    this.foxOrbPullLines.visible = false;
-    this.foxOrbPullLines.frustumCulled = false;
-    this.foxOrbPullLines.renderOrder = 5;
-
     this.group.add(
       this.foxRibbonA,
       this.foxRibbonB,
       this.foxClawL,
       this.foxClawR,
       this.foxAnticipationRing,
-      this.foxOrbPullLines,
     );
 
     this.kiLanceGeo = createFallbackKiLance();
-    for (let i = 0; i < 6; i++) {
-      const lance = new THREE.Mesh(this.kiLanceGeo, this.kiLanceMat);
-      lance.visible = false;
-      lance.renderOrder = 5;
-      this.kiLances.push(lance);
-      this.group.add(lance);
-    }
+    this.kiLancePool = new THREE.InstancedMesh(this.kiLanceGeo, this.kiLanceMat, 6);
+    this.kiLancePool.count = 0;
+    this.kiLancePool.visible = false;
+    this.kiLancePool.frustumCulled = false;
+    this.kiLancePool.renderOrder = 5;
+    this.kiLancePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+    this.kiTrailGeo = new THREE.PlaneGeometry(5.8, 1.35);
+    this.kiTrailGeo.rotateX(-Math.PI / 2);
+    this.kiTrailGeo.translate(-2.9, 0, 0);
+    this.kiTrailPool = new THREE.InstancedMesh(this.kiTrailGeo, this.kiTrailMat, 6);
+    this.kiTrailPool.count = 0;
+    this.kiTrailPool.visible = false;
+    this.kiTrailPool.frustumCulled = false;
+    this.kiTrailPool.renderOrder = 4;
+    this.kiTrailPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     this.kiChargeRing = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 1.05, 24),
       new THREE.MeshBasicMaterial({
-        color: '#63d6ff',
+        color: '#52d6ff',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     this.kiChargeRing.visible = false;
     this.kiChargeCore = new THREE.Mesh(
-      new THREE.SphereGeometry(0.52, 12, 8),
+      new THREE.SphereGeometry(0.55, 12, 8),
       new THREE.MeshBasicMaterial({
-        color: '#fff6da',
+        color: '#f2ffff',
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.94,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     this.kiChargeCore.visible = false;
-    this.group.add(this.kiChargeRing, this.kiChargeCore);
+    this.group.add(this.kiLancePool, this.kiTrailPool, this.kiChargeRing, this.kiChargeCore);
+
+    this.pomuWhipGeo.rotateX(-Math.PI / 2);
+    this.pomuWhipMesh = new THREE.Mesh(this.pomuWhipGeo, this.pomuWhipMat);
+    this.pomuWhipMesh.name = 'pomu-elastic-whip-ring';
+    this.pomuWhipMesh.visible = false;
+    this.pomuWhipMesh.renderOrder = 4;
+    this.group.add(this.pomuWhipMesh);
 
     const veilGeo = new THREE.PlaneGeometry(VEIL_RADIUS * 2, VEIL_RADIUS * 2);
     veilGeo.rotateX(-Math.PI / 2);
@@ -641,28 +804,22 @@ export class AbilityVfx2 {
     this.veilDisc.visible = false;
     this.veilDisc.position.y = -0.31;
     this.veilDisc.renderOrder = 2;
-    this.veilRim = new THREE.Mesh(
-      new THREE.CylinderGeometry(VEIL_RADIUS, VEIL_RADIUS, 2.6, 48, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: '#a884ff',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.22,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    this.veilRim.visible = false;
-    this.veilRim.position.y = 0.95;
-    this.group.add(this.veilDisc, this.veilRim);
 
-    for (let i = 0; i < 8; i++) {
-      const ring = new THREE.Mesh(this.shackleGeo, this.shackleMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.visible = false;
-      this.shacklePool.push(ring);
-      this.group.add(ring);
-    }
+    const veilDomeGeo = new THREE.SphereGeometry(VEIL_RADIUS, 32, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    this.veilDome = new THREE.Mesh(veilDomeGeo, this.veilDomeMat);
+    this.veilDome.name = 'shiro-veil-spatial-dome';
+    this.veilDome.visible = false;
+    this.veilDome.position.y = -0.28;
+    this.veilDome.renderOrder = 3;
+    this.group.add(this.veilDisc, this.veilDome);
+
+    this.shackleGeo.rotateX(Math.PI / 2);
+    this.shacklePool = new THREE.InstancedMesh(this.shackleGeo, this.shackleMat, 8);
+    this.shacklePool.count = 0;
+    this.shacklePool.visible = false;
+    this.shacklePool.frustumCulled = false;
+    this.shacklePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.shacklePool);
 
     const convGeo = new THREE.PlaneGeometry(27, 27);
     convGeo.rotateX(-Math.PI / 2);
@@ -686,6 +843,7 @@ export class AbilityVfx2 {
 
     this.particlePool = new THREE.InstancedMesh(this.particleGeo, this.particleMat, this.maxParticles);
     this.particlePool.count = 0;
+    this.particlePool.visible = false;
     this.particlePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.particlePool.frustumCulled = false;
     this.group.add(this.particlePool);
@@ -693,19 +851,46 @@ export class AbilityVfx2 {
     this.whipGeo.rotateX(-Math.PI / 2);
     this.whipPool = new THREE.InstancedMesh(this.whipGeo, this.whipMat, this.maxWhips);
     this.whipPool.count = 0;
+    this.whipPool.visible = false;
     this.whipPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.whipPool.frustumCulled = false;
     this.group.add(this.whipPool);
 
     this.scorchGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < this.maxScorches; i++) {
-      const mat = createScorchMaterial();
-      const mesh = new THREE.Mesh(this.scorchGeo, mat);
-      mesh.visible = false;
-      mesh.position.y = -0.34;
-      mesh.renderOrder = 1;
-      this.scorches.push({ mesh, mat, data: null });
-      this.group.add(mesh);
+    this.scorchGeo.setAttribute('aScorch', this.scorchAttr);
+    this.scorchPool = new THREE.InstancedMesh(this.scorchGeo, this.scorchMat, this.maxScorches);
+    this.scorchPool.count = 0;
+    this.scorchPool.visible = false;
+    this.scorchPool.frustumCulled = false;
+    this.scorchPool.renderOrder = 1;
+    this.scorchPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.scorchPool);
+  }
+
+  /** Pre-compiles every AbilityVfx2 shader program up front to prevent mid-combat compile hitches. */
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    const prevVis = this.group.visible;
+    const saved: Array<{ o: THREE.Object3D; v: boolean; c?: number }> = [];
+    for (const child of this.group.children) {
+      if (child instanceof THREE.InstancedMesh) {
+        saved.push({ o: child, v: child.visible, c: child.count });
+        child.visible = true;
+        child.count = 1;
+      } else {
+        saved.push({ o: child, v: child.visible });
+        child.visible = true;
+      }
+    }
+    this.group.visible = true;
+    try {
+      void renderer.compileAsync(this.group, camera, scene).catch(() => {});
+    } catch {
+      // Headless / mock renderers ignore compileAsync.
+    }
+    this.group.visible = prevVis;
+    for (const s of saved) {
+      s.o.visible = s.v;
+      if (s.o instanceof THREE.InstancedMesh && s.c !== undefined) s.o.count = s.c;
     }
   }
 
@@ -715,7 +900,7 @@ export class AbilityVfx2 {
       if (this.kiLanceOwnsGeo) this.kiLanceGeo.dispose();
       this.kiLanceGeo = meshes.kiLance;
       this.kiLanceOwnsGeo = false;
-      for (const lance of this.kiLances) lance.geometry = this.kiLanceGeo;
+      this.kiLancePool.geometry = this.kiLanceGeo;
     }
     if (meshes.foxMantle && meshes.foxMantle !== this.foxMantleGeo) {
       if (this.foxMantleOwnsGeo) this.foxMantleGeo.dispose();
@@ -729,20 +914,10 @@ export class AbilityVfx2 {
     this.profile = profile;
   }
 
-  private spawnScorch(x: number, z: number, radius: number, duration: number, kind: GroundScorch['kind'], angle = 0) {
-    let slot = this.scorches.find((s) => !s.data);
-    if (!slot) {
-      slot = this.scorches.reduce((oldest, curr) =>
-        (curr.data?.age ?? 0) > (oldest.data?.age ?? 0) ? curr : oldest,
-      );
-    }
-    slot.data = { x, z, angle, age: 0, duration, radius, kind };
-    slot.mesh.position.set(x, -0.34, z);
-    slot.mesh.rotation.y = angle;
-    slot.mesh.scale.setScalar(radius * 2);
-    slot.mesh.visible = true;
-    const hex = kind === 'ki' ? '#49d0ff' : kind === 'veil' ? '#a67dff' : kind === 'graze' ? '#ffe078' : '#ff6c2c';
-    slot.mat.uniforms.uColor.value.set(hex);
+  private spawnScorch(x: number, z: number, radius: number, duration: number, kind: 'fox' | 'ki' | 'veil' | 'graze', angle = 0) {
+    const kindIdx = kind === 'fox' ? 0 : kind === 'ki' ? 1 : kind === 'veil' ? 2 : 3;
+    if (this.scorches.length >= this.maxScorches) this.scorches.shift();
+    this.scorches.push({ x, z, angle, age: 0, duration, radius, kindIdx });
   }
 
   private spawnParticle(p: Omit<BurstParticle, 'age'>) {
@@ -759,20 +934,21 @@ export class AbilityVfx2 {
   ingest(events: readonly GameEvent[]) {
     const mobile = this.profile === 'mobile';
     for (const e of events) {
+      const intensity = Math.max(0.5, Math.min(2.0, e.intensity ?? 1.0));
       if (e.type === 'ability') {
         if (e.character === 'ember') {
-          this.spawnScorch(e.x, e.z, 2.8, 2.6, 'fox');
-          const count = mobile ? 8 : 16;
+          this.spawnScorch(e.x, e.z, 2.5, 2.4, 'fox');
+          const count = mobile ? 6 : 12;
           for (let i = 0; i < count; i++) {
             const a = (i / count) * Math.PI * 2;
             this.spawnParticle({
               x: e.x, y: 0.7, z: e.z,
-              vx: Math.cos(a) * (4 + (i % 3) * 2.2),
+              vx: Math.cos(a) * (4.5 + (i % 3) * 2.2),
               vy: 2.0 + (i % 4) * 0.9,
-              vz: Math.sin(a) * (4 + (i % 3) * 2.2),
-              life: 0.55 + (i % 3) * 0.14,
-              size: 0.28 + (i % 2) * 0.16,
-              color: new THREE.Color(i % 2 ? '#ffbd4a' : '#ff5b28'),
+              vz: Math.sin(a) * (4.5 + (i % 3) * 2.2),
+              life: 0.50 + (i % 3) * 0.12,
+              size: 0.24 + (i % 2) * 0.14,
+              color: new THREE.Color(i % 2 ? '#ffbd4a' : '#ff4618'),
               gravity: -3.2,
               drag: 0.93,
               kind: 'ember',
@@ -783,47 +959,97 @@ export class AbilityVfx2 {
             x: e.x, y: 0.85, z: e.z,
             angle: e.direction ?? 0,
             life: 0.36,
-            scale: 2.4,
-            color: new THREE.Color('#fff1cf'),
+            scale: 3.1,
+            color: new THREE.Color('#ff72a0'),
           });
-          const count = mobile ? 6 : 12;
+          this.spawnWhip({
+            x: e.x, y: 0.92, z: e.z,
+            angle: (e.direction ?? 0) + Math.PI,
+            life: 0.30,
+            scale: 2.5,
+            color: new THREE.Color('#fff2d6'),
+          });
+          const count = mobile ? 6 : 10;
           for (let i = 0; i < count; i++) {
             const a = (i / count) * Math.PI * 2;
             this.spawnParticle({
-              x: e.x + Math.cos(a) * 0.8, y: 0.5, z: e.z + Math.sin(a) * 0.8,
-              vx: Math.cos(a) * 3.4, vy: 1.8, vz: Math.sin(a) * 3.4,
-              life: 0.75, size: 0.52,
-              color: new THREE.Color('#fff5e6'),
-              gravity: 0.8, drag: 0.9, kind: 'smoke',
+              x: e.x + Math.cos(a) * 0.9, y: 0.55, z: e.z + Math.sin(a) * 0.9,
+              vx: Math.cos(a) * 4.2, vy: 2.0, vz: Math.sin(a) * 4.2,
+              life: 0.65, size: 0.48,
+              color: new THREE.Color(i % 2 ? '#ff96b8' : '#fff5e6'),
+              gravity: 0.6, drag: 0.9, kind: 'smoke',
             });
           }
         } else if (e.character === 'eclipse') {
-          this.spawnScorch(e.x, e.z, 4.2, 2.2, 'veil');
+          this.spawnScorch(e.x, e.z, 4.0, 2.2, 'veil');
         }
       } else if (e.type === 'ki-impact') {
-        // High-impact ionized plasma shockburst + persistent ground scorch.
-        this.spawnScorch(e.x, e.z, 3.6, 3.4, 'ki', e.direction ?? 0);
+        // Directional starburst hit-confirm + knockback spark cone
+        const kb = Math.max(1.0, Math.min(2.2, e.knockbackStrength ?? 1.0));
+        this.spawnScorch(e.x, e.z, 3.6 * Math.min(1.4, intensity), 3.0, 'ki', e.direction ?? 0);
         this.spawnWhip({
           x: e.x, y: 0.95, z: e.z,
           angle: (e.direction ?? 0) + Math.PI * 0.5,
-          life: 0.32,
-          scale: 3.2,
-          color: new THREE.Color('#73e0ff'),
+          life: 0.30,
+          scale: 3.4 * Math.min(1.35, intensity),
+          color: new THREE.Color('#78ebff'),
         });
-        const count = mobile ? 10 : 20;
+        this.spawnWhip({
+          x: e.x, y: 1.02, z: e.z,
+          angle: (e.direction ?? 0) - Math.PI * 0.5,
+          life: 0.22,
+          scale: 2.4 * Math.min(1.35, intensity),
+          color: new THREE.Color('#ffffff'),
+        });
+        const count = mobile ? 10 : 18;
+        const baseDir = e.direction ?? 0;
         for (let i = 0; i < count; i++) {
-          const a = (i / count) * Math.PI * 2 + (e.direction ?? 0);
-          const spd = 5.5 + (i % 4) * 2.8;
+          const spread = (i / Math.max(1, count - 1) - 0.5) * Math.PI * 1.45;
+          const a = baseDir + spread;
+          const spd = (6.5 + (i % 4) * 3.2) * kb;
           this.spawnParticle({
-            x: e.x, y: 0.9, z: e.z,
+            x: e.x, y: 0.92, z: e.z,
             vx: Math.cos(a) * spd,
-            vy: 2.2 + (i % 3) * 1.4,
+            vy: 2.4 + (i % 3) * 1.4,
             vz: Math.sin(a) * spd,
-            life: 0.42 + (i % 3) * 0.12,
-            size: 0.24 + (i % 2) * 0.14,
-            color: new THREE.Color(i % 3 === 0 ? '#ffe082' : '#58d4ff'),
-            gravity: -4.5,
-            drag: 0.91,
+            life: 0.36 + (i % 3) * 0.10,
+            size: (0.24 + (i % 2) * 0.14) * Math.min(1.3, intensity),
+            color: new THREE.Color(i % 3 === 0 ? '#ffe68c' : i % 3 === 1 ? '#ffffff' : '#3cd0ff'),
+            gravity: -4.8,
+            drag: 0.90,
+            kind: 'spark',
+          });
+        }
+      } else if (e.type === 'player-elimination') {
+        // Crisp low-draw-call hit-confirm elimination spark burst!
+        this.spawnWhip({
+          x: e.x, y: 0.95, z: e.z,
+          angle: (e.id * 1.37) % (Math.PI * 2),
+          life: 0.28,
+          scale: 2.8 * Math.min(1.35, intensity),
+          color: new THREE.Color('#ffe06e'),
+        });
+        this.spawnWhip({
+          x: e.x, y: 1.0, z: e.z,
+          angle: (e.id * 1.37 + Math.PI) % (Math.PI * 2),
+          life: 0.22,
+          scale: 2.1 * Math.min(1.35, intensity),
+          color: new THREE.Color('#ff5e3a'),
+        });
+        const count = mobile ? 6 : 12;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2 + (e.id % 5) * 0.2;
+          const spd = (7.2 + (i % 3) * 2.8) * Math.min(1.4, intensity);
+          this.spawnParticle({
+            x: e.x, y: 0.88, z: e.z,
+            vx: Math.cos(a) * spd,
+            vy: 2.8 + (i % 3) * 1.3,
+            vz: Math.sin(a) * spd,
+            life: 0.32 + (i % 3) * 0.08,
+            size: 0.24 + (i % 2) * 0.12,
+            color: new THREE.Color(i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#ffd866' : '#ff5a36'),
+            gravity: -5.2,
+            drag: 0.89,
             kind: 'spark',
           });
         }
@@ -831,30 +1057,30 @@ export class AbilityVfx2 {
         this.spawnWhip({
           x: e.x, y: 0.95, z: e.z,
           angle: Math.atan2(e.z, e.x),
-          life: 0.26,
-          scale: 1.8,
+          life: 0.24,
+          scale: 1.9 * Math.min(1.25, intensity),
           color: new THREE.Color('#ffe57f'),
         });
-        const count = mobile ? 5 : 9;
+        const count = mobile ? 5 : 8;
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
           this.spawnParticle({
             x: e.x, y: 0.85, z: e.z,
-            vx: Math.cos(a) * 6.5, vy: 2.4 + (i % 2) * 1.2, vz: Math.sin(a) * 6.5,
-            life: 0.28, size: 0.18,
+            vx: Math.cos(a) * 6.8, vy: 2.4 + (i % 2) * 1.2, vz: Math.sin(a) * 6.8,
+            life: 0.26, size: 0.19,
             color: new THREE.Color(i % 2 ? '#72f0ff' : '#ffe378'),
             gravity: -2.0, drag: 0.88, kind: 'spark',
           });
         }
       } else if (e.type === 'convergence-burst') {
-        this.spawnScorch(e.x, e.z, 6.5, 4.0, 'graze');
-        const count = mobile ? 10 : 20;
+        this.spawnScorch(e.x, e.z, 6.2, 3.8, 'graze');
+        const count = mobile ? 8 : 16;
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
           this.spawnParticle({
             x: e.x + Math.cos(a) * 1.5, y: 0.6, z: e.z + Math.sin(a) * 1.5,
             vx: Math.cos(a) * 6.2, vy: 5.0 + (i % 3) * 1.8, vz: Math.sin(a) * 6.2,
-            life: 0.85, size: 0.34,
+            life: 0.78, size: 0.32,
             color: new THREE.Color(i % 2 ? '#ffd970' : '#b28cff'),
             gravity: -3.0, drag: 0.94, kind: 'ember',
           });
@@ -871,19 +1097,26 @@ export class AbilityVfx2 {
     anchors: ReadonlyMap<number, RenderAnchor>,
   ) {
     const active = !!arena && arena.state !== 'over' && !arena.cinematic;
+    // Hide the entire gameplay ability group during ultimates & menus (0 stray draw calls!)
+    this.group.visible = active;
+    if (!active) return;
+
     this.foxMantleMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.foxRibbonMatA.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.foxRibbonMatB.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.foxClawMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.kiLanceMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.kiTrailMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.pomuWhipMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.veilDiscMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+    this.veilDomeMat.uniforms.uTime.value = reducedMotion ? 0 : time;
     this.convMat.uniforms.uTime.value = reducedMotion ? 0 : time;
 
-    // 1. Kitsu Fox Rush v3 (03_kitsu_fox_rush_vfx_breakdown.png):
-    //    Anticipation ring + Fox-Mask Cowl + 2 crossed braided chakra ribbons + twin molten claw-wakes + orb pull arcs.
-    const p = arena?.player;
-    const foxOn = active && !!p?.alive && p.character === 'ember' && p.active > 0;
-    if (foxOn && p) {
+    const p = arena.player;
+
+    // 1. Kitsu Fox Rush: Sleek crimson-gold speed flame cowl + twin braided ribbons (no white radial sticks!)
+    const foxOn = !!p.alive && p.character === 'ember' && p.active > 0;
+    if (foxOn) {
       if (!this.wasFoxActive) this.foxElapsed = 0;
       else this.foxElapsed += dt;
       const anchor = anchors.get(0);
@@ -893,30 +1126,27 @@ export class AbilityVfx2 {
       const hz = anchor?.z ?? p.z;
       const intensity = Math.min(1, p.active / 0.35);
 
-      // Layer 01: Sculpted Fox-Mask Spirit Cowl wrapping Kitsu's head with unmistakably bold anime silhouette
       this.foxMantle.visible = true;
       this.foxMantle.position.set(
-        hx + Math.cos(p.angle) * 0.36 * scale,
-        hy + 0.16 * scale,
-        hz + Math.sin(p.angle) * 0.36 * scale,
+        hx + Math.cos(p.angle) * 0.26 * scale,
+        hy + 0.10 * scale,
+        hz + Math.sin(p.angle) * 0.26 * scale,
       );
       this.foxMantle.rotation.set(0, Math.PI / 2 - p.angle, 0);
-      this.foxMantle.scale.setScalar(scale * 1.48);
-      this.foxMantleMat.uniforms.uIntensity.value = Math.min(1, intensity * 1.15);
+      this.foxMantle.scale.setScalar(scale * 1.18);
+      this.foxMantleMat.uniforms.uIntensity.value = Math.min(1, intensity * 0.95);
 
-      // Anticipation shock ring (0.00s - 0.24s)
-      if (!reducedMotion && this.foxElapsed < 0.24) {
-        const at = this.foxElapsed / 0.24;
+      if (!reducedMotion && this.foxElapsed < 0.22) {
+        const at = this.foxElapsed / 0.22;
         this.foxAnticipationRing.visible = true;
         this.foxAnticipationRing.position.set(hx, -0.28, hz);
-        const rScale = (at < 0.45 ? 2.4 - (at / 0.45) * 1.3 : 1.1 + ((at - 0.45) / 0.55) * 2.8) * scale;
+        const rScale = (at < 0.45 ? 2.2 - (at / 0.45) * 1.1 : 1.1 + ((at - 0.45) / 0.55) * 2.6) * scale;
         this.foxAnticipationRing.scale.setScalar(rScale);
-        this.foxAnticipationMat.opacity = (1 - at) * 0.88;
+        this.foxAnticipationMat.opacity = (1 - at) * 0.84;
       } else {
         this.foxAnticipationRing.visible = false;
       }
 
-      // Layer 02: 2 dynamic crossed braided chakra ribbons weaving along Kitsu's coil body
       const bodyLen = p.body.length;
       if (!reducedMotion && bodyLen >= 3) {
         this.foxRibbonA.visible = true;
@@ -939,32 +1169,31 @@ export class AbilityVfx2 {
           else { tx = Math.cos(p.angle); tz = Math.sin(p.angle); }
           const rx = -tz;
           const rz = tx;
-          const phase = t * 7.2 - time * 14.5;
-          const swirlAmp = (0.68 + t * 0.55) * scale;
-          const halfW = (0.34 * (1 - t * 0.65) + 0.08) * scale;
-          const baseY = (0.58 + Math.sin(phase) * 0.26) * scale;
-          const baseYB = (0.58 - Math.sin(phase) * 0.26) * scale;
+          const phase = t * 6.8 - time * 15.0;
+          const swirlAmp = (0.64 + t * 0.50) * scale;
+          const halfW = (0.28 * (1 - t * 0.65) + 0.07) * scale;
+          const baseY = (0.56 + Math.sin(phase) * 0.24) * scale;
+          const baseYB = (0.56 - Math.sin(phase) * 0.24) * scale;
           const offA = Math.cos(phase) * swirlAmp;
           const offB = -Math.cos(phase) * swirlAmp;
           const cxA = pt.x + rx * offA;
           const czA = pt.z + rz * offA;
-          posA.setXYZ(i * 2, cxA - rx * halfW, baseY - halfW * 0.45, czA - rz * halfW);
-          posA.setXYZ(i * 2 + 1, cxA + rx * halfW, baseY + halfW * 0.45, czA + rz * halfW);
+          posA.setXYZ(i * 2, cxA - rx * halfW, baseY - halfW * 0.4, czA - rz * halfW);
+          posA.setXYZ(i * 2 + 1, cxA + rx * halfW, baseY + halfW * 0.4, czA + rz * halfW);
           const cxB = pt.x + rx * offB;
           const czB = pt.z + rz * offB;
-          posB.setXYZ(i * 2, cxB - rx * halfW, baseYB + halfW * 0.45, czB - rz * halfW);
-          posB.setXYZ(i * 2 + 1, cxB + rx * halfW, baseYB - halfW * 0.45, czB + rz * halfW);
+          posB.setXYZ(i * 2, cxB - rx * halfW, baseYB + halfW * 0.4, czB - rz * halfW);
+          posB.setXYZ(i * 2 + 1, cxB + rx * halfW, baseYB - halfW * 0.4, czB + rz * halfW);
         }
         posA.needsUpdate = true;
         posB.needsUpdate = true;
 
-        // Layer 03: Twin molten fiery claw-wake ground slash ribbons on both flanks
         this.foxClawL.visible = true;
         this.foxClawR.visible = true;
         this.foxClawMat.uniforms.uIntensity.value = intensity;
         const posL = this.foxClawGeoL.attributes.position as THREE.BufferAttribute;
         const posR = this.foxClawGeoR.attributes.position as THREE.BufferAttribute;
-        const clawSegs = 14;
+        const clawSegs = 12;
         const clawMax = Math.min(bodyLen - 1, clawSegs);
         for (let i = 0; i <= clawSegs; i++) {
           const t = i / clawSegs;
@@ -979,8 +1208,8 @@ export class AbilityVfx2 {
           else { tx = Math.cos(p.angle); tz = Math.sin(p.angle); }
           const rx = -tz;
           const rz = tx;
-          const flank = (1.15 + t * 0.65) * scale;
-          const w = (0.48 + t * 0.25) * scale;
+          const flank = (1.10 + t * 0.55) * scale;
+          const w = (0.38 + t * 0.20) * scale;
           const lx = pt.x - rx * flank;
           const lz = pt.z - rz * flank;
           posL.setXYZ(i * 2, lx - rx * w, -0.31, lz - rz * w);
@@ -997,44 +1226,16 @@ export class AbilityVfx2 {
         this.foxClawL.visible = this.foxClawR.visible = false;
       }
 
-      // Layer 04: Sleek golden magnetic orb pull arcs from nearby orbs inside pickup pull range
-      if (!reducedMotion && arena && arena.food.length > 0) {
-        const pullR2 = (6.2 * scale) * (6.2 * scale);
-        this.foxOrbPullMat.opacity = 0.56 * intensity;
-        let segCount = 0;
-        for (let i = 0; i < arena.food.length && segCount < this.maxOrbPulls; i++) {
-          const f = arena.food[i];
-          const dx = f.x - p.x;
-          const dz = f.z - p.z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 <= pullR2 && d2 > 0.45) {
-            const base = segCount * 6;
-            this.foxOrbPullPos[base + 0] = f.x;
-            this.foxOrbPullPos[base + 1] = 0.45;
-            this.foxOrbPullPos[base + 2] = f.z;
-            this.foxOrbPullPos[base + 3] = hx + Math.cos(p.angle) * 0.9 * scale;
-            this.foxOrbPullPos[base + 4] = hy + 0.18 * scale;
-            this.foxOrbPullPos[base + 5] = hz + Math.sin(p.angle) * 0.9 * scale;
-            segCount++;
-          }
-        }
-        this.foxOrbPullGeo.setDrawRange(0, segCount * 2);
-        (this.foxOrbPullGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-        this.foxOrbPullLines.visible = segCount > 0;
-      } else {
-        this.foxOrbPullLines.visible = false;
-      }
-
       this.lastPlayerPos.set(p.x, 0.5, p.z);
       if (dt > 0 && !reducedMotion) {
         this.foxTrailClock += dt;
-        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.22 : 0.13)) {
+        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.24 : 0.14)) {
           this.foxTrailClock = 0;
           this.spawnScorch(
             p.x - Math.cos(p.angle) * 1.4,
             p.z - Math.sin(p.angle) * 1.4,
-            1.35 * scale,
-            1.8,
+            1.25 * scale,
+            1.6,
             'fox',
             Math.PI / 2 - p.angle,
           );
@@ -1042,13 +1243,13 @@ export class AbilityVfx2 {
             x: p.x - Math.cos(p.angle) * 1.2,
             y: 0.48,
             z: p.z - Math.sin(p.angle) * 1.2,
-            vx: -Math.cos(p.angle) * 2.8 + (Math.sin(time * 19) * 1.3),
+            vx: -Math.cos(p.angle) * 2.8 + Math.sin(time * 19) * 1.2,
             vy: 1.7,
-            vz: -Math.sin(p.angle) * 2.8 + (Math.cos(time * 23) * 1.3),
-            life: 0.72,
-            size: 0.26 * scale,
+            vz: -Math.sin(p.angle) * 2.8 + Math.cos(time * 23) * 1.2,
+            life: 0.65,
+            size: 0.24 * scale,
             color: new THREE.Color('#ffaa38'),
-            gravity: 0.55,
+            gravity: 0.5,
             drag: 0.94,
             kind: 'ember',
           });
@@ -1059,33 +1260,19 @@ export class AbilityVfx2 {
       this.foxRibbonA.visible = this.foxRibbonB.visible = false;
       this.foxClawL.visible = this.foxClawR.visible = false;
       this.foxAnticipationRing.visible = false;
-      this.foxOrbPullLines.visible = false;
-      if (this.wasFoxActive && !reducedMotion && active) {
-        // Recovery beat: dissipating ember crescent + dark crimson ash wisps when Fox Rush concludes.
+      if (this.wasFoxActive && !reducedMotion) {
         this.spawnWhip({
           x: this.lastPlayerPos.x, y: 0.75, z: this.lastPlayerPos.z,
-          angle: p ? Math.PI / 2 - p.angle : 0,
-          life: 0.34, scale: 2.2, color: new THREE.Color('#ffaa42'),
+          angle: Math.PI / 2 - p.angle,
+          life: 0.30, scale: 2.1, color: new THREE.Color('#ff9d3b'),
         });
-        for (let i = 0; i < (this.profile === 'mobile' ? 5 : 10); i++) {
-          const a = (i / 10) * Math.PI * 2;
-          this.spawnParticle({
-            x: this.lastPlayerPos.x + Math.cos(a) * 0.75,
-            y: 0.5,
-            z: this.lastPlayerPos.z + Math.sin(a) * 0.75,
-            vx: Math.cos(a) * 2.1, vy: 2.2, vz: Math.sin(a) * 2.1,
-            life: 0.82, size: 0.36,
-            color: new THREE.Color(i % 2 === 0 ? '#ff6f2c' : '#2d1e24'),
-            gravity: 0.4, drag: 0.92, kind: 'smoke',
-          });
-        }
       }
     }
     this.wasFoxActive = foxOn;
 
-    // 2. Kairo Ki Cannon anticipation charge halo + mesh-assisted helical lances.
-    const charging = active && !!p?.alive && p.character === 'nova' && !!p.charge;
-    if (charging && p && p.charge) {
+    // 2. Kairo Ki Cannon: Charged energy lance + crisp plasma beam trail (2 instanced draws max!)
+    const charging = !!p.alive && p.character === 'nova' && !!p.charge;
+    if (charging && p.charge) {
       const ratio = 1 - Math.min(1, p.charge.remaining / KI_CHARGE);
       const dir = p.charge.direction;
       const scale = serpentScale(p.mass);
@@ -1093,108 +1280,153 @@ export class AbilityVfx2 {
       const cz = p.z + Math.sin(dir) * (1.55 * scale);
       this.kiChargeRing.visible = true;
       this.kiChargeRing.position.set(cx, 0.95 * scale, cz);
-      this.kiChargeRing.rotation.set(0, Math.PI / 2 - dir, reducedMotion ? 0 : time * 14);
-      this.kiChargeRing.scale.setScalar((1.65 - ratio * 0.95) * scale);
+      this.kiChargeRing.rotation.set(0, Math.PI / 2 - dir, reducedMotion ? 0 : time * 16);
+      this.kiChargeRing.scale.setScalar((1.75 - ratio * 0.95) * scale);
       this.kiChargeCore.visible = true;
       this.kiChargeCore.position.set(cx, 0.95 * scale, cz);
-      this.kiChargeCore.scale.setScalar((0.35 + ratio * 0.85) * scale);
+      this.kiChargeCore.scale.setScalar((0.42 + ratio * 0.95) * scale);
     } else {
       this.kiChargeRing.visible = false;
       this.kiChargeCore.visible = false;
     }
 
-    const projectiles = active && arena ? arena.projectiles : [];
-    for (let i = 0; i < this.kiLances.length; i++) {
-      const lance = this.kiLances[i];
+    const projectiles = arena.projectiles;
+    const lanceCount = Math.min(6, projectiles.length);
+    for (let i = 0; i < lanceCount; i++) {
       const proj = projectiles[i];
-      if (!proj) {
-        lance.visible = false;
-        continue;
-      }
-      lance.visible = true;
-      lance.position.set(proj.x, 0.88, proj.z);
-      lance.rotation.set(0, Math.PI / 2 - proj.direction, reducedMotion ? 0 : time * 16 + proj.id);
-      lance.scale.set(0.85, 0.85, 1.0);
+      dummy.position.set(proj.x, 0.90, proj.z);
+      dummy.rotation.set(0, Math.PI / 2 - proj.direction, reducedMotion ? 0 : time * 18 + proj.id);
+      dummy.scale.set(1.25, 1.25, 1.45);
+      dummy.updateMatrix();
+      this.kiLancePool.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(proj.x, 0.86, proj.z);
+      dummy.rotation.set(0, -proj.direction, 0);
+      dummy.scale.set(1.35, 1.0, 1.05);
+      dummy.updateMatrix();
+      this.kiTrailPool.setMatrixAt(i, dummy.matrix);
+    }
+    this.kiLancePool.count = lanceCount;
+    this.kiLancePool.visible = lanceCount > 0;
+    this.kiTrailPool.count = reducedMotion ? 0 : lanceCount;
+    this.kiTrailPool.visible = this.kiTrailPool.count > 0;
+    if (lanceCount > 0) {
+      this.kiLancePool.instanceMatrix.needsUpdate = true;
+      if (this.kiTrailPool.visible) this.kiTrailPool.instanceMatrix.needsUpdate = true;
     }
 
-    // 3. Pomu Elastic Twist cartoon steam & sharp-turn air-whip crescent arcs.
-    if (active && p?.alive && p.character === 'cloud' && p.active > 0 && dt > 0 && !reducedMotion) {
+    // 3. Pomu Elastic Twist: Bold stretching pink-cream rubber whip-arc & wind-snap ring around Pomu!
+    const pomuOn = !!p.alive && p.character === 'cloud' && p.active > 0;
+    if (pomuOn) {
+      const anchor = anchors.get(0);
+      const scale = serpentScale(p.mass);
+      const hx = anchor?.x ?? p.x;
+      const hz = anchor?.z ?? p.z;
+      const signedTurn = THREE.MathUtils.clamp(angleDelta(p.previousAngle, p.angle) * 14, -1, 1);
       const turnRate = Math.abs(angleDelta(p.previousAngle, p.angle));
-      this.pomuSteamClock += dt;
-      if (this.pomuSteamClock >= (this.profile === 'mobile' ? 0.16 : 0.09)) {
-        this.pomuSteamClock = 0;
-        this.spawnParticle({
-          x: p.x - Math.cos(p.angle) * 0.9,
-          y: 0.72,
-          z: p.z - Math.sin(p.angle) * 0.9,
-          vx: -Math.cos(p.angle) * 1.4, vy: 1.9, vz: -Math.sin(p.angle) * 1.4,
-          life: 0.65, size: 0.44 * serpentScale(p.mass),
-          color: new THREE.Color('#fff5ea'),
-          gravity: 0.9, drag: 0.9, kind: 'smoke',
-        });
+      const intensity = Math.min(1, p.active / 0.28);
+
+      this.pomuWhipMesh.visible = true;
+      this.pomuWhipMesh.position.set(hx, 0.65 * scale, hz);
+      this.pomuWhipMesh.rotation.set(0, -p.angle, 0);
+      const ringSize = (2.75 + Math.abs(signedTurn) * 0.75) * scale;
+      this.pomuWhipMesh.scale.set(ringSize, 1, ringSize);
+      this.pomuWhipMat.uniforms.uIntensity.value = reducedMotion ? intensity * 0.65 : intensity;
+      this.pomuWhipMat.uniforms.uTurn.value = reducedMotion ? 0 : signedTurn;
+
+      if (dt > 0 && !reducedMotion) {
+        this.pomuSteamClock += dt;
+        if (this.pomuSteamClock >= (this.profile === 'mobile' ? 0.16 : 0.09)) {
+          this.pomuSteamClock = 0;
+          this.spawnParticle({
+            x: p.x - Math.cos(p.angle) * 0.9,
+            y: 0.72,
+            z: p.z - Math.sin(p.angle) * 0.9,
+            vx: -Math.cos(p.angle) * 1.6, vy: 2.0, vz: -Math.sin(p.angle) * 1.6,
+            life: 0.60, size: 0.46 * scale,
+            color: new THREE.Color(Math.sin(time * 9) > 0 ? '#ff8cb4' : '#fff5ea'),
+            gravity: 0.8, drag: 0.9, kind: 'smoke',
+          });
+        }
+        if (turnRate > 0.042) {
+          this.spawnWhip({
+            x: hx, y: 0.92, z: hz,
+            angle: Math.PI / 2 - p.angle,
+            life: 0.26,
+            scale: 2.35 * scale,
+            color: new THREE.Color(signedTurn >= 0 ? '#ff689c' : '#fff0d2'),
+          });
+        }
       }
-      if (turnRate > 0.055) {
-        this.spawnWhip({
-          x: p.x, y: 0.9, z: p.z,
-          angle: Math.PI / 2 - p.angle,
-          life: 0.24,
-          scale: 1.65 * serpentScale(p.mass),
-          color: new THREE.Color('#ffe29c'),
-        });
-      }
+    } else {
+      this.pomuWhipMesh.visible = false;
     }
 
-    // 4. Shiro Infinity Veil spatial-distortion domain + slowed rival shackles + collapse aftermath.
-    const veilOn = active && !!p?.alive && p.character === 'eclipse' && p.active > 0;
-    if (veilOn && p) {
+    // 4. Shiro Infinity Veil: Translucent volumetric violet spatial dome + caustic floor + instanced shackles
+    const veilOn = !!p.alive && p.character === 'eclipse' && p.active > 0;
+    if (veilOn) {
       this.veilCollapseAge = -1;
       this.veilLastPos.set(p.x, 0, p.z);
+      const op = Math.min(1, p.active / 0.25);
       this.veilDisc.visible = true;
       this.veilDisc.position.set(p.x, -0.31, p.z);
-      this.veilDiscMat.uniforms.uOpacity.value = Math.min(1, p.active / 0.25) * 0.92;
+      this.veilDiscMat.uniforms.uOpacity.value = op * 0.88;
       this.veilDiscMat.uniforms.uCollapse.value = 0;
-      this.veilRim.visible = true;
-      this.veilRim.position.set(p.x, 0.95, p.z);
-      this.veilRim.rotation.y = reducedMotion ? 0 : time * 0.45;
-      (this.veilRim.material as THREE.MeshBasicMaterial).opacity = Math.min(0.24, p.active * 0.18);
+
+      this.veilDome.visible = true;
+      this.veilDome.position.set(p.x, -0.28, p.z);
+      this.veilDome.scale.set(1, 0.56, 1);
+      this.veilDome.rotation.y = reducedMotion ? 0 : time * 0.28;
+      this.veilDomeMat.uniforms.uOpacity.value = op * (reducedMotion ? 0.55 : 0.92);
+      this.veilDomeMat.uniforms.uCollapse.value = 0;
     } else {
-      if (this.wasVeilActive && active) {
+      if (this.wasVeilActive) {
         this.veilCollapseAge = 0;
       }
-      this.veilRim.visible = false;
-      if (this.veilCollapseAge >= 0 && active) {
+      if (this.veilCollapseAge >= 0) {
         this.veilCollapseAge += dt;
-        const t = this.veilCollapseAge / 0.85;
+        const t = this.veilCollapseAge / 0.65;
         if (t >= 1) {
           this.veilCollapseAge = -1;
           this.veilDisc.visible = false;
+          this.veilDome.visible = false;
         } else {
           this.veilDisc.visible = true;
           this.veilDisc.position.set(this.veilLastPos.x, -0.31, this.veilLastPos.z);
           this.veilDiscMat.uniforms.uCollapse.value = t;
-          this.veilDiscMat.uniforms.uOpacity.value = (1 - t) * 0.85;
+          this.veilDiscMat.uniforms.uOpacity.value = (1 - t) * 0.82;
+
+          this.veilDome.visible = true;
+          this.veilDome.position.set(this.veilLastPos.x, -0.28, this.veilLastPos.z);
+          const shrink = Math.max(0.12, 1.0 - t * 0.72);
+          this.veilDome.scale.set(shrink, shrink * 0.56, shrink);
+          this.veilDomeMat.uniforms.uCollapse.value = t;
+          this.veilDomeMat.uniforms.uOpacity.value = (1 - t) * 0.75;
         }
       } else {
         this.veilDisc.visible = false;
+        this.veilDome.visible = false;
       }
     }
     this.wasVeilActive = veilOn;
 
     let shackleIndex = 0;
-    if (veilOn && arena) {
+    if (veilOn) {
       for (const s of arena.snakes) {
-        if (!s.alive || s.id === 0 || !s.slowed || shackleIndex >= this.shacklePool.length) continue;
-        const ring = this.shacklePool[shackleIndex++];
-        ring.visible = true;
-        ring.position.set(s.x, 0.65, s.z);
-        ring.rotation.z = reducedMotion ? 0 : time * 2.6 + s.id;
-        ring.scale.setScalar(serpentScale(s.mass) * 1.15);
+        if (!s.alive || s.id === 0 || !s.slowed || shackleIndex >= 8) continue;
+        dummy.position.set(s.x, 0.65, s.z);
+        dummy.rotation.set(0, reducedMotion ? 0 : time * 2.6 + s.id, 0);
+        dummy.scale.setScalar(serpentScale(s.mass) * 1.15);
+        dummy.updateMatrix();
+        this.shacklePool.setMatrixAt(shackleIndex++, dummy.matrix);
       }
     }
-    for (let i = shackleIndex; i < this.shacklePool.length; i++) this.shacklePool[i].visible = false;
+    this.shacklePool.count = shackleIndex;
+    this.shacklePool.visible = shackleIndex > 0;
+    if (shackleIndex > 0) this.shacklePool.instanceMatrix.needsUpdate = true;
 
-    // 5. Spirit Convergence Zone world sigil + eruption pillar.
-    const conv = active ? arena?.convergence : undefined;
+    // 5. Spirit Convergence Zone world sigil + eruption pillar
+    const conv = arena.convergence;
     if (conv) {
       this.convDisc.visible = true;
       this.convDisc.position.set(conv.x, -0.32, conv.z);
@@ -1216,21 +1448,34 @@ export class AbilityVfx2 {
       this.convPillar.visible = false;
     }
 
-    // 6. Update persistent ground scorches.
-    for (const slot of this.scorches) {
-      if (!slot.data) continue;
-      slot.data.age += dt;
-      const ratio = slot.data.age / slot.data.duration;
-      if (ratio >= 1 || !arena) {
-        slot.data = null;
-        slot.mesh.visible = false;
-      } else {
-        slot.mat.uniforms.uOpacity.value = Math.sin(Math.min(1, ratio * 5) * Math.PI * 0.5) * (1 - ratio);
-        slot.mat.uniforms.uHeat.value = Math.max(0, 1 - ratio * 1.45);
+    // 6. Update instanced ground scorches (1 draw call for all scorches!)
+    let sCount = 0;
+    for (let i = this.scorches.length - 1; i >= 0; i--) {
+      const sc = this.scorches[i];
+      sc.age += dt;
+      const ratio = sc.age / sc.duration;
+      if (ratio >= 1) {
+        this.scorches.splice(i, 1);
+        continue;
       }
+      const opacity = Math.sin(Math.min(1, ratio * 5) * Math.PI * 0.5) * (1 - ratio);
+      const heat = Math.max(0, 1 - ratio * 1.45);
+      dummy.position.set(sc.x, -0.34 + sCount * 0.002, sc.z);
+      dummy.rotation.set(0, sc.angle, 0);
+      dummy.scale.setScalar(sc.radius * 2);
+      dummy.updateMatrix();
+      this.scorchPool.setMatrixAt(sCount, dummy.matrix);
+      this.scorchAttr.setXYZW(sCount, opacity, heat, sc.kindIdx, 0);
+      sCount++;
+    }
+    this.scorchPool.count = sCount;
+    this.scorchPool.visible = sCount > 0;
+    if (sCount > 0) {
+      this.scorchPool.instanceMatrix.needsUpdate = true;
+      this.scorchAttr.needsUpdate = true;
     }
 
-    // 7. Update pooled particles (sparks, embers, steam).
+    // 7. Update pooled particles (sparks, embers, steam, hit-confirm bursts)
     let pCount = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const part = this.particles[i];
@@ -1262,12 +1507,13 @@ export class AbilityVfx2 {
       pCount++;
     }
     this.particlePool.count = pCount;
+    this.particlePool.visible = pCount > 0;
     if (pCount > 0) {
       this.particlePool.instanceMatrix.needsUpdate = true;
       if (this.particlePool.instanceColor) this.particlePool.instanceColor.needsUpdate = true;
     }
 
-    // 8. Update pooled slash/whip arcs.
+    // 8. Update pooled slash/whip/hit-confirm arcs
     let wCount = 0;
     for (let i = this.whips.length - 1; i >= 0; i--) {
       const w = this.whips[i];
@@ -1279,7 +1525,7 @@ export class AbilityVfx2 {
       const t = w.age / w.life;
       dummy.position.set(w.x, w.y, w.z);
       dummy.rotation.set(0, w.angle, 0);
-      dummy.scale.setScalar(w.scale * (0.65 + t * 0.75) * (1 - t * 0.35));
+      dummy.scale.setScalar(w.scale * (0.65 + t * 0.78) * (1 - t * 0.35));
       dummy.updateMatrix();
       this.whipPool.setMatrixAt(wCount, dummy.matrix);
       tmpColor.copy(w.color).multiplyScalar(1 - t * 0.65);
@@ -1287,6 +1533,7 @@ export class AbilityVfx2 {
       wCount++;
     }
     this.whipPool.count = wCount;
+    this.whipPool.visible = wCount > 0;
     if (wCount > 0) {
       this.whipPool.instanceMatrix.needsUpdate = true;
       if (this.whipPool.instanceColor) this.whipPool.instanceColor.needsUpdate = true;
@@ -1294,31 +1541,37 @@ export class AbilityVfx2 {
   }
 
   clear() {
+    this.group.visible = false;
     this.foxMantle.visible = false;
     this.foxRibbonA.visible = this.foxRibbonB.visible = false;
     this.foxClawL.visible = this.foxClawR.visible = false;
     this.foxAnticipationRing.visible = false;
-    this.foxOrbPullLines.visible = false;
     this.foxElapsed = 0;
     this.kiChargeRing.visible = false;
     this.kiChargeCore.visible = false;
-    for (const l of this.kiLances) l.visible = false;
+    this.kiLancePool.count = 0;
+    this.kiLancePool.visible = false;
+    this.kiTrailPool.count = 0;
+    this.kiTrailPool.visible = false;
+    this.pomuWhipMesh.visible = false;
     this.veilDisc.visible = false;
-    this.veilRim.visible = false;
+    this.veilDome.visible = false;
     this.veilCollapseAge = -1;
     this.wasVeilActive = false;
     this.wasFoxActive = false;
-    for (const r of this.shacklePool) r.visible = false;
+    this.shacklePool.count = 0;
+    this.shacklePool.visible = false;
     this.convDisc.visible = false;
     this.convPillar.visible = false;
-    for (const s of this.scorches) {
-      s.data = null;
-      s.mesh.visible = false;
-    }
+    this.scorches.length = 0;
+    this.scorchPool.count = 0;
+    this.scorchPool.visible = false;
     this.particles.length = 0;
     this.particlePool.count = 0;
+    this.particlePool.visible = false;
     this.whips.length = 0;
     this.whipPool.count = 0;
+    this.whipPool.visible = false;
     this.foxTrailClock = 0;
     this.pomuSteamClock = 0;
   }
@@ -1336,20 +1589,25 @@ export class AbilityVfx2 {
     this.foxClawMat.dispose();
     this.foxAnticipationGeo.dispose();
     this.foxAnticipationMat.dispose();
-    this.foxOrbPullGeo.dispose();
-    this.foxOrbPullMat.dispose();
     if (this.kiLanceOwnsGeo) this.kiLanceGeo.dispose();
     this.kiLanceMat.dispose();
+    this.kiLancePool.dispose();
+    this.kiTrailGeo.dispose();
+    this.kiTrailMat.dispose();
+    this.kiTrailPool.dispose();
     this.kiChargeRing.geometry.dispose();
     (this.kiChargeRing.material as THREE.Material).dispose();
     this.kiChargeCore.geometry.dispose();
     (this.kiChargeCore.material as THREE.Material).dispose();
+    this.pomuWhipGeo.dispose();
+    this.pomuWhipMat.dispose();
     this.veilDisc.geometry.dispose();
     this.veilDiscMat.dispose();
-    this.veilRim.geometry.dispose();
-    (this.veilRim.material as THREE.Material).dispose();
+    this.veilDome.geometry.dispose();
+    this.veilDomeMat.dispose();
     this.shackleGeo.dispose();
     this.shackleMat.dispose();
+    this.shacklePool.dispose();
     this.convDisc.geometry.dispose();
     this.convMat.dispose();
     this.convPillar.geometry.dispose();
@@ -1361,6 +1619,7 @@ export class AbilityVfx2 {
     this.whipMat.dispose();
     this.whipPool.dispose();
     this.scorchGeo.dispose();
-    for (const s of this.scorches) s.mat.dispose();
+    this.scorchMat.dispose();
+    this.scorchPool.dispose();
   }
 }

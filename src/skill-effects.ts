@@ -62,6 +62,16 @@ export class SkillEffects {
     return mesh;
   }
   clear() { this.life.reset(); this.bursts=[]; this.trails=[]; this.trailClock=0; this.boostMarks.length=0; this.boostMarkClock=0; for(const m of this.meshes) {m.count=0;m.visible=false;} }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.meshes.map((m) => ({ m, v: m.visible, c: m.count }));
+    this.group.visible = true;
+    for (const m of this.meshes) { m.visible = true; m.count = 1; }
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) { s.m.visible = s.v; s.m.count = s.c; }
+  }
   ingest(events: readonly GameEvent[], boosted = false, direction = 0) {
     this.life.ingest(events, boosted, direction);
     for(const e of events) {
@@ -138,13 +148,13 @@ export class SkillEffects {
           this.trails.push({id:s.id,x:point.x,z:point.z,angle,color:c.color,age:0,elastic:s.character==='cloud',scale:size});
         }
         if(s.character==='ember') {
-          const clearance = (anchor?.clearance ?? size*1.3) + size*.27;
+          const clearance = (anchor?.clearance ?? size*1.3) + size*.22;
           const closing = Math.min(1, s.active/.25);
           for (const side of [-1, 1]) {
-            const angle = s.angle + side*1.77;
-            const flameLength = size*closing*(side < 0 ? 3.05 : 2.6);
-            this.put(this.slashes, hx+Math.cos(angle)*clearance, hy+.03, hz+Math.sin(angle)*clearance,
-              flameLength, 1, 2.6*size*closing, side < 0 ? '#ffe7a5' : '#ff8b35', -s.angle+side*.33);
+            const angle = s.angle + side*1.88;
+            const flameLength = size*closing*(side < 0 ? 1.85 : 1.55);
+            this.put(this.slashes, hx+Math.cos(angle)*clearance, hy+.02, hz+Math.sin(angle)*clearance,
+              flameLength, 1, 1.18*size*closing, side < 0 ? '#ffc454' : '#ff4d18', -s.angle+side*.24);
           }
         }
         if(s.character==='eclipse') {
@@ -170,25 +180,25 @@ export class SkillEffects {
         if(s.character==='cloud') {
           const turn = THREE.MathUtils.clamp(angleDelta(s.previousAngle, s.angle)*6, -.55, .55);
           const closing = .64 + .36*Math.min(1, s.active/.25);
-          const clearance = (anchor?.clearance ?? 1.4*size) + size*.86;
-          const spring = Math.min(2.04, (1.16+Math.abs(turn)*.40)*size)*closing;
+          const clearance = (anchor?.clearance ?? 1.4*size) + size*.92;
+          const spring = Math.min(2.35, (1.36+Math.abs(turn)*.52)*size)*closing;
           for (const side of [-1, 1]) {
             const angle = s.angle + side*(1.65+turn*.48);
             const squash = 1-side*turn*.45;
             const loopX = hx + Math.cos(angle)*clearance;
             const loopZ = hz + Math.sin(angle)*clearance;
-            this.put(this.ribbons, loopX, hy+.37, loopZ, spring*1.24*squash, spring*.91, 1,
-              side < 0 ? '#fff8e8' : '#ffa0ba', -s.angle + side*.40, reduced ? Math.PI/2 : 1.34+side*.16);
+            this.put(this.ribbons, loopX, hy+.37, loopZ, spring*1.34*squash, spring*1.02, 1,
+              side < 0 ? '#fff4dc' : '#ff5e96', -s.angle + side*.40, reduced ? Math.PI/2 : 1.34+side*.16);
             if (!reduced) {
               const tangent = s.angle + side*(.56 + turn*.73);
               this.put(this.slashes, loopX + Math.cos(tangent)*spring*.27, hy+.53,
-                loopZ + Math.sin(tangent)*spring*.27, spring*1.46, 1, spring*1.91,
-                side < 0 ? '#ffc9aa' : '#fff1d6', -tangent);
+                loopZ + Math.sin(tangent)*spring*.27, spring*1.65, 1, spring*1.45,
+                side < 0 ? '#ff7aa8' : '#fff1d6', -tangent);
             }
           }
           if (!reduced && this.profile === 'desktop') {
             this.put(this.ribbons, hx-Math.cos(s.angle)*clearance, hy-.22, hz-Math.sin(s.angle)*clearance,
-              spring*.72, spring*.55, 1, '#ffa9b2', -s.angle+.52, 1.20);
+              spring*.86, spring*.68, 1, '#ff78a4', -s.angle+.52, 1.20);
           }
         }
       }
@@ -266,22 +276,22 @@ export class SkillEffects {
         }
       } else if (b.character === 'ember') {
         const surge = 1-Math.pow(1-Math.min(1,b.age/.19), 2);
-        this.put(this.stars, bx, .57, bz, 1.4*life, 1, .95*life, '#ffcf75', -b.direction);
+        this.put(this.stars, bx, .57, bz, 1.1*life, 1, .72*life, '#ff9f38', -b.direction);
         for (const side of [-1, 1]) {
           const edge = b.direction + side*1.72;
-          const offset = .88+surge*.50;
-          this.put(this.slashes, bx+Math.cos(edge)*offset, .86, bz+Math.sin(edge)*offset,
-            2.55*life, 1, 2.5*life, side < 0 ? '#ffd78c' : '#ff7d40', -b.direction+side*.40);
+          const offset = .84+surge*.46;
+          this.put(this.slashes, bx+Math.cos(edge)*offset, .78, bz+Math.sin(edge)*offset,
+            1.75*life, 1, 1.25*life, side < 0 ? '#ffbd48' : '#ff4c18', -b.direction+side*.32);
         }
-        this.put(this.slashes, bx+Math.cos(b.direction)*1.15, .79, bz+Math.sin(b.direction)*1.15,
-          2.75*life, 1, 1.72*life, '#fff1b7', -b.direction);
+        this.put(this.slashes, bx+Math.cos(b.direction)*.95, .74, bz+Math.sin(b.direction)*.95,
+          1.85*life, 1, 1.05*life, '#ffd872', -b.direction);
         if (!reduced) {
           const count = this.profile === 'mobile' ? 3 : 6;
           for (let i = 0; i < count; i++) {
-            const angle = b.direction+(i/(count-1)-.5)*1.9;
-            const distance = .9+surge*(1.1+i%2*.75);
-            this.put(this.slashes, bx+Math.cos(angle)*distance, .45+b.age*.63, bz+Math.sin(angle)*distance,
-              (1.7+i%2*.50)*life, 1, 2.0*life, i%2 ? '#ea573c' : '#ffb95f', -angle+.18);
+            const angle = b.direction+(i/(count-1)-.5)*1.8;
+            const distance = .85+surge*(1.1+i%2*.65);
+            this.put(this.slashes, bx+Math.cos(angle)*distance, .45+b.age*.55, bz+Math.sin(angle)*distance,
+              (1.35+i%2*.35)*life, 1, 1.15*life, i%2 ? '#e63a18' : '#ffa638', -angle+.14);
           }
         }
       } else if (b.character === 'cloud') {
@@ -310,20 +320,20 @@ export class SkillEffects {
       }
     }
     for(const p of arena.projectiles) {
-      // The sphere is the hit radius. All extended artwork streams behind it.
+      // The sphere is the hit radius. Sleek beam trail streams cleanly behind it without floor pinwheels.
       const dx = Math.cos(p.direction), dz = Math.sin(p.direction);
-      this.put(this.cores, p.x, .75, p.z, p.radius, p.radius, p.radius, '#b8f4ff');
-      this.put(this.sparks, p.x, .75+p.radius*.71, p.z,
-        p.radius*.46, p.radius*.45, p.radius*.46, '#eafcff');
-      this.put(this.slashes, p.x-dx*1.73, .76, p.z-dz*1.73, 3.15, 1, 3.45, '#46b5fc', -p.direction);
+      this.put(this.cores, p.x, .75, p.z, p.radius, p.radius, p.radius, '#d6f9ff');
+      this.put(this.sparks, p.x, .75+p.radius*.62, p.z,
+        p.radius*.52, p.radius*.52, p.radius*.52, '#ffffff');
+      this.put(this.slashes, p.x-dx*1.85, .76, p.z-dz*1.85, 3.6, 1, 1.35, '#2ec8ff', -p.direction);
       if (!reduced) {
         const strands = this.profile === 'mobile' ? 2 : 4;
         for (let i = 0; i < strands; i++) {
           const side = i%2 ? 1 : -1;
-          const distance = 1.2+i*.59;
-          const offset = side*(.25+i*.10);
-          this.put(this.slashes, p.x-dx*distance-dz*offset, .83, p.z-dz*distance+dx*offset,
-            2.65-i*.21, 1, 1.55-i*.17, i < 2 ? '#e6fcff' : '#51c9f4', -p.direction+side*.18);
+          const distance = 1.4+i*.68;
+          const offset = side*(.16+i*.06);
+          this.put(this.slashes, p.x-dx*distance-dz*offset, .80, p.z-dz*distance+dx*offset,
+            2.8-i*.24, 1, .95-i*.10, i < 2 ? '#e8fdff' : '#3ac0ff', -p.direction+side*.08);
         }
       }
     }
@@ -379,10 +389,10 @@ export class SkillEffects {
         const drift=mark.style==='petals' ? mark.age*2.1 : 0;
         const x=mark.x+sideX*side*(mark.radius+drift),z=mark.z+sideZ*side*(mark.radius+drift);
         if (mark.style === 'original') {
-          const width = mark.scale * life * 1.7;
-          const length = mark.scale * life * (side === 1 ? 2.9 : 2.1);
+          const width = mark.scale * life * .82;
+          const length = mark.scale * life * (side === 1 ? 2.65 : 1.9);
           this.put(this.slashes, x, .23, z, length, 1, width, side === 1 ? colors[0] : colors[1],
-            -mark.angle + side * .16);
+            -mark.angle + side * .12);
         } else if(mark.style==='petals')
           this.put(this.sparks,x,.4+mark.age,z,.42*mark.scale*life,.08*life,.62*mark.scale*life,side===1?colors[0]:colors[1],-mark.angle+mark.age*3);
         else {

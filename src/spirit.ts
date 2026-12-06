@@ -56,7 +56,7 @@ export class SpiritCinematic {
   private disposed = false;
   constructor(scene: THREE.Scene, profile: DetailProfile = 'desktop') {
     this.profile = profile;
-    const sphere = new THREE.SphereGeometry(1, 32, 24);
+    const sphere = new THREE.SphereGeometry(1, 36, 26);
     const basic = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({color, transparent: true, opacity, depthWrite: false});
     this.shell = new THREE.Mesh(sphere, new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 }, compression:{value:0} },
@@ -82,24 +82,26 @@ export class SpiritCinematic {
           vec3 vn = normalize(viewNormal);
           vec3 vd = normalize(-viewPosition);
           float ndv = clamp(abs(dot(vn, vd)), 0., 1.);
-          float swirlA = sin(dot(p, vec3(6.8, -5.2, 4.9)) - time * 2.1 + 1.4 * cos(p.y * 5.5 + time * 1.1));
-          float swirlB = cos(dot(p, vec3(-7.4, 4.1, 8.2)) + swirlA * 1.35 + time * 1.65);
-          float arc = 1. - smoothstep(.04, .24 + fwidth(swirlB), abs(swirlA * .55 + swirlB * .45));
-          float wisp = smoothstep(-.15, .85, swirlA * .6 + swirlB * .4);
-          float core = pow(ndv, 1.45);
-          float rim = pow(1. - ndv, 2.35);
-          vec3 deepPlasma = vec3(.06, .34, .82);
-          vec3 electricCyan = vec3(.28, .86, 1.0);
-          vec3 whiteHot = vec3(.95, .99, 1.0);
-          vec3 color = mix(deepPlasma, electricCyan, .35 + .45 * core + .20 * wisp);
-          color = mix(color, whiteHot, clamp(core * (.52 + .22 * compression) + arc * .62, 0., 1.));
-          color = mix(color, vec3(.72, .96, 1.0), rim * (.68 + .25 * arc));
+          // Smooth multi-harmonic celestial plasma currents (zero chunky painted bands)
+          float flowA = sin(p.x * 5.2 + p.y * 3.8 - time * 2.4 + 0.9 * cos(p.z * 4.4 + time * 1.4));
+          float flowB = cos(p.z * 6.4 - p.x * 4.2 + flowA * 0.85 + time * 1.9);
+          float flowC = sin((p.y - p.z) * 9.5 + flowB * 0.7 - time * 3.2);
+          float plasma = smoothstep(-0.65, 0.85, flowA * 0.48 + flowB * 0.34 + flowC * 0.18);
+          float filament = pow(1.0 - clamp(abs(flowA * 0.55 + flowC * 0.45), 0.0, 1.0), 5.0);
+          float core = pow(ndv, 1.65);
+          float rim = pow(1.0 - ndv, 2.2);
+          vec3 deepSapphire = vec3(0.03, 0.24, 0.78);
+          vec3 celestialCyan = vec3(0.18, 0.80, 1.0);
+          vec3 iceWhite = vec3(0.94, 0.99, 1.0);
+          vec3 color = mix(deepSapphire, celestialCyan, clamp(0.28 + 0.48 * plasma + 0.32 * core, 0.0, 1.0));
+          color = mix(color, iceWhite, clamp(core * (0.58 + 0.28 * compression) + filament * 0.55, 0.0, 1.0));
+          color = mix(color, vec3(0.62, 0.95, 1.0), rim * (0.76 + 0.24 * filament));
           gl_FragColor = vec4(color, 1.);
         }`,
     }));
     this.shell.name='spirit-orb-surface';
-    this.halo = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({color:'#94dcff',transparent:true,opacity:.16,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.BackSide}));
-    this.halo.scale.setScalar(1.075);
+    this.halo = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({color:'#6cd8ff',transparent:true,opacity:.22,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.BackSide}));
+    this.halo.scale.setScalar(1.14);
     this.orb.add(this.shell,this.halo);
     for (const side of [-1, 1]) {
       const pivot = new THREE.Group(); pivot.position.set(0, .5, side * .8);
@@ -175,6 +177,16 @@ export class SpiritCinematic {
     this.root.visible=false; scene.add(this.root);
   }
   setProfile(profile: DetailProfile) { this.profile = profile; }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.root.visible;
+    const saved = this.root.children.map((c) => ({ o: c, v: c.visible }));
+    this.root.visible = true;
+    for (const c of this.root.children) c.visible = true;
+    try { void renderer.compileAsync(this.root, camera, scene).catch(() => {}); } catch {}
+    this.root.visible = prev;
+    for (const s of saved) s.o.visible = s.v;
+  }
   clear() {
 
     this.root.visible=false; this.cast.clear(); this.cameraBlend.clear(); this.staged.active=false;
@@ -265,9 +277,10 @@ export class SpiritCinematic {
       this.dummy.scale.set(1.2*fade,.65*fade,1.8*fade);this.dummy.rotation.set(blast*2+i,-a,blast);this.dummy.updateMatrix();this.petals.setMatrixAt(i,this.dummy.matrix);
     }
     for(let i=0;i<this.motes.count;i++) {
-      const a=i*2.39996, phase=((reduced ? 0 : t*.65)+i/this.motes.count)%1, r=detonated?10+blast*18:(1-phase)*60;
-      this.dummy.position.set((detonated?impact.x:x)+Math.cos(a)*r,detonated?2+blast*(8+i%6):y*phase,(detonated?impact.z:z)+Math.sin(a)*r);
-      this.dummy.scale.setScalar((.15+(i%3)*.1)*(detonated?fade:1));this.dummy.rotation.set(0,0,0);this.dummy.updateMatrix();this.motes.setMatrixAt(i,this.dummy.matrix);
+      const a=i*2.39996 + (reduced ? 0 : t*.25), phase=((reduced ? 0 : t*.72)+i/this.motes.count)%1, r=detonated?10+blast*18:(1-phase)*(72 + (i%4)*10);
+      this.dummy.position.set((detonated?impact.x:x)+Math.cos(a)*r,detonated?2+blast*(8+i%6):0.8 + y*Math.pow(phase, 0.85),(detonated?impact.z:z)+Math.sin(a)*r);
+      const moteS = (.22+(i%3)*.12)*(detonated?fade:Math.sin(phase*Math.PI));
+      this.dummy.scale.set(moteS, moteS * (detonated ? 1 : 2.1), moteS);this.dummy.rotation.set(0,-a,0);this.dummy.updateMatrix();this.motes.setMatrixAt(i,this.dummy.matrix);
     }
     for(const mesh of [this.cloud,this.petals,this.motes]) mesh.instanceMatrix.needsUpdate=true;
     const gathering = !reduced && t > .14 && t < 2.4;
@@ -294,11 +307,11 @@ export class SpiritCinematic {
           const progress=j/31, offset=(n*32+j)*2;
           const taper=Math.pow(Math.sin(progress*Math.PI),1.1);
           if (gathering) {
-            const angle=i*Math.PI/5+progress*1.85+t*.19;
-            const radius=(1-progress)*(26+(i%3)*5+charge*8);
-            const width=.05+taper*(.65+(i%3)*.20);
+            const angle=i*Math.PI/5+progress*2.25+t*.32;
+            const radius=(1-progress)*(38+(i%3)*7+charge*12);
+            const width=.07+taper*(.78+(i%3)*.22);
             const cx=casterX+Math.cos(angle)*radius, cz=casterZ+Math.sin(angle)*radius;
-            const cy=THREE.MathUtils.lerp(1+(i%3)*2,y,Math.pow(progress,.86));
+            const cy=THREE.MathUtils.lerp(1+(i%3)*2,y,Math.pow(progress,.84));
             positions.setXYZ(offset,cx-Math.sin(angle)*width,cy,cz+Math.cos(angle)*width);
             positions.setXYZ(offset+1,cx+Math.sin(angle)*width,cy,cz-Math.cos(angle)*width);
           } else {

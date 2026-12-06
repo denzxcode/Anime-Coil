@@ -354,7 +354,7 @@ function createSpiritBeamMaterial() {
   });
 }
 
-/** Kairo (Spirit Bomb): Faceted Geodesic Crystal Prism Energy Dome shader. */
+/** Kairo (Spirit Bomb): Smooth Celestial-Blue Layered Plasma Shock Dome (zero faceted 10-sided polygons or square grids!). */
 function createSpiritDomeMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -366,8 +366,10 @@ function createSpiritDomeMaterial() {
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
+      varying vec3 vLocalDir;
       void main() {
         vUv = uv;
+        vLocalDir = normalize(position);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vViewPos = -mv.xyz;
         vNormalView = normalize(normalMatrix * normal);
@@ -380,20 +382,24 @@ function createSpiritDomeMaterial() {
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
+      varying vec3 vLocalDir;
       void main() {
         float life = clamp(uAge / 1.95, 0.0, 1.0);
-        float ndv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-        float fresnel = pow(1.0 - ndv, 1.65);
-        float latticeU = smoothstep(0.86, 0.98, abs(sin(vUv.x * 50.265)));
-        float latticeV = smoothstep(0.86, 0.98, abs(sin(vUv.y * 21.991 - uTime * 3.5)));
-        float grid = clamp(latticeU + latticeV, 0.0, 1.0);
-        float fade = smoothstep(0.0, 0.07, life) * smoothstep(1.0, 0.28, life);
-        vec3 deepBlue = vec3(0.12, 0.56, 1.0);
-        vec3 prismWhite = vec3(0.88, 0.99, 1.0);
-        vec3 col = mix(deepBlue, prismWhite, clamp(fresnel * 0.72 + grid * 0.65, 0.0, 1.0));
-        float alpha = (0.14 + fresnel * 0.62 + grid * 0.42) * fade;
+        float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewPos))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.0);
+        // Smooth flowing celestial plasma ripples & concentric radiant pulse bands
+        float swirl = sin(vLocalDir.x * 7.5 + vLocalDir.z * 6.5 - uTime * 3.8 + sin(vLocalDir.y * 8.0) * 0.9) * 0.5 + 0.5;
+        float harmonic = pow(0.5 + 0.5 * sin(vLocalDir.y * 18.0 - uTime * 9.5), 4.0);
+        float baseRim = smoothstep(0.0, 0.14, vLocalDir.y) * smoothstep(0.38, 0.02, vLocalDir.y);
+        float fade = smoothstep(0.0, 0.06, life) * smoothstep(1.0, 0.25, life);
+        vec3 deepCobalt = vec3(0.06, 0.36, 0.95);
+        vec3 celestialCyan = vec3(0.24, 0.86, 1.0);
+        vec3 radiantWhite = vec3(0.92, 0.99, 1.0);
+        vec3 col = mix(deepCobalt, celestialCyan, clamp(swirl * 0.65 + fresnel * 0.45, 0.0, 1.0));
+        col = mix(col, radiantWhite, clamp(fresnel * 0.78 + harmonic * 0.48 + baseRim * 0.65, 0.0, 1.0));
+        float alpha = (0.08 + fresnel * 0.68 + harmonic * 0.22 + baseRim * 0.42) * fade;
         if (alpha < 0.015) discard;
-        gl_FragColor = vec4(col * 1.38, clamp(alpha, 0.0, 0.9));
+        gl_FragColor = vec4(col * 1.28, clamp(alpha, 0.0, 0.86));
       }
     `,
   });
@@ -478,13 +484,16 @@ function createVolumetricCoreMaterial() {
           col = mix(deep, cyan * 1.38, smoothstep(0.2, 0.6, band));
           col = mix(col, core * 1.65, smoothstep(0.62, 0.92, band));
         } else if (uKind < 2.5) {
-          // Pomu (Skybreaker): Blinding manga flash -> smooth billowing ivory/crimson comic impact clouds
-          vec3 shadow = vec3(0.76, 0.68, 0.66);
-          vec3 cream = vec3(1.0, 0.97, 0.90);
-          vec3 crimson = vec3(0.96, 0.20, 0.28);
-          col = turb > 0.50 ? cream : shadow;
-          col = mix(col, crimson * 1.35, fresnel * heat * 0.8);
-          if (ndv < 0.20) col = vec3(0.08, 0.05, 0.10);
+          // Pomu (Skybreaker): High-contrast obsidian-crimson Haki implosion core + cel shock-dust contour (zero camo!)
+          vec3 inkCore = vec3(0.05, 0.025, 0.06);
+          vec3 crimsonHaki = vec3(0.95, 0.10, 0.22);
+          vec3 ivoryDust = vec3(0.96, 0.92, 0.88);
+          vec3 shadowDust = vec3(0.32, 0.24, 0.34);
+          float dustBand = step(0.52, ndv * 0.65 + turb * 0.35);
+          col = mix(shadowDust, ivoryDust, dustBand * (1.0 - heat * 0.45));
+          col = mix(col, crimsonHaki * 1.4, smoothstep(0.28, 0.72, fresnel) * (0.45 + 0.55 * heat));
+          col = mix(col, inkCore, smoothstep(0.68, 0.90, fresnel) * 0.92);
+          alpha = fade * (0.72 + fresnel * 0.28);
         } else {
           // Shiro (Hollow Purple): Pitch-black void singularity ringed by blazing violet-magenta lensing
           vec3 blackVoid = vec3(0.012, 0.004, 0.028);
@@ -553,13 +562,13 @@ function createSkybreakerCloudMaterial() {
   });
 }
 
-/** Pomu (Skybreaker): High-contrast manga shock cone & 3D comic starburst shader. */
-function createSkybreakerBurstMaterial(tintHex: string) {
+/** Pomu (Skybreaker): Bold Cel-Shaded Concentric Haki Impact Rings & Shock Collar (ZERO flat MS-Paint triangles!). */
+function createSkybreakerRingMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { uAge: { value: 0 }, uTint: { value: new THREE.Color(tintHex) } },
+    uniforms: { uAge: { value: 0 }, uTime: { value: 0 } },
     vertexShader: `
       varying vec2 vUv;
       void main() {
@@ -569,15 +578,81 @@ function createSkybreakerBurstMaterial(tintHex: string) {
     `,
     fragmentShader: `
       uniform float uAge;
-      uniform vec3 uTint;
+      uniform float uTime;
       varying vec2 vUv;
       void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+        float ang = atan(p.y, p.x);
         float life = clamp(uAge / 1.55, 0.0, 1.0);
-        float inkBand = step(0.82, vUv.y) * 0.85;
-        vec3 col = mix(uTint, vec3(0.08, 0.05, 0.10), inkBand);
-        float alpha = smoothstep(0.0, 0.05, life) * (1.0 - life) * (1.0 - life * 0.4) * 0.92;
+        float fade = smoothstep(0.0, 0.05, life) * (1.0 - smoothstep(0.35, 1.0, life));
+
+        // Concentric crisp cel-shaded shock rings + bold black ink borders + radial Conqueror's Haki streaks
+        float wobble = 0.016 * sin(ang * 12.0 + uTime * 3.0);
+        float wr = r + wobble;
+        float outerInk = smoothstep(0.99, 0.96, wr) * smoothstep(0.86, 0.89, wr);
+        float crimsonRing = smoothstep(0.95, 0.92, wr) * smoothstep(0.78, 0.82, wr);
+        float innerIvory = smoothstep(0.68, 0.65, wr) * smoothstep(0.56, 0.60, wr);
+        float innerInk = smoothstep(0.70, 0.67, wr) * smoothstep(0.64, 0.66, wr);
+        float streaks = pow(0.5 + 0.5 * cos(ang * 16.0 - uTime * 2.0), 8.0) * smoothstep(0.45, 0.78, wr) * smoothstep(0.96, 0.82, wr);
+
+        vec3 ink = vec3(0.04, 0.02, 0.05);
+        vec3 crimson = vec3(0.94, 0.11, 0.22);
+        vec3 ivory = vec3(0.99, 0.94, 0.88);
+
+        vec3 col = crimson;
+        col = mix(col, ivory, clamp(innerIvory * 0.95 + streaks * 0.7, 0.0, 1.0));
+        col = mix(col, ink, clamp(outerInk * 0.92 + innerInk * 0.88, 0.0, 1.0));
+        float alpha = clamp(max(max(outerInk, crimsonRing * 0.92), max(innerIvory * 0.85, max(innerInk * 0.88, streaks * 0.75))), 0.0, 0.94) * fade;
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/** Pomu (Skybreaker): Sleek Cel-Shaded Haki Pressure Column (replaces flat beige jagged crown). */
+function createSkybreakerPillarMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { uAge: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uAge;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        float life = clamp(uAge / 1.45, 0.0, 1.0);
+        float ndv = clamp(abs(dot(normalize(vNormalV), normalize(vViewPos))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 1.7);
+        float streaks = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + uTime * 8.0), 4.0);
+        float vMask = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
+        float fade = smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.32, 1.0, life));
+
+        vec3 ink = vec3(0.05, 0.02, 0.06);
+        vec3 crimson = vec3(0.92, 0.10, 0.22);
+        vec3 ivory = vec3(1.0, 0.93, 0.88);
+        vec3 col = mix(crimson, ivory, streaks * 0.72);
+        col = mix(col, ink, smoothstep(0.58, 0.84, fresnel) * 0.9);
+        float alpha = (0.28 + fresnel * 0.62 + streaks * 0.35) * vMask * fade;
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
       }
     `,
   });
@@ -698,19 +773,19 @@ export class UltimateAftermath {
   private tailPlumeMat = createNineTailPlumeMaterial();
   private tailPlumePool: THREE.InstancedMesh;
 
-  // Kairo (Spirit Bomb) unique meshes
-  private spiritBeamGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.2, 3.4, 38, 16, 8, true);
+  // Kairo (Spirit Bomb) unique high-segment smooth celestial meshes
+  private spiritBeamGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.1, 3.2, 42, 28, 6, true);
   private spiritBeamOwnsGeo = true;
   private spiritBeamMat = createSpiritBeamMaterial();
   private spiritBeamMesh: THREE.Mesh;
 
-  private spiritDomeGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  private spiritDomeGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.5);
   private spiritDomeOwnsGeo = true;
   private spiritDomeMat = createSpiritDomeMaterial();
   private spiritDomeMesh: THREE.Mesh;
 
-  // Silky high-subdivision volumetric fBM-displaced fireball/plasma/cloud/void core + 24 crackling 3D lightning bolts!
-  private volumetricCoreGeo = new THREE.SphereGeometry(1.0, 44, 32);
+  // Optimized smooth volumetric fBM-displaced core (24x16 = 768 tris vs old 2,816 tris) + crackling 3D lightning arcs
+  private volumetricCoreGeo = new THREE.SphereGeometry(1.0, 24, 16);
   private volumetricCoreMat = createVolumetricCoreMaterial();
   private volumetricCoreMesh: THREE.Mesh;
 
@@ -728,24 +803,24 @@ export class UltimateAftermath {
   private lightningLines: THREE.LineSegments;
   private lightningClock = 0;
 
-  // Pomu (Skybreaker) unique meshes — smooth high-res fBM displaced torus cloud ring (NO blocky facets!)
-  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.84, 0.28, 18, 48);
+  // Pomu (Skybreaker) unique meshes — smooth cel-shaded shock-dust torus + concentric Haki rings + pressure column
+  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.84, 0.24, 12, 32);
   private skyCloudOwnsGeo = true;
   private skyCloudMat = createSkybreakerCloudMaterial();
   private skyCloudMesh: THREE.Mesh;
 
-  private skyConeGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.1, 0.25, 1.0, 16, 6, true);
+  private skyConeGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.15, 0.35, 1.0, 28, 4, true);
   private skyConeOwnsGeo = true;
-  private skyConeMat = createSkybreakerBurstMaterial('#fff5e0');
+  private skyConeMat = createSkybreakerPillarMaterial();
   private skyConeMesh: THREE.Mesh;
 
-  private skyBurstGeo: THREE.BufferGeometry = new THREE.RingGeometry(0.42, 1.02, 16);
+  private skyBurstGeo: THREE.BufferGeometry = new THREE.PlaneGeometry(2.0, 2.0);
   private skyBurstOwnsGeo = true;
-  private skyBurstMat = createSkybreakerBurstMaterial('#e82d3f');
+  private skyBurstMat = createSkybreakerRingMaterial();
   private skyBurstMesh: THREE.Mesh;
 
   // Shiro (Hollow Purple) unique meshes
-  private purpleHorizonGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 18, 12);
+  private purpleHorizonGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 24, 16);
   private purpleHorizonOwnsGeo = true;
   private purpleHorizonMat = createPurpleHorizonMaterial();
   private purpleHorizonMesh: THREE.Mesh;
@@ -759,7 +834,7 @@ export class UltimateAftermath {
   private sakugaKind: CinematicKind = 'fox';
   private sakugaOrigin = new THREE.Vector3();
 
-  private plumeGeo = new THREE.IcosahedronGeometry(0.95, 1);
+  private plumeGeo = new THREE.IcosahedronGeometry(0.95, 0);
   private plumeMat = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     transparent: true,
@@ -778,8 +853,8 @@ export class UltimateAftermath {
   private debrisPool: THREE.InstancedMesh;
   private debris: DebrisChunk[] = [];
 
-  private readonly maxPlumes = 96;
-  private readonly maxDebris = 48;
+  private readonly maxPlumes = 48;
+  private readonly maxDebris = 32;
 
   constructor(scene?: THREE.Scene) {
     this.group.name = 'ultimate-aftermath';
@@ -869,12 +944,14 @@ export class UltimateAftermath {
 
     this.plumePool = new THREE.InstancedMesh(this.plumeGeo, this.plumeMat, this.maxPlumes);
     this.plumePool.count = 0;
+    this.plumePool.visible = false;
     this.plumePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.plumePool.frustumCulled = false;
     this.group.add(this.plumePool);
 
     this.debrisPool = new THREE.InstancedMesh(this.defaultDebrisGeo, this.debrisMat, this.maxDebris);
     this.debrisPool.count = 0;
+    this.debrisPool.visible = false;
     this.debrisPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.debrisPool.frustumCulled = false;
     this.group.add(this.debrisPool);
@@ -908,32 +985,9 @@ export class UltimateAftermath {
       this.tailPlumePool.geometry = this.tailPlumeGeo;
     }
     if (meshes.yutaponSlab) this.foxDebrisGeo = meshes.yutaponSlab;
-    if (meshes.spiritBeam && meshes.spiritBeam !== this.spiritBeamGeo) {
-      if (this.spiritBeamOwnsGeo) this.spiritBeamGeo.dispose();
-      this.spiritBeamGeo = meshes.spiritBeam;
-      this.spiritBeamOwnsGeo = false;
-      this.spiritBeamMesh.geometry = this.spiritBeamGeo;
-    }
-    if (meshes.spiritPrismDome && meshes.spiritPrismDome !== this.spiritDomeGeo) {
-      if (this.spiritDomeOwnsGeo) this.spiritDomeGeo.dispose();
-      this.spiritDomeGeo = meshes.spiritPrismDome;
-      this.spiritDomeOwnsGeo = false;
-      this.spiritDomeMesh.geometry = this.spiritDomeGeo;
-    }
+    // Keep high-segment procedural celestial plasma dome & smooth beam for Kairo (eliminates faceted 10-sided GLB dome!)
     if (meshes.spiritShard) this.spiritShardGeo = meshes.spiritShard;
-    // Keep our high-subdivision fBM-displaced torus for Skybreaker's cloud ring (smoother & cleaner than low-poly spheres!)
-    if (meshes.skybreakerShockCone && meshes.skybreakerShockCone !== this.skyConeGeo) {
-      if (this.skyConeOwnsGeo) this.skyConeGeo.dispose();
-      this.skyConeGeo = meshes.skybreakerShockCone;
-      this.skyConeOwnsGeo = false;
-      this.skyConeMesh.geometry = this.skyConeGeo;
-    }
-    if (meshes.skybreakerStarburst && meshes.skybreakerStarburst !== this.skyBurstGeo) {
-      if (this.skyBurstOwnsGeo) this.skyBurstGeo.dispose();
-      this.skyBurstGeo = meshes.skybreakerStarburst;
-      this.skyBurstOwnsGeo = false;
-      this.skyBurstMesh.geometry = this.skyBurstGeo;
-    }
+    // Keep smooth procedural cel-shaded shock-dust torus, Haki pressure column, and concentric shock rings for Pomu (eliminates jagged GLB triangles!)
     if (meshes.purpleEventHorizon && meshes.purpleEventHorizon !== this.purpleHorizonGeo) {
       if (this.purpleHorizonOwnsGeo) this.purpleHorizonGeo.dispose();
       this.purpleHorizonGeo = meshes.purpleEventHorizon;
@@ -947,6 +1001,33 @@ export class UltimateAftermath {
       this.purpleRiftMesh.geometry = this.purpleRiftGeo;
     }
     if (meshes.purpleGlassShard) this.purpleShardGeo = meshes.purpleGlassShard;
+  }
+
+  /** Pre-compiles every aftermath & detonation shader program up front to eliminate first-cast compile hitch. */
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    const prevVis = this.group.visible;
+    const saved: Array<{ o: THREE.Object3D; v: boolean; c?: number }> = [];
+    for (const child of this.group.children) {
+      if (child instanceof THREE.InstancedMesh) {
+        saved.push({ o: child, v: child.visible, c: child.count });
+        child.visible = true;
+        child.count = 1;
+      } else {
+        saved.push({ o: child, v: child.visible });
+        child.visible = true;
+      }
+    }
+    this.group.visible = true;
+    try {
+      void renderer.compileAsync(this.group, camera, scene).catch(() => {});
+    } catch {
+      // Headless / mock renderers ignore compileAsync.
+    }
+    this.group.visible = prevVis;
+    for (const s of saved) {
+      s.o.visible = s.v;
+      if (s.o instanceof THREE.InstancedMesh && s.c !== undefined) s.o.count = s.c;
+    }
   }
 
   private hideAllBlastMeshes() {
@@ -1030,7 +1111,7 @@ export class UltimateAftermath {
     this.lightningMat.color.set(
       kind === 'fox' ? '#ffdf6e'
       : kind === 'spirit' ? '#70f4ff'
-      : kind === 'skybreaker' ? '#fff3d1'
+      : kind === 'skybreaker' ? '#ff1f3d'
       : '#d56bff',
     );
     this.lightningMat.opacity = 0.96;
@@ -1248,30 +1329,33 @@ export class UltimateAftermath {
         const sR = 12.0 + Math.pow(sLife, 0.5) * 116.0;
         this.shockMesh.scale.set(sR, (1.0 - sLife * 0.5) * 18.0, sR);
       } else if (this.sakugaKind === 'skybreaker') {
-        // --- POMU: Cel-Shaded Manga Cloud-Billow Crown + Upward Pleated Slam Shock Cone + 3D Comic Starburst ---
+        // --- POMU: Cel-Shaded Shock-Dust Ring + Sleek Crimson-Ink Pressure Column + Concentric Haki Rings ---
         this.skyCloudMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.skyCloudMat.uniforms.uAge.value = this.sakugaAge;
         this.skyConeMat.uniforms.uAge.value = this.sakugaAge;
+        this.skyConeMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.skyBurstMat.uniforms.uAge.value = this.sakugaAge;
+        this.skyBurstMat.uniforms.uTime.value = reducedMotion ? 0 : time;
 
         const cLife = Math.min(1, this.sakugaAge / 2.25);
         this.skyCloudMesh.visible = cLife < 1;
-        const cloudR = 12.0 + Math.pow(cLife, 0.46) * 86.0;
-        const cloudH = 14.0 + Math.sin(cLife * Math.PI) * 28.0;
+        const cloudR = 12.0 + Math.pow(cLife, 0.46) * 84.0;
+        const cloudH = 12.0 + Math.sin(cLife * Math.PI) * 22.0;
         this.skyCloudMesh.scale.set(cloudR, cloudH, cloudR);
         this.skyCloudMesh.rotation.y = reducedMotion ? 0 : cLife * 0.35;
 
-        const bLife = Math.min(1, this.sakugaAge / 1.55);
+        const bLife = Math.min(1, this.sakugaAge / 1.45);
         this.skyConeMesh.visible = bLife < 1;
-        const coneR = 8.0 + Math.pow(bLife, 0.5) * 34.0;
-        const coneH = 12.0 + Math.pow(bLife, 0.45) * 44.0;
+        const coneR = 7.5 + Math.pow(bLife, 0.5) * 28.0;
+        const coneH = 10.0 + Math.pow(bLife, 0.45) * 34.0;
         this.skyConeMesh.scale.set(coneR, coneH, coneR);
         this.skyConeMesh.rotation.y = reducedMotion ? 0 : time * 1.4;
 
-        this.skyBurstMesh.visible = bLife < 1;
-        const burstR = 14.0 + Math.pow(bLife, 0.42) * 76.0;
-        this.skyBurstMesh.scale.set(burstR, 10.0 * (1 - bLife * 0.4), burstR);
-        this.skyBurstMesh.rotation.y = reducedMotion ? 0 : -bLife * 0.4;
+        const ringLife = Math.min(1, this.sakugaAge / 1.55);
+        this.skyBurstMesh.visible = ringLife < 1;
+        const burstR = 14.0 + Math.pow(ringLife, 0.44) * 86.0;
+        this.skyBurstMesh.scale.set(burstR, 1.0, burstR);
+        this.skyBurstMesh.rotation.y = reducedMotion ? 0 : -ringLife * 0.35;
       } else {
         // --- SHIRO: Gravitational Black-Hole Implosion -> 126u Jagged Reality-Erasure Space Rift ---
         this.purpleHorizonMat.uniforms.uTime.value = reducedMotion ? 0 : time;
@@ -1352,6 +1436,7 @@ export class UltimateAftermath {
       pCount++;
     }
     this.plumePool.count = pCount;
+    this.plumePool.visible = pCount > 0;
     if (pCount > 0) {
       this.plumePool.instanceMatrix.needsUpdate = true;
       if (this.plumePool.instanceColor) this.plumePool.instanceColor.needsUpdate = true;
@@ -1397,6 +1482,7 @@ export class UltimateAftermath {
       dCount++;
     }
     this.debrisPool.count = dCount;
+    this.debrisPool.visible = dCount > 0;
     if (dCount > 0) {
       this.debrisPool.instanceMatrix.needsUpdate = true;
       if (this.debrisPool.instanceColor) this.debrisPool.instanceColor.needsUpdate = true;
@@ -1411,8 +1497,8 @@ export class UltimateAftermath {
     for (const c of this.craters) { c.active = false; c.mesh.visible = false; }
     this.sakugaAge = -1;
     this.hideAllBlastMeshes();
-    this.plumes.length = 0; this.plumePool.count = 0;
-    this.debris.length = 0; this.debrisPool.count = 0;
+    this.plumes.length = 0; this.plumePool.count = 0; this.plumePool.visible = false;
+    this.debris.length = 0; this.debrisPool.count = 0; this.debrisPool.visible = false;
   }
 
   dispose() {

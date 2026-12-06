@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Arena, CHARACTERS, HEAD_HIT_RADIUS, KI_RADIUS, KI_RANGE, VEIL_RADIUS } from '../src/simulation.ts';
 import { SkillEffects, SKILL_BURST_LIMIT, SKILL_TRAIL_LIMIT } from '../src/skill-effects.ts';
+import { AbilityVfx2 } from '../src/ability-vfx-2.ts';
+import { FoxUltimateVfx } from '../src/fox-ultimate-vfx.ts';
+import { UltimateAftermath } from '../src/ultimate-aftermath.ts';
+import { PurpleCinematic } from '../src/purple.ts';
 import { SkybreakerCinematic } from '../src/skybreaker.ts';
 import { headClearance, renderAnchor } from '../src/vfx-anchors.ts';
 import { impactStarGeometry, ruptureSheetGeometry, spectralFistGeometry, spiritTailGeometry, taperedSlashGeometry } from '../src/vfx-geometry.ts';
@@ -244,4 +248,100 @@ test('pickup and death accents remain distinct, bounded, and respect reduced mot
     assert.equal(sparks.count, 0);
     effects.dispose();
   }
+});
+
+test('FoxUltimateVfx consolidates detonation into <=7 instanced draws and clears cleanly', () => {
+  const fx = new FoxUltimateVfx();
+  fx.trigger(12, -8);
+  fx.update(0.18, false);
+  let visibleDraws = 0;
+  fx.group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.visible) return;
+    if (o instanceof THREE.InstancedMesh && o.count === 0) return;
+    visibleDraws++;
+  });
+  assert.ok(visibleDraws >= 5 && visibleDraws <= 7, `expected 5..7 consolidated draws, got ${visibleDraws}`);
+  assert.equal(fx.getFlipbookQuality(), '8x8-2048');
+  fx.setFlipbookQuality('6x6-1024');
+  assert.equal(fx.getFlipbookQuality(), '6x6-1024');
+  fx.clear();
+  assert.equal(fx.group.visible, false);
+  assert.equal(fx.isActive(), false);
+  fx.dispose();
+});
+
+test('AbilityVfx2 hides during ultimates, renders Pomu whip-ring & Shiro volumetric dome, and pools hit-confirm sparks', () => {
+  const vfx = new AbilityVfx2();
+  const anchors = new Map();
+
+  // Pomu Elastic Twist shows dedicated stretching whip-arc ring
+  const pomu = new Arena('cloud', () => 0.5, 1, 0);
+  pomu.activate(pomu.player);
+  vfx.ingest(pomu.events);
+  vfx.update(pomu, 0.2, 0.016, false, anchors);
+  const whipRing = vfx.group.getObjectByName('pomu-elastic-whip-ring');
+  assert.ok(whipRing && whipRing.visible, 'Pomu whip-arc ring should be visible when active');
+
+  // Shiro Infinity Veil shows 3D translucent volumetric spatial dome
+  const shiro = new Arena('eclipse', () => 0.5, 1, 0);
+  shiro.activate(shiro.player);
+  vfx.ingest(shiro.events);
+  vfx.update(shiro, 0.4, 0.016, false, anchors);
+  const veilDome = vfx.group.getObjectByName('shiro-veil-spatial-dome');
+  assert.ok(veilDome && veilDome.visible, 'Shiro volumetric spatial dome should be visible when active');
+
+  // Hit-confirm elimination & ki-impact events use existing pools without extra draw calls
+  const childCountBefore = vfx.group.children.length;
+  vfx.ingest([
+    { type: 'player-elimination', id: 2, x: 5, z: -3, intensity: 1.3 },
+    { type: 'ki-impact', id: 0, targetId: 2, x: 6, z: -2, direction: 0.4, intensity: 1.2, knockbackStrength: 1.6 },
+  ]);
+  vfx.update(shiro, 0.5, 0.016, false, anchors);
+  assert.equal(vfx.group.children.length, childCountBefore);
+
+  // Hides cleanly during ultimates (0 stray draws!)
+  shiro.activateNuke(shiro.player);
+  vfx.update(shiro, 0.6, 0.016, false, anchors);
+  assert.equal(vfx.group.visible, false);
+  vfx.dispose();
+});
+
+test('PurpleCinematic makes both Azure Blue and Reversal Red prominently visible during t=0.4-1.2s buildup', () => {
+  const scene = new THREE.Scene();
+  const purple = new PurpleCinematic(scene, 'desktop');
+  const arena = new Arena('eclipse', () => 0.5, 0, 0);
+  const camera = new THREE.PerspectiveCamera(43, 16 / 9, 0.1, 600);
+  arena.activateNuke(arena.player);
+  for (const t of [0.45, 1.2]) {
+    arena.cinematic!.time = t;
+    camera.position.set(0, 48, 27);
+    camera.lookAt(0, 0, 0);
+    purple.update(arena, camera, false);
+    const blue = purple.group.getObjectByName('purple-blue-attraction') as THREE.Mesh;
+    const red = purple.group.getObjectByName('purple-red-repulsion') as THREE.Mesh;
+    assert.ok(blue.visible && red.visible, `both Blue and Red must be visible at t=${t}`);
+    assert.ok(blue.scale.x >= 2.2 && red.scale.x >= 2.0, `orbs should be bold at t=${t}`);
+  }
+  purple.dispose();
+});
+
+test('UltimateAftermath hides empty pools and keeps smooth celestial Spirit dome even after setSakugaMeshes', () => {
+  const aftermath = new UltimateAftermath();
+  const lowPolyDome = new THREE.SphereGeometry(1, 10, 5);
+  aftermath.setSakugaMeshes({ spiritPrismDome: lowPolyDome });
+  aftermath.trigger('spirit', 0, 0, false);
+  aftermath.update(0.2, 0.1, false, false);
+  let maxSphereVerts = 0;
+  aftermath.group.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.visible && o.geometry instanceof THREE.SphereGeometry) {
+      maxSphereVerts = Math.max(maxSphereVerts, o.geometry.getAttribute('position').count);
+    }
+  });
+  assert.ok(maxSphereVerts > lowPolyDome.getAttribute('position').count, 'Spirit dome keeps smooth high-segment geometry');
+  aftermath.clear();
+  aftermath.group.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) assert.equal(o.visible, false, 'empty instanced pools stay hidden');
+  });
+  lowPolyDome.dispose();
+  aftermath.dispose();
 });

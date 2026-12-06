@@ -94,7 +94,7 @@ export class FoxCinematic {
         viewPosition = viewPoint.xyz;
         gl_Position = projectionMatrix * viewPoint;
       }`;
-    this.orb = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
+    this.orb = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 }, alpha: { value: 1 }, pressure: { value: 0 } }, transparent: true, depthWrite: true,
       vertexShader: bombVertex,
       fragmentShader: `
@@ -114,22 +114,23 @@ export class FoxCinematic {
         }
         void main() {
           vec3 p = normalize(surfacePoint);
-          float shift = time * .31;
-          float mass = noise3(p * 2.9 + vec3(shift, -.7 * shift, .4 * shift));
-          float warp = noise3(p * 6.1 + vec3(1.25 * mass, shift, -.8 * shift));
-          float fold = sin(dot(p, vec3(12.4, 8.6, 6.9)) + 4.3 * mass + 2.7 * warp - time * .82);
-          float cut = sin(dot(p, vec3(-8.2, 12.3, 9.8)) + 2.9 * warp + time * .32);
+          float shift = time * .48;
+          float mass = noise3(p * 3.1 + vec3(shift, -.7 * shift, .4 * shift));
+          float warp = noise3(p * 6.4 + vec3(1.3 * mass, shift, -.8 * shift));
+          float fold = sin(dot(p, vec3(12.4, 8.6, 6.9)) + 4.3 * mass + 2.7 * warp - time * 1.35);
+          float cut = sin(dot(p, vec3(-8.2, 12.3, 9.8)) + 2.9 * warp + time * .52);
           float fracture = abs(fold * .64 + cut * .36);
-          float cavity = smoothstep(.36, .65, mass + warp * .24);
-          float fissure = (1. - smoothstep(.035, .13 + fwidth(fracture), fracture)) * cavity;
-          float heat = (1. - smoothstep(.05, .34, fracture)) * cavity;
+          float cavity = smoothstep(.32, .64, mass + warp * .26);
+          float fissure = (1. - smoothstep(.03, .12 + fwidth(fracture), fracture)) * cavity;
+          float heat = (1. - smoothstep(.05, .32, fracture)) * cavity;
           float face = abs(dot(normalize(viewNormal), normalize(viewPosition)));
-          float collar = pow(1. - face, 3.);
-          float chippedRim = collar * smoothstep(.22, .78, warp + .17 * cut);
-          vec3 color = mix(vec3(.027, .011, .062), vec3(.20, .068, .36), mass * mass);
-          color = mix(color, vec3(.46, .12, .75), heat * (.43 + .14 * pressure));
-          color = mix(color, vec3(.98, .39, .86), fissure * (.59 + .20 * pressure));
-          color = mix(color, vec3(.69, .31, .99), chippedRim * .72);
+          float collar = pow(1. - face, 2.8);
+          float chippedRim = collar * smoothstep(.20, .76, warp + .18 * cut);
+          // Dense crimson-obsidian bijuudama core with blazing gold chakra fractures
+          vec3 color = mix(vec3(.045, .008, .016), vec3(.28, .032, .024), mass * mass);
+          color = mix(color, vec3(.92, .22, .04), heat * (.52 + .24 * pressure));
+          color = mix(color, vec3(1.0, .86, .34), fissure * (.68 + .26 * pressure));
+          color = mix(color, vec3(1.0, .42, .10), chippedRim * (.78 + .22 * pressure));
           gl_FragColor = vec4(color, alpha);
         }`,
     }));
@@ -147,16 +148,16 @@ export class FoxCinematic {
         varying vec3 viewNormal;
         void main() {
           vec3 p = normalize(surfacePoint);
-          float ridge = sin(dot(p, vec3(19.1, 13.7, 8.2)) - time * 1.2 + 1.4 * sin(p.z * 13.6));
-          float braid = sin(dot(p, vec3(-12.3, 9.4, 16.8)) + time * .78);
-          float arc = 1. - smoothstep(.12, .62, abs(ridge * .7 + braid * .3));
-          float rim = pow(1. - abs(dot(normalize(viewNormal), normalize(viewPosition))), 3.4);
-          vec3 ink = mix(vec3(.30, .12, .92), vec3(.98, .38, .91), arc);
-          gl_FragColor = vec4(ink, alpha * rim * (.27 + .73 * arc));
+          float ridge = sin(dot(p, vec3(19.1, 13.7, 8.2)) - time * 1.6 + 1.4 * sin(p.z * 13.6));
+          float braid = sin(dot(p, vec3(-12.3, 9.4, 16.8)) + time * 1.05);
+          float arc = 1. - smoothstep(.10, .58, abs(ridge * .7 + braid * .3));
+          float rim = pow(1. - abs(dot(normalize(viewNormal), normalize(viewPosition))), 3.1);
+          vec3 ink = mix(vec3(.92, .16, .04), vec3(1.0, .86, .38), arc);
+          gl_FragColor = vec4(ink, alpha * rim * (.32 + .68 * arc));
         }`,
     }));
     this.shell.name = 'fox-bomb-shell';
-    this.wake = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 12, 7, true), new THREE.ShaderMaterial({
+    this.wake = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 12, 6, true), new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 }, alpha: { value: 0 } }, transparent: true, depthWrite: false,
       side: THREE.DoubleSide, forceSinglePass: true,
       vertexShader: `
@@ -176,32 +177,32 @@ export class FoxCinematic {
         void main() {
           float downwind = 1. - trailUv.y;
           float twist = trailUv.x * 6.283185 + downwind * 4.3;
-          float ripples = sin(twist * 5. - downwind * 9. - time * 12.);
-          float filaments = sin(twist * 9. + downwind * 10. - time * 17.);
+          float ripples = sin(twist * 5. - downwind * 9. - time * 14.);
+          float filaments = sin(twist * 9. + downwind * 10. - time * 19.);
           float ribbon = smoothstep(.02, .65, ripples * .67 + .33 * filaments);
           float envelope = smoothstep(.12, .27, downwind) * (1. - smoothstep(.53, 1., downwind));
-          vec3 color = mix(vec3(.11, .033, .31), vec3(.80, .26, .94), ribbon);
-          gl_FragColor = vec4(color, alpha * envelope * (.25 + .75 * ribbon));
+          vec3 color = mix(vec3(.65, .08, .02), vec3(1.0, .82, .28), ribbon);
+          gl_FragColor = vec4(color, alpha * envelope * (.28 + .72 * ribbon));
         }`,
     }));
     this.wake.name = 'fox-chakra-wake';
     this.flames = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2, 5), glow('#ffffff', .66), 16);
     this.flames.frustumCulled=false;this.flames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (let i=0;i<16;i++) this.flames.setColorAt(i,new THREE.Color(['#c29be8','#895cc2','#513d7b','#a375d1'][i%4]));
-    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),glow('#514859',.42),30);
-    this.fragments = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1),glow('#a982e3',.7),30);
+    for (let i=0;i<16;i++) this.flames.setColorAt(i,new THREE.Color(['#ffdf78','#ff621c','#b81808','#ffa032'][i%4]));
+    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),glow('#2b181f',.48),30);
+    this.fragments = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1),glow('#ff7b28',.78),30);
     for (const mesh of [this.smoke,this.fragments]) { mesh.frustumCulled=false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
     for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, .025, 5, 72), glow(i === 1 ? '#665080' : '#b497da'));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, .028, 5, 56), glow(i === 1 ? '#b81e0a' : '#ffbd4a'));
       ring.rotation.x = -Math.PI / 2; this.rings.push(ring); this.group.add(ring);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(48 * 6), 3));
-    this.ribbons = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({color: '#ba8cef', transparent: true, opacity: .7}));
+    this.ribbons = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({color: '#ffaa38', transparent: true, opacity: .78}));
     this.ribbons.frustumCulled = false;
     const points = new THREE.BufferGeometry();
     points.setAttribute('position', new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
-    this.embers = new THREE.Points(points, new THREE.PointsMaterial({color:'#c493f0', size:.5, transparent:true, depthWrite:false}));
+    this.embers = new THREE.Points(points, new THREE.PointsMaterial({color:'#ffd064', size:.55, transparent:true, depthWrite:false}));
     this.embers.frustumCulled = false;
     // 04a Panel 3: Razor-sharp 4-point white-gold Dead Silence Singularity Star (3.15s-3.35s)
     this.singularityStar = new THREE.Mesh(
@@ -275,6 +276,16 @@ export class FoxCinematic {
     this.singularityStar.material.uniforms.time.value = this.singularityStar.material.uniforms.alpha.value = 0;
     this.staged.muzzle.set(0,0,0); this.staged.bombCenter.set(0,0,0); this.staged.firingDirection.set(0,0,0);
     this.staged.cameraFocus.set(0,0,0); this.staged.summonBounds.min.set(0,0,0); this.staged.summonBounds.max.set(0,0,0);
+  }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.group.children.map((c) => ({ o: c, v: c.visible }));
+    this.group.visible = true;
+    for (const c of this.group.children) c.visible = true;
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) s.o.visible = s.v;
   }
   update(arena: Arena | undefined, camera: THREE.PerspectiveCamera, menu: boolean, reduced = false, cinematicCamera = true, visual?: Readonly<UltimateVisualFrame>) {
     const shot = !menu && arena?.player.alive && arena.state !== 'over' && arena.cinematic;
@@ -415,8 +426,8 @@ export class FoxCinematic {
     const lineCount = reduced || (visual?.managed&&shot.detonated) ? 0 : tailAftermath ? this.profile === 'mobile' ? 18 : 36 : this.profile === 'mobile' ? 24 : 48;
     this.ribbons.geometry.setDrawRange(0, lineCount * 2);
     const gathering = t > .9 && t < 2.5;
-    this.ribbons.material.color.setHex(shot.detonated ? 0xffa731 : 0xe396ff);
-    this.embers.material.color.setHex(shot.detonated ? 0xffa22c : gathering ? 0xdda2ff : 0xffda96);
+    this.ribbons.material.color.setHex(shot.detonated ? 0xff7e24 : 0xffaa38);
+    this.embers.material.color.setHex(shot.detonated ? 0xff8c24 : gathering ? 0xffcf58 : 0xffdf96);
     this.ribbons.visible = !reduced && ((t > .9 && t < 2.5) || tailAftermath);
     for (let i=0;i<lineCount;i++) {
       if (tailAftermath) {
