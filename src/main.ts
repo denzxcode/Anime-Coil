@@ -31,6 +31,8 @@ import {preloadNormalHeads} from './normal-head-assets';
 import {kuramaAssets} from './kurama-assets';
 import {preloadLivingAssets} from './living-assets';
 import { preloadPilotAssets } from './pilot-assets';
+import { pilotV5Assets } from './pilot-v5-assets';
+import type { FoxFlipbookQuality } from './fox-ultimate-vfx';
 import { profileFor } from './worlds/types';
 import { AudioEngine } from "./audio";
 import { DEFAULT_AUDIO, DEFAULT_MUSIC_VOLUME, loadAudio, loadMusicVolume, saveAudio, saveMusicVolume, type AudioChannel } from "./audio-settings";
@@ -1266,6 +1268,7 @@ async function initializeRenderer() {
         kuramaAssets.preload(profile).then(() => bump('SUMMON RIGS READY', 'Loaded Nine-Tail Kurama & ultimates')),
         preloadLivingAssets(profile).then(() => bump('ARENA ARCHITECTURE READY', 'Loaded Shibuya & Torii kits')),
         preloadPilotAssets(profile).then(() => bump('PILOT 2.1 ASSETS READY', 'Loaded Kitsu 2.1, VFX & Neo-Shibuya Corner')),
+        pilotV5Assets.preload(),
       ]);
 
       loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');
@@ -1316,6 +1319,22 @@ async function initializeRenderer() {
           return settings.cameraAngle;
         },
         getCamera: () => settings.cameraAngle,
+        setFoxFlipbookQuality: (q: FoxFlipbookQuality) => {
+          if (view instanceof GameRenderer) view.setFoxFlipbookQuality(q);
+          return view instanceof GameRenderer ? view.getFoxFlipbookQuality() : q;
+        },
+        getFoxFlipbookQuality: () => (view instanceof GameRenderer ? view.getFoxFlipbookQuality() : '8x8-2048'),
+        triggerFoxPilotBlast: (x?: number, z?: number) => {
+          if (!(view instanceof GameRenderer)) return false;
+          const bx = typeof x === 'number' ? x : (arena?.player.x ?? 0);
+          const bz = typeof z === 'number' ? z : (arena?.player.z ?? 0);
+          view.triggerFoxPilotBlast(bx, bz);
+          return true;
+        },
+        getV5Stats: () => ({
+          ...pilotV5Assets.stats(),
+          foxFlipbookQuality: view instanceof GameRenderer ? view.getFoxFlipbookQuality() : '8x8-2048',
+        }),
         teleportPlayer: (x: number, z: number, heading?: number) => {
           if (!arena) return false;
           const p = arena.player;
@@ -1396,7 +1415,8 @@ async function initializeRenderer() {
         const reviewApi = (window as unknown as Record<string, any>).__coilReview;
         const statusEl = document.createElement('span');
         statusEl.id = 'coil-review-status';
-        statusEl.textContent = `cam:${settings.cameraAngle}`;
+        const v5s = reviewApi.getV5Stats();
+        statusEl.textContent = `cam:${settings.cameraAngle} v5:shrine=${v5s.shrinePilotLoaded},mesh=${v5s.foxMeshesLoaded},b8=${v5s.foxBlast8x8Loaded},b6=${v5s.foxBlast6x6Loaded},s6=${v5s.foxSmoke6x6Loaded}`;
         const addBtn = (id: string, label: string, fn: () => void | Promise<void>) => {
           const b = document.createElement('button');
           b.id = id;
@@ -1408,8 +1428,21 @@ async function initializeRenderer() {
         };
         addBtn('rev-cam-classic', 'Classic 60°', () => { reviewApi.setCamera('classic'); statusEl.textContent = 'cam:classic'; });
         addBtn('rev-cam-shallow', 'Scenic 48°', () => { reviewApi.setCamera('shallow'); statusEl.textContent = 'cam:shallow'; });
-        addBtn('rev-tp-north', 'North Torii', () => { reviewApi.teleportPlayer(0, -82, -Math.PI / 2); statusEl.textContent = `tp:north cam:${settings.cameraAngle}`; });
-        addBtn('rev-tp-center', 'Center', () => { reviewApi.teleportPlayer(0, 0, -Math.PI / 2); statusEl.textContent = `tp:center cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-north', 'North Torii', () => { reviewApi.teleportPlayer(0, -84, -Math.PI / 2); statusEl.textContent = `tp:north cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-north-close', 'North Close', () => { reviewApi.teleportPlayer(0, -96, -Math.PI / 2); statusEl.textContent = `tp:north-close cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-center', 'Center', () => { reviewApi.teleportPlayer(0, -18, -Math.PI / 2); statusEl.textContent = `tp:center cam:${settings.cameraAngle}`; });
+        addBtn('rev-vfx-8x8', 'VFX 8x8 2048', () => {
+          reviewApi.teleportPlayer(0, -18, -Math.PI / 2);
+          reviewApi.setFoxFlipbookQuality('8x8-2048');
+          reviewApi.triggerFoxPilotBlast(0, -30);
+          statusEl.textContent = 'vfx:8x8-2048';
+        });
+        addBtn('rev-vfx-6x6', 'VFX 6x6 1024', () => {
+          reviewApi.teleportPlayer(0, -18, -Math.PI / 2);
+          reviewApi.setFoxFlipbookQuality('6x6-1024');
+          reviewApi.triggerFoxPilotBlast(0, -30);
+          statusEl.textContent = 'vfx:6x6-1024';
+        });
         addBtn('rev-rec-start', 'Start Rec', async () => {
           const r = await reviewApi.startRecording(30);
           statusEl.textContent = `rec:on audio:${r.hasAudioTrack} mime:${r.mimeType}`;

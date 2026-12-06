@@ -5,6 +5,7 @@ import { RADIUS, NUKE_BLAST, NUKE_DURATION } from '../simulation';
 import type { EnvironmentFrame } from './types';
 import { RUBBER_GLSL, rubberUniforms } from './rubber-street';
 import { pilotAssets } from '../pilot-assets';
+import { pilotV5Assets } from '../pilot-v5-assets';
 
 const TORII_GLYPHS = ['神', '火', '星', '風', '空', '月', '龍', '狐'] as const;
 
@@ -954,11 +955,62 @@ export function shrine(b: WorldBuilder) {
   const wallProto = pilotAssets.shrinePart(b.profile, 'Shrine_Wall');
   const mapleProto = pilotAssets.shrinePart(b.profile, 'Shrine_Maple');
 
-  // A. HERO NORTH MYOJIN TORII GATE + Cardinal Thresholds
+  // A. HERO NORTH MYOJIN TORII GATE + REPRESENTATIVE V5 HYBRID PBR PILOT SECTION
   {
     const g = b.landmark('shrine-torii-0', 0, -(RADIUS + 19), 0);
     clusters[quadrantFor(-Math.PI / 2)].add(g);
-    if (toriiProto) {
+    const v5Torii = pilotV5Assets.shrinePart('Pilot_ToriiGate');
+    const v5Stone = pilotV5Assets.shrinePart('Pilot_FlagstoneStonework');
+    const v5Maple = pilotV5Assets.shrinePart('Pilot_JapaneseMaple');
+    const v5Lantern = pilotV5Assets.shrinePart('Pilot_StoneLantern');
+    const v5Shrine = pilotV5Assets.shrinePart('Pilot_ShrineSection');
+    if (v5Torii && v5Stone && v5Maple && v5Lantern && v5Shrine) {
+      // Representative v5 Hybrid Asset-Production Pilot Showcase (North Threshold ONLY)
+      // Placed cleanly outside playable arena radius (r >= RADIUS + 5.5) with uniform metric scale (2.15x)!
+      g.userData.pilotBuilding = 'shrine-v5-hybrid-pbr';
+      const S = 2.15;
+
+      const stoneInst = v5Stone.clone(true);
+      stoneInst.scale.setScalar(S);
+      // Center terrace behind torii threshold so front granite steps sit at r ≈ RADIUS + 7.5 (zero playable intrusion!)
+      stoneInst.position.set(0, -0.52, -3.5);
+      g.add(stoneInst);
+
+      const toriiInst = v5Torii.clone(true);
+      toriiInst.scale.setScalar(S * 1.08);
+      toriiInst.position.set(0, 0.25, -4.5);
+      g.add(toriiInst);
+
+      const shrineInst = v5Shrine.clone(true);
+      shrineInst.scale.setScalar(S * 1.12);
+      shrineInst.position.set(11.2, -0.48, -14.5);
+      shrineInst.rotation.y = -0.34;
+      g.add(shrineInst);
+
+      // Primary Hero Japanese Maple Tree (Poly Haven CC0 gnarled trunk + ambientCG CC0 Momiji leaf cards)
+      const mapleLeft = v5Maple.clone(true);
+      mapleLeft.scale.setScalar(S * 1.18);
+      mapleLeft.position.set(-12.4, -0.20, -5.8);
+      mapleLeft.rotation.y = 0.42;
+      g.add(mapleLeft);
+
+      // Flanking Carved Mossy Kyoto Granite Stone Lanterns (M3-org CC0 + warm tungsten core)
+      for (const [lx, lz, rot] of [[-7.6, 3.6, 0.25], [7.6, 3.6, -0.25]] as const) {
+        const lanInst = v5Lantern.clone(true);
+        lanInst.scale.setScalar(S);
+        lanInst.position.set(lx, 0.24, lz);
+        lanInst.rotation.y = rot;
+        g.add(lanInst);
+      }
+
+      // Warm Kyoto twilight accent light illuminating the North Threshold PBR normal maps & wet flagstones
+      if (!mobile) {
+        const warmKey = new THREE.PointLight('#ff9f4a', 145, 58, 1.5);
+        warmKey.position.set(0, 7.8, 3.2);
+        g.add(warmKey);
+      }
+      b.shadow(g, 0, -4.5, 16, 11);
+    } else if (toriiProto) {
       g.userData.pilotBuilding = 'shrine-v3';
       const inst = b.imported(toriiProto, g);
       inst.scale.setScalar(1.42);

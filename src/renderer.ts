@@ -20,6 +20,8 @@ import {
 import { SkillEffects } from "./skill-effects";
 import { AbilityVfx2 } from "./ability-vfx-2";
 import { UltimateAftermath } from "./ultimate-aftermath";
+import { FoxUltimateVfx, type FoxFlipbookQuality } from "./fox-ultimate-vfx";
+import { pilotV5Assets } from "./pilot-v5-assets";
 import { createHead, createHeadOutline, createTransformedHead, createTransformedHeadOutline } from "./models";
 import { selectKitsuProfile } from './kitsu-head';
 import {preloadNormalHeads} from './normal-head-assets';
@@ -118,7 +120,7 @@ export class GameRenderer {
   measureDrawCalls(){
     const labels=new Map<THREE.Object3D,string>(),hooks=new Map<THREE.Object3D,THREE.Object3D['onBeforeRender']>(),calls:Record<string,number>={};
     const label=(root:THREE.Object3D|undefined,name:string)=>root?.traverse(o=>labels.set(o,name));
-    label(this.environment?.group,'environment');label(this.skillEffects.group,'skills');label(this.abilityVfx2.group,'skills');label(this.ultimateAftermath.group,'ultimate-blast');
+    label(this.environment?.group,'environment');label(this.skillEffects.group,'skills');label(this.abilityVfx2.group,'skills');label(this.ultimateAftermath.group,'ultimate-blast');label(this.foxUltimateVfx.group,'fox-v5-vfx');
     label(this.fox.group,'fox');label(this.purple.group,'purple');label(this.skybreaker.group,'skybreaker');label(this.spirit.presentationGroup,'spirit');label(this.food,'food');label(this.ultimateBlast.group,'ultimate-blast');
     for(const v of this.visuals.values()){
       label(v.head,'heads');label(v.headOutline,'heads');label(v.formHead,'heads');label(v.formOutline,'heads');
@@ -164,13 +166,27 @@ export class GameRenderer {
   private skillEffects = new SkillEffects();
   private abilityVfx2 = new AbilityVfx2();
   private ultimateAftermath = new UltimateAftermath();
+  private foxUltimateVfx = new FoxUltimateVfx();
+  setFoxFlipbookQuality(q: FoxFlipbookQuality) { this.foxUltimateVfx.setFlipbookQuality(q); }
+  getFoxFlipbookQuality(): FoxFlipbookQuality { return this.foxUltimateVfx.getFlipbookQuality(); }
+  triggerFoxPilotBlast(x: number, z: number) {
+    this.foxUltimateVfx.trigger(x, z);
+    if (!this.visualFrame.reducedMotion) {
+      this.blastTrauma = 0.92;
+      this.blastFovKick = 11.5;
+    }
+  }
   handleEvents(events: readonly GameEvent[], arena: Arena) {
     this.skillEffects.ingest(events, arena.player.boosting, arena.player.angle);
     this.abilityVfx2.ingest(events);
     for (const e of events) {
       if (e.type === 'blast' && arena.cinematic) {
         cinematicImpactAnchor(arena.cinematic.kind, arena.cinematic.impact, arena.player, this.ultimateAnchor);
-        this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
+        if (arena.cinematic.kind === 'fox') {
+          this.foxUltimateVfx.trigger(this.ultimateAnchor.x, this.ultimateAnchor.z);
+        } else {
+          this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
+        }
         if (!this.visualFrame.reducedMotion) {
           this.blastTrauma = 0.92;
           this.blastFovKick = 11.5;
@@ -178,7 +194,7 @@ export class GameRenderer {
       }
     }
   }
-  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.blastTrauma = 0; this.blastFovKick = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
+  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.foxUltimateVfx.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.blastTrauma = 0; this.blastFovKick = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
   readonly boostMotion = new BoostMotion();
   private focus = new THREE.Vector3();
   private focusTarget = new THREE.Vector3();
@@ -263,7 +279,7 @@ export class GameRenderer {
   private spiritTint=new THREE.Color("#81d9ff");
   private skybreakerTint=new THREE.Color("#fff0c3");
   private lastEnvironmentFrame?:EnvironmentFrame;
-  disposeCinematics() { this.ultimateBlast.dispose(); this.ultimateAftermath.dispose(); this.abilityVfx2.dispose(); this.gpuTimer.dispose(); this.fox.dispose(); this.skybreaker.dispose(); this.spirit.dispose();this.purple.dispose(); }
+  disposeCinematics() { this.ultimateBlast.dispose(); this.ultimateAftermath.dispose(); this.foxUltimateVfx.dispose(); this.abilityVfx2.dispose(); this.gpuTimer.dispose(); this.fox.dispose(); this.skybreaker.dispose(); this.spirit.dispose();this.purple.dispose(); }
   private purple: PurpleCinematic;
   private spirit: SpiritCinematic;
   setCosmetics(skin: BodySkinId = 'original', trail: TrailId = 'original') {
@@ -324,7 +340,7 @@ export class GameRenderer {
     this.scene.fog = new THREE.FogExp2("#10121d", 0.004);
     this.sunlight.position.set(-12, 30, 20);
     this.rimLight.position.set(10, 10, -15);
-    this.scene.add(this.hemisphere, this.sunlight, this.rimLight, this.skillEffects.group, this.abilityVfx2.group, this.ultimateAftermath.group);
+    this.scene.add(this.hemisphere, this.sunlight, this.rimLight, this.skillEffects.group, this.abilityVfx2.group, this.ultimateAftermath.group, this.foxUltimateVfx.group);
     this.skillEffects.setProfile(this.profile);
     this.abilityVfx2.setProfile(this.profile);
     const pilotVfx = pilotAssets.vfxMeshes(this.profile);
@@ -917,6 +933,7 @@ export class GameRenderer {
     this.skillEffects.update(menu ? undefined : arena, time, this.visualFrame.dt, reducedMotion, this.boostMotion, this.mapId, this.effectAnchors);
     this.abilityVfx2.update(menu ? undefined : arena, time, this.visualFrame.dt, reducedMotion, this.effectAnchors);
     this.ultimateAftermath.update(time, this.visualFrame.dt, paused, reducedMotion);
+    this.foxUltimateVfx.update(paused ? 0 : this.visualFrame.dt, reducedMotion);
     this.gameplayCameraPosition.copy(this.camera.position);
     this.gameplayCameraRotation.copy(this.camera.quaternion);
     if(!this.preparedUltimate)this.prepareUltimateFrame(menu?undefined:arena,reducedMotion,this.reducedFlashes,this.cinematicCameraEnabled,!paused);
