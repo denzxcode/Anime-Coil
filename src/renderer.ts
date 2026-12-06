@@ -187,11 +187,12 @@ export class GameRenderer {
           this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
         }
         this.cameraRig.triggerBlast(this.visualFrame.reducedMotion);
-      } else if (e.intensity && e.intensity > 0 && (e.id === 0 || e.targetId === 0)) {
+      } else if (e.intensity && e.intensity > 0 && (e.id === 0 || e.targetId === 0 || e.killerId === 0 || e.type === 'player-elimination' || e.type === 'convergence-burst')) {
         this.cameraRig.triggerImpact({
           kind: e.type === 'graze' ? 'graze' : e.type === 'ki-impact' ? 'ki-impact' : e.type === 'player-elimination' ? 'elimination' : e.type === 'convergence-burst' ? 'convergence' : 'ability',
           intensity: e.intensity,
           shake: Math.min(0.95, 0.25 + e.intensity * 0.45),
+          fovKick: e.type === 'player-elimination' ? Math.min(4.2, e.intensity * 3.2) : e.type === 'ki-impact' ? Math.min(2.8, e.intensity * 2.2) : undefined,
           x: e.x,
           z: e.z,
         }, this.visualFrame.reducedMotion);

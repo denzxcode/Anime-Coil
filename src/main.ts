@@ -1080,7 +1080,7 @@ function frame(now: number) {
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-audio');
       for (const event of arena.events) {
-        if (event.hitstop && event.hitstop > 0 && (event.id === 0 || event.targetId === 0)) {
+        if (event.hitstop && event.hitstop > 0 && (event.id === 0 || event.targetId === 0 || event.killerId === 0 || event.type === 'player-elimination' || event.type === 'convergence-burst')) {
           hitstop.trigger(event.hitstop, motionPreference.reduced);
         }
         if (event.type === 'player-elimination') continue;
