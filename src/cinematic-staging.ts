@@ -68,8 +68,11 @@ export class CinematicFit {
       const depth=this.corner.dot(this.back);
       distance=Math.max(distance,depth+Math.abs(this.corner.dot(this.right))/(tanX*.82),depth+Math.abs(this.corner.dot(this.up))/(tanY*.76));
     }
-    out.copy(look).addScaledVector(this.back,distance); out.y=Math.max(out.y,minHeight);
-    if(Math.hypot(out.x,out.z)>100)out.y=Math.max(out.y,64);
+    out.copy(look).addScaledVector(this.back,distance);
+    out.y=Math.max(out.y,minHeight);
+    // Smooth perimeter scenery clearance prevents any vertical pop during wide arena-wiper pull-backs
+    const sceneryClearance = smooth(RADIUS - 24, RADIUS - 8, Math.hypot(out.x, out.z));
+    out.y = THREE.MathUtils.lerp(out.y, Math.max(64, out.y), sceneryClearance);
   }
 }
 
@@ -99,11 +102,11 @@ export interface UltimateCameraBeat {
 }
 
 /**
- * Distinct, smooth (C1-continuous), framing-safe camera trajectory choreography for all 4 ultimates:
- * - `fox`: heroic low-angle Kurama reveal -> sweeping charge arc -> tight singularity push -> rapid detonation pull-back + dutch-tilt snap
- * - `spirit`: sweeping ascending orbital crane shot framing rising sky sphere -> zenith hang -> dramatic plunging drop on release
- * - `skybreaker`: kinetic close-up on Pomu Gear 5 -> snappy whip-pan ascending the colossal arm -> vertical slam impact punch
- * - `purple`: eerie slow oblique 3D push-in during Blue+Red convergence -> dread compression pull -> sharp whip-recoil + eclipse snap
+ * Distinct, smooth (C1-continuous), arena-wiper scale camera choreography for all 4 ultimates:
+ * - `fox`: heroic low-angle Kurama + 2x Bijuudama charge arc -> tight singularity hold -> high-speed wide-angle catastrophe pull-back showcasing full 115u firestorm & flame pillar
+ * - `spirit`: sweeping ascending orbital crane framing mini-sun Genki sphere & 110u light ribbons -> zenith dive -> massive high-vista pull-back framing the full 125u celestial hemisphere
+ * - `skybreaker`: kinetic Gear 5 close-up -> rising whip-pan up the kaiju-titan Haki fist -> slamming chase -> rapid catastrophe pull-back & vertical thud framing 130u Haki shock rings
+ * - `purple`: eerie oblique 3D push-in on enlarged Blue+Red spheres -> dread compression pull -> sweeping wide-angle eclipse pull-back showcasing full 130u void fracture
  */
 export function evaluateUltimateCameraBeat(
   kind: UltimateKind,
@@ -117,11 +120,11 @@ export function evaluateUltimateCameraBeat(
     return {
       kind,
       azimuthOffset: kind === 'fox' ? 0.65 : kind === 'purple' ? 0.6 : 0.8,
-      elevation: kind === 'fox' ? 0.24 : 0.45,
-      minDistance: kind === 'fox' ? 45 : kind === 'skybreaker' ? 32 : 55,
-      minHeight: 32,
+      elevation: kind === 'fox' ? 0.28 : 0.5,
+      minDistance: kind === 'fox' ? 68 : kind === 'skybreaker' ? 54 : 78,
+      minHeight: 36,
       impactFocusWeight: smooth(3.4, 4.1, t) * 0.65,
-      focusLift: kind === 'fox' ? 14 : kind === 'spirit' ? 10 : 6,
+      focusLift: kind === 'fox' ? 14 : kind === 'spirit' ? 12 : 7,
       fovOffset: 0,
       rollRad: 0,
       punchY: 0,
@@ -131,96 +134,97 @@ export function evaluateUltimateCameraBeat(
   if (kind === 'fox') {
     const reveal = smooth(0.0, 0.85, t);
     const chargeArc = smooth(0.8, 2.55, t);
-    const launchPush = smooth(2.5, 3.32, t);
-    const blastSnap = smooth(3.36, 3.52, t) * (1 - smooth(3.75, 4.45, t));
-    const aftermath = smooth(3.4, 4.15, t);
-    const settle = smooth(4.35, 5.5, t);
+    const launchHold = smooth(2.5, 3.22, t);
+    const catastrophe = smooth(3.22, 3.92, t);
+    const blastSnap = smooth(3.34, 3.54, t) * (1 - smooth(3.92, 4.75, t));
+    const settle = smooth(4.35, 5.55, t);
 
     return {
       kind,
-      azimuthOffset: 0.34 + reveal * 0.22 + chargeArc * 0.62 + launchPush * 0.18 - blastSnap * 0.14,
-      elevation: 0.16 + chargeArc * 0.08 + launchPush * 0.11 + aftermath * 0.14,
-      minDistance: 40 + chargeArc * 6 - launchPush * 6 + aftermath * 38 - settle * 12,
-      minHeight: 22 + aftermath * 10,
-      impactFocusWeight: aftermath * 0.76,
-      focusLift: 13 + chargeArc * 3 + aftermath * 3,
-      fovOffset: -launchPush * (1 - aftermath) * 3.4 + blastSnap * 7.8,
-      rollRad: launchPush * (1 - aftermath) * 0.036 - blastSnap * 0.072,
-      punchY: blast > 0 && blast < 0.16 ? Math.sin((blast / 0.16) * Math.PI) * 1.45 : 0,
+      azimuthOffset: 0.34 + reveal * 0.22 + chargeArc * 0.62 + launchHold * 0.16 - blastSnap * 0.14 + catastrophe * 0.18,
+      elevation: 0.14 + chargeArc * 0.08 + launchHold * 0.09 + catastrophe * 0.25 - settle * 0.08,
+      minDistance: 48 + chargeArc * 10 - launchHold * 6 + catastrophe * 76 - settle * 38,
+      minHeight: 20 + chargeArc * 4 + catastrophe * 26 - settle * 10,
+      impactFocusWeight: catastrophe * 0.72,
+      focusLift: 14 + chargeArc * 4 + catastrophe * 4,
+      fovOffset: -launchHold * (1 - catastrophe) * 3.4 + blastSnap * 10.6,
+      rollRad: launchHold * (1 - catastrophe) * 0.036 - blastSnap * 0.068,
+      punchY: blast > 0 && blast < 0.18 ? Math.sin((blast / 0.18) * Math.PI) * 1.9 : 0,
     };
   }
 
   if (kind === 'spirit') {
     const ascend = smooth(0.0, 2.35, t);
-    const zenith = smooth(2.15, 2.55, t) * (1 - smooth(2.75, 3.25, t));
-    const drop = smooth(2.4, 3.4, t);
-    const aftermath = smooth(3.4, 4.15, t);
-    const settle = smooth(4.3, 5.5, t);
+    const zenith = smooth(2.1, 2.55, t) * (1 - smooth(2.75, 3.2, t));
+    const drop = smooth(2.4, 3.28, t);
+    const catastrophe = smooth(3.22, 3.92, t);
+    const blastSnap = smooth(3.34, 3.55, t) * (1 - smooth(3.95, 4.75, t));
+    const settle = smooth(4.35, 5.55, t);
 
     return {
       kind,
-      azimuthOffset: 0.42 + ascend * 0.96 + drop * 0.34 + aftermath * 0.14,
-      elevation: 0.28 + ascend * 0.18 + zenith * 0.08 + drop * 0.24 + aftermath * 0.22,
-      minDistance: 54 + ascend * 12 - drop * 6 + aftermath * 28 - settle * 14,
-      minHeight: 26 + drop * 6,
-      impactFocusWeight: smooth(2.75, 3.4, t) * 0.34 + aftermath * 0.44,
-      focusLift: 6 + ascend * 8 - drop * 4 + aftermath * 4,
-      fovOffset: -zenith * 2.2 + drop * (1 - aftermath) * 3.8 + smooth(3.4, 3.55, t) * (1 - smooth(3.8, 4.4, t)) * 5.2,
-      rollRad: Math.sin(ascend * Math.PI) * 0.025 + drop * (1 - aftermath) * -0.04,
-      punchY: blast > 0 && blast < 0.15 ? Math.sin((blast / 0.15) * Math.PI) * 1.65 : 0,
+      azimuthOffset: 0.40 + ascend * 0.98 + drop * 0.32 + catastrophe * 0.24,
+      elevation: 0.25 + ascend * 0.19 + zenith * 0.07 + drop * 0.18 + catastrophe * 0.24 - settle * 0.12,
+      minDistance: 62 + ascend * 16 - drop * 6 + catastrophe * 66 - settle * 44,
+      minHeight: 26 + ascend * 6 + catastrophe * 24 - settle * 12,
+      impactFocusWeight: smooth(2.7, 3.35, t) * 0.34 + catastrophe * 0.44,
+      focusLift: 8 + ascend * 10 - drop * 4 + catastrophe * 6,
+      fovOffset: -zenith * 2.5 + drop * (1 - catastrophe) * 4.2 + blastSnap * 10.2,
+      rollRad: Math.sin(ascend * Math.PI) * 0.024 + drop * (1 - catastrophe) * -0.038 + blastSnap * 0.042,
+      punchY: blast > 0 && blast < 0.18 ? Math.sin((blast / 0.18) * Math.PI) * 2.1 : 0,
     };
   }
 
   if (kind === 'skybreaker') {
     const closeUp = 1 - smooth(0.65, 1.25, t);
-    const whipUp = smooth(0.85, 2.45, t);
-    const slam = smooth(2.6, 3.4, t);
-    const impactPunch = smooth(3.38, 3.52, t) * (1 - smooth(3.75, 4.35, t));
-    const recovery = smooth(3.4, 4.15, t);
-    const settle = smooth(4.15, 5.4, t);
+    const whipUp = smooth(0.85, 2.48, t);
+    const slam = smooth(2.55, 3.28, t);
+    const catastrophe = smooth(3.22, 3.90, t);
+    const impactPunch = smooth(3.36, 3.54, t) * (1 - smooth(3.92, 4.65, t));
+    const settle = smooth(4.25, 5.5, t);
 
     return {
       kind,
-      azimuthOffset: 0.44 + whipUp * 0.72 + slam * 0.22 - impactPunch * 0.12,
-      elevation: 0.30 + whipUp * 0.22 + slam * 0.18 + recovery * 0.28,
-      minDistance: 16 + whipUp * 36 - closeUp * 2 + recovery * (34 - 24 * settle),
-      minHeight: 18 + whipUp * 12 + recovery * 6,
-      impactFocusWeight: slam * 0.25 + recovery * 0.48,
-      focusLift: 4 + whipUp * 7 - slam * 3 + recovery * 2,
-      fovOffset: -closeUp * 2.4 + slam * (1 - recovery) * 4.2 + impactPunch * 6.4,
-      rollRad: whipUp * (1 - slam) * -0.045 + slam * (1 - recovery) * 0.055 - impactPunch * 0.068,
-      punchY: blast > 0 && blast < 0.18 ? -Math.sin((blast / 0.18) * Math.PI) * 1.9 : 0,
+      azimuthOffset: 0.42 + whipUp * 0.74 + slam * 0.22 - impactPunch * 0.14 + catastrophe * 0.16,
+      elevation: 0.26 + whipUp * 0.22 + slam * 0.16 + catastrophe * 0.26 - settle * 0.10,
+      minDistance: 20 + whipUp * 48 - closeUp * 2 + catastrophe * 68 - settle * 48,
+      minHeight: 16 + whipUp * 14 + catastrophe * 22 - settle * 10,
+      impactFocusWeight: slam * 0.26 + catastrophe * 0.48,
+      focusLift: 5 + whipUp * 11 - slam * 4 + catastrophe * 4,
+      fovOffset: -closeUp * 2.4 + slam * (1 - catastrophe) * 4.6 + impactPunch * 10.4,
+      rollRad: whipUp * (1 - slam) * -0.045 + slam * (1 - catastrophe) * 0.052 - impactPunch * 0.072,
+      punchY: blast > 0 && blast < 0.20 ? -Math.sin((blast / 0.20) * Math.PI) * 2.4 : 0,
     };
   }
 
-  // `purple`: eerie slow oblique 3D push-in during Blue+Red convergence -> compression dread pull -> sharp whip-recoil + eclipse snap
-  const pushIn = smooth(0.0, 1.45, t);
-  const converge = smooth(1.15, 2.48, t);
-  const compress = smooth(2.5, 3.36, t);
-  const eclipseSnap = smooth(3.38, 3.54, t) * (1 - smooth(3.85, 4.55, t));
-  const aftermath = smooth(3.4, 4.2, t);
+  // `purple`: oblique 3D push-in on enlarged Blue+Red -> dread compression pull -> monumental 130u void catastrophe pull-back
+  const pushIn = smooth(0.0, 1.4, t);
+  const converge = smooth(1.15, 2.45, t);
+  const compress = smooth(2.45, 3.26, t);
+  const catastrophe = smooth(3.22, 3.92, t);
+  const eclipseSnap = smooth(3.36, 3.56, t) * (1 - smooth(3.95, 4.8, t));
   const settle = smooth(4.35, 5.55, t);
 
   return {
     kind: 'purple',
-    azimuthOffset: 0.35 + pushIn * 0.38 + converge * 0.56 + compress * 0.24 + eclipseSnap * 0.28,
-    elevation: 0.46 - pushIn * 0.08 + converge * 0.12 + compress * 0.22 + aftermath * 0.16,
-    minDistance: 48 - pushIn * 11 + converge * 8 + compress * 26 + aftermath * 22 - settle * 18,
-    minHeight: 24 + compress * 8,
-    impactFocusWeight: aftermath * 0.85,
-    focusLift: 4.5 + converge * 1.5 - aftermath * 4.0,
-    fovOffset: -converge * (1 - aftermath) * 3.0 + eclipseSnap * 8.6,
-    rollRad: converge * (1 - aftermath) * 0.028 + compress * (1 - aftermath) * 0.036 - eclipseSnap * 0.082,
-    punchY: blast > 0 && blast < 0.16 ? Math.sin((blast / 0.16) * Math.PI) * 1.5 : 0,
+    azimuthOffset: 0.34 + pushIn * 0.36 + converge * 0.56 + compress * 0.22 + catastrophe * 0.32 + eclipseSnap * 0.14,
+    elevation: 0.42 - pushIn * 0.06 + converge * 0.10 + compress * 0.16 + catastrophe * 0.20 - settle * 0.08,
+    minDistance: 54 - pushIn * 10 + converge * 16 + compress * 26 + catastrophe * 56 - settle * 46,
+    minHeight: 24 + compress * 10 + catastrophe * 20 - settle * 10,
+    impactFocusWeight: catastrophe * 0.85,
+    focusLift: 5.5 + converge * 2.0 + catastrophe * 2.5 - settle * 4.0,
+    fovOffset: -converge * (1 - catastrophe) * 3.2 + eclipseSnap * 11.2,
+    rollRad: converge * (1 - catastrophe) * 0.028 + compress * (1 - catastrophe) * 0.036 - eclipseSnap * 0.078,
+    punchY: blast > 0 && blast < 0.18 ? Math.sin((blast / 0.18) * Math.PI) * 2.0 : 0,
   };
 }
 
 const purpleBack = new THREE.Vector3();
 
 /**
- * Computes an eerie 3D oblique camera pose for Hollow Purple (push-in on Blue+Red ->
- * vertigo convergence -> dread pull-back -> whip-recoil eclipse snap), keeping full
- * arena visibility and smooth stage continuity across all aspect ratios.
+ * Computes an eerie 3D oblique camera pose for Hollow Purple (push-in on enlarged Blue+Red ->
+ * vertigo convergence -> dread compression pull -> monumental arena-wiper eclipse pull-back),
+ * keeping full arena visibility and smooth stage continuity across all aspect ratios.
  */
 export function stagePurpleCamera(
   outEye: THREE.Vector3,

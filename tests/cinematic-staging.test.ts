@@ -209,14 +209,24 @@ test('all four ultimate camera choreographies are distinct, C1-continuous, and r
   }
   assert.equal(chargeSignatures.size, 4, 'all 4 ultimates must have genuinely distinct camera framing');
 
-  // Verify stagePurpleCamera produces oblique 3D push-in -> eclipse snap (never flat top-down)
+  // Verify stagePurpleCamera produces oblique 3D push-in -> monumental arena-wiper eclipse pull-back
   const cam = camera();
   const eyeEarly = new THREE.Vector3(), lookEarly = new THREE.Vector3();
   const eyePush = new THREE.Vector3(), lookPush = new THREE.Vector3();
   const eyeSnap = new THREE.Vector3(), lookSnap = new THREE.Vector3();
   stagePurpleCamera(eyeEarly, lookEarly, cam, 0, 0, 0, 0.2, false);
   stagePurpleCamera(eyePush, lookPush, cam, 0, 0, 0, 1.4, false);
-  stagePurpleCamera(eyeSnap, lookSnap, cam, 0, 0, 0, 3.55, false);
+  stagePurpleCamera(eyeSnap, lookSnap, cam, 0, 0, 0, 3.85, false);
   assert.ok(eyePush.distanceTo(lookPush) < eyeEarly.distanceTo(lookEarly), 'Purple pushes in during Blue+Red convergence');
-  assert.ok(eyeSnap.distanceTo(lookSnap) > eyePush.distanceTo(lookPush) + 15, 'Purple whips back for eclipse reveal');
+  assert.ok(eyeSnap.distanceTo(lookSnap) >= 120, `Purple catastrophe pull-back must frame full arena (got ${eyeSnap.distanceTo(lookSnap).toFixed(1)})`);
+
+  // All 4 ultimates execute wide arena-wiper detonation pull-back + wide-angle FOV punch
+  for (const kind of kinds) {
+    const chargeBeat = evaluateUltimateCameraBeat(kind, 1.8, false);
+    const snapBeat = evaluateUltimateCameraBeat(kind, 3.56, false);
+    const vistaBeat = evaluateUltimateCameraBeat(kind, 3.88, false);
+    assert.ok(vistaBeat.minDistance >= 115, `${kind} detonation vista minDistance >= 115 (got ${vistaBeat.minDistance.toFixed(1)})`);
+    assert.ok(vistaBeat.minDistance > chargeBeat.minDistance + 40, `${kind} executes dramatic detonation pull-back`);
+    assert.ok(snapBeat.fovOffset >= 8.5, `${kind} fires wide-angle detonation FOV punch (got ${snapBeat.fovOffset.toFixed(1)})`);
+  }
 });
