@@ -24,19 +24,32 @@ export function shibuyaWeather(b:WorldBuilder) {
   rainMaterial.customProgramCacheKey=()=> 'city-rain-v1';
   const rain=new THREE.LineSegments(rainGeometry,rainMaterial);
   rain.name='ambient-particles';rain.frustumCulled=true;rainGeometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,12,0),92);b.group.add(rain);
-  const shape=b.geo(new THREE.CircleGeometry(1,mobile?16:28)),p=shape.attributes.position;
+  const shape=b.geo(new THREE.CircleGeometry(1,mobile?12:16)),p=shape.attributes.position;
   for(let i=1;i<p.count;i++){const a=Math.atan2(p.getY(i),p.getX(i)),r=1+.12*Math.sin(a*3)+.07*Math.cos(a*7);p.setXY(i,p.getX(i)*r,p.getY(i)*r);}
   shape.computeBoundingSphere();
-  const sheen=b.material(new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:.31},rainTime:time,...rubberUniforms(b.cartoon)},
+  const sheen=b.material(new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:.30},rainTime:time,...rubberUniforms(b.cartoon)},
     vertexShader:RUBBER_GLSL+`varying vec2 point; varying vec3 reflectionColor; void main(){point=position.xy;reflectionColor=instanceColor;vec4 p=modelMatrix*instanceMatrix*vec4(position,1.);p.y+=rubberHeight(p.xyz);gl_Position=projectionMatrix*viewMatrix*p;}`,
-    fragmentShader:`uniform float opacity;uniform float rainTime;varying vec2 point;varying vec3 reflectionColor;void main(){float d=length(point);float edge=1.-smoothstep(.16,1.,d);float shimmer=.5+.5*sin(point.y*26.+point.x*3.5-rainTime*2.8);float ripple=.5+.5*sin(d*18.-rainTime*3.6);gl_FragColor=vec4(reflectionColor*(.85+.35*shimmer),opacity*edge*(.52+.36*shimmer+.12*ripple));}`}));
-  const puddles=new THREE.InstancedMesh(shape,sheen,mobile?20:40);puddles.name='shibuya-neon-puddles';puddles.frustumCulled=true;
+    fragmentShader:`uniform float opacity;uniform float rainTime;varying vec2 point;varying vec3 reflectionColor;void main(){float d=length(point);float edge=1.-smoothstep(.12,1.,d);float streak=pow(.5+.5*sin(point.y*22.+point.x*3.2-rainTime*2.4),2.0);float spec=pow(max(0.,1.-abs(point.x)*1.6),3.0)*(.45+.55*streak);float ripple=.5+.5*sin(d*16.-rainTime*3.2);vec3 col=mix(reflectionColor,vec3(.92,.96,1.0),spec*.42);gl_FragColor=vec4(col*(.88+.38*streak),opacity*edge*(.46+.36*streak+.18*spec+.08*ripple));}`}));
+  const innerCount=mobile?10:18;
+  const puddles=new THREE.InstancedMesh(shape,sheen,mobile?22:44);puddles.name='shibuya-neon-puddles';puddles.frustumCulled=true;
   const dummy=new THREE.Object3D();
+  const streetReflectColors=['#5ed2df','#df6bb4','#95aefa','#f0b468'] as const;
   for(let i=0;i<puddles.count;i++){
-    if(i<8){const a=i*2.399;dummy.position.set(Math.cos(a)*(60+i*5),-.415,Math.sin(a)*(60+i*5));dummy.scale.set(5+i%3,2.4,1);}
-    else{const block=CITY_BLOCKS[(i-8)%CITY_BLOCKS.length],forward=block.depth/2+32;dummy.position.set(block.x+Math.sin(block.rotation)*forward,-.34,block.z+Math.cos(block.rotation)*forward);dummy.scale.set(5+i%4,13+i%5,1);}
-    puddles.setColorAt(i,new THREE.Color(CITY_NEON[(i<6?i:i-6)%3]));
-    dummy.rotation.set(-Math.PI/2,0,i<8?i*1.7:CITY_BLOCKS[(i-8)%CITY_BLOCKS.length].rotation);dummy.updateMatrix();puddles.setMatrixAt(i,dummy.matrix);
+    if(i<innerCount){
+      // Sleek wet-asphalt neon specular streaks across the active Shibuya scramble crossing!
+      const a=i*2.39996+.35,r=14+(i*29)%82;
+      dummy.position.set(Math.cos(a)*r,-.415,Math.sin(a)*r);
+      dummy.scale.set(3.2+(i%3)*1.4,7.5+(i%4)*2.8,1);
+      puddles.setColorAt(i,new THREE.Color(streetReflectColors[i%streetReflectColors.length]));
+      dummy.rotation.set(-Math.PI/2,0,a+.45);
+    }else{
+      const block=CITY_BLOCKS[(i-innerCount)%CITY_BLOCKS.length],forward=block.depth/2+32;
+      dummy.position.set(block.x+Math.sin(block.rotation)*forward,-.34,block.z+Math.cos(block.rotation)*forward);
+      dummy.scale.set(5+i%4,13+i%5,1);
+      puddles.setColorAt(i,new THREE.Color(CITY_NEON[(i-innerCount)%3]));
+      dummy.rotation.set(-Math.PI/2,0,block.rotation);
+    }
+    dummy.updateMatrix();puddles.setMatrixAt(i,dummy.matrix);
   }
   puddles.computeBoundingSphere();b.group.add(puddles);
   const splashes=new THREE.InstancedMesh(b.geo(new THREE.RingGeometry(.8,1,12)),b.material(new THREE.MeshBasicMaterial({color:'#9eabbc',transparent:true,opacity:.12,depthWrite:false,side:THREE.DoubleSide})),mobile?8:18);

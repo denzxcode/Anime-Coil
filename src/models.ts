@@ -305,7 +305,7 @@ export function createHead(id: CharacterId) {
     if(pilot)return pilot;
   }
   const sculpt=normalHeads.create(id,activeKitsuProfile());
-  if(sculpt){part(sculpt,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return sculpt;}
+  if(sculpt){if(!sculpt.userData.integratedCollar)part(sculpt,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return sculpt;}
   if(id==='ember'){
     const imported=kitsuHeads.create(activeKitsuProfile());
     if(imported){part(imported,sphere,CHARACTERS.find(c=>c.id===id)!.color,[0,.25,-.18],[.91,.55,.84]);return imported;}

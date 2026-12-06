@@ -13,7 +13,12 @@ export function surfacePixels(kind: SurfaceKind, size: number) {
     const u = x / size, v = y / size, n = noise();
     let value = .96 + (n - .5) * .06;
     if (kind === 'asphalt') value = .955 + (n - .5) * .10;
-    if (kind === 'wetAsphalt') value = .94 + (n-.5)*.06 + Math.sin(u*Math.PI*4)*Math.cos(v*Math.PI*6)*.025;
+    if (kind === 'wetAsphalt') {
+      const puddle = Math.sin(u * Math.PI * 2 + Math.cos(v * Math.PI * 4) * 0.7) * Math.cos(v * Math.PI * 2);
+      const streak = Math.sin((u * 3 + v * 0.4) * Math.PI * 2) * 0.022;
+      const sheen = puddle > 0.28 ? 0.055 * (puddle - 0.28) : 0;
+      value = .91 + (n - .5) * .085 + streak + sheen;
+    }
     if (kind === 'facade') value = .97 - ((u*4)%1<.018 || (v*4)%1<.018 ? .10 : 0) + (n-.5)*.035;
     if (kind === 'plaster') value = .965 + Math.sin(u * Math.PI * 8) * Math.sin(v * Math.PI * 6) * .026 + (n - .5) * .04;
     if (kind === 'wood') value = .95 + Math.sin(v * Math.PI * 30 + Math.sin(u * Math.PI * 4) * .6) * .04 - ((v * 4) % 1 < .022 ? .14 : 0) + (n-.5)*.025;

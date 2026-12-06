@@ -109,7 +109,7 @@ function streets(b:WorldBuilder){
   b.ground('#243145','#283548','wetAsphalt');
   // Leave an actual hole over the junction: the opaque asphalt is submitted once.
   const pavement=Array.from({length:32},(_,i)=>[Math.cos(i/32*Math.PI*2)*(RADIUS+.08),Math.sin(i/32*Math.PI*2)*(RADIUS+.08)] as const);
-  b.polygon('#344255',pavement,-.445,'stone',[CITY_JUNCTION],b.profile==='mobile'?3:4).name='shibuya-corner-pavement';
+  b.polygon('#344255',pavement,-.445,'stone',[CITY_JUNCTION],b.profile==='mobile'?2:3).name='shibuya-corner-pavement';
   for(const street of CITY_STREETS){
     b.path('#243145',street.points,street.width,-.435,'wetAsphalt').name=street.name+'-road';
   }
@@ -120,7 +120,7 @@ function streets(b:WorldBuilder){
     b.flat('#3f4d60',x,z,101,9,f.rotation,'stone').position.y=-.405;
     b.flat('#677282',x+Math.sin(f.rotation)*4.4,z+Math.cos(f.rotation)*4.4,101,.28,f.rotation).position.y=-.395;
   }
-  for(const mark of ROAD_MARKINGS)b.flat(mark.kind==='crossing'?'#8799ae':'#687c91',mark.x,mark.z,mark.width,mark.length,mark.angle).position.y=-.365;
+  for(const mark of ROAD_MARKINGS)b.flat(mark.kind==='crossing'?'#96aac2':mark.kind==='stop'?'#8ca0b8':'#788ea6',mark.x,mark.z,mark.width,mark.length,mark.angle).position.y=-.365;
   for(let i=0;i<CITY_WALK.length-1;i++){
     const [x,z]=CITY_WALK[i],a=Math.atan2(-x,-z),g=b.landmark('street-light-'+i,x,z,a);
     const sculpt=cityKitAssets.prop(b.profile,'Furniture');
@@ -132,10 +132,11 @@ function streets(b:WorldBuilder){
     const f=CITY_FRONTAGES[i*2],g=b.landmark('street-light-'+(i+8),f.x+Math.sin(f.rotation)*5,f.z+Math.cos(f.rotation)*5,f.rotation);
     b.part(g,'cylinder','#58697d',0,5,0,.13,10,.13);b.box(g,'#d9bd92',0,9.8,0,2,.24,.6,'glow');
   }
-  for(let i=0;i<14;i++){
-    const a=i*2.399,r=25+i*17%120,x=Math.cos(a)*r,z=Math.sin(a)*r;
-    b.flat(['#243a4d','#39304a','#263950'][i%3],x,z,2+i%3,5+i%4,i*.5,'wetAsphalt').position.y=-.38;
-    b.disk('#465267',x+5,z-3,1.1,-.35);b.disk('#273447',x+5,z-3,.9,-.345);
+  for(let i=0;i<16;i++){
+    const a=i*2.399,r=18+(i*19)%92,x=Math.cos(a)*r,z=Math.sin(a)*r;
+    // Glossy dark wet-asphalt reflection patches & storm drain utility plates visible in gameplay
+    b.flat(['#1b2d42','#2c2440','#1d3247'][i%3],x,z,3.4+(i%3)*1.6,7.2+(i%4)*2.4,i*.55,'wetAsphalt').position.y=-.382;
+    if(i<10){b.disk('#46546a',x+5,z-3,1.05,-.355);b.disk('#222e42',x+5,z-3,.82,-.35);}
   }
 }
 export function shibuya(b:WorldBuilder){
@@ -152,7 +153,7 @@ export function shibuya(b:WorldBuilder){
       const g=b.landmark('city-'+(layer?'skyline':'middle')+'-'+section+'-'+i,x,z,a);districts[f.district].add(g);
       const w=layer?27:22,d=layer?32:26;
       const family:CityFamily=(['Hotel','SlantTower','Glass','RoofGarden','Civic'] as const)[(i+section*2+layer)%5];
-      const imported=(layer?i%4===2:i%2===1)?cityKitAssets.family(b.profile,family):undefined;
+      const imported=(!layer&&i===2)?cityKitAssets.family(b.profile,family):undefined;
       if(imported){
         g.userData.family=family;const model=b.imported(imported,g);model.scale.set(w/18,h/(imported.userData.baseSize as number[])[1],d/14);
       }else{
