@@ -2,7 +2,7 @@ import { deathDescription, MODE_HINTS } from './game-copy';
 import { removeClasses, setStyle, setClass, setAttribute, setHidden, setDisabled } from './dom-presentation';
 import { SpiritCompass } from './minimap';
 import { MotionPreference, HudMotion, HudLifetime, HUD_MODE_LABELS, UI_ACCENTS, boostKind, boostStatus } from './presentation';
-import { HudChanges, Leaderboard, setText } from './hud-feedback';
+import { CombatMicroFeedback, HudChanges, Leaderboard, setText } from './hud-feedback';
 import { abilityFeedback } from "./ability-feedback";
 import { EliminationStampView } from './elimination-stamps';
 import { SpeedWindView } from './speed-wind';
@@ -76,6 +76,7 @@ async function installSimulationReview(){if(view instanceof GameRenderer && impo
 }}
 const deathPresentation = new DeathPresentation();
 const comboTracker = new ComboTracker();
+const combatFeedback = new CombatMicroFeedback();
 const ultimateCues = new UltimateCueTracker();
 const hitstop = new HitstopController();
 const impactWorld = {x:0,y:0,z:0};
@@ -562,6 +563,8 @@ function start(mode: MatchMode = selectedMode) {
   practiceGuide = mode === 'practice' ? new PracticeGuide(selected) : undefined;
   deathPresentation.reset();
   comboTracker.reset();
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
   hitstop.reset();
   setHidden(el('combo-hud'), true);
   grazeBannerRemaining = 0;
@@ -671,6 +674,9 @@ function menu() {
   practiceGuide = undefined;
   comboTracker.reset();
   setHidden(el('combo-hud'), true);
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
+  hitstop.reset();
   grazeBannerRemaining = 0;
   setHidden(el('graze-pill'), true);
   view.mode = "menu";
@@ -960,6 +966,16 @@ function updatePresentation() {
   setStyle(el('toast'), 'opacity', toastVisible ? String(hudLifetime.hintOpacity) : '0');
   setClass(el('toast'), 'visible', toastVisible);
   setHidden(el('toast'), !toastVisible);
+  combatFeedback.update(frame, !!arena.cinematic || !arena.player.alive || arena.state !== 'playing');
+  const feedbackCue = combatFeedback.current;
+  const feedbackEl = el('combat-feedback');
+  setHidden(feedbackEl, !feedbackCue);
+  if (feedbackCue) {
+    setAttribute(feedbackEl, 'data-kind', feedbackCue.kind);
+    setText(el('combat-feedback-tag'), feedbackCue.label);
+    setText(el('combat-feedback-sub'), feedbackCue.sub);
+    setStyle(feedbackEl, 'opacity', String(combatFeedback.opacity));
+  }
   const boost = view.boostMotion;
   const player=arena.player;
   if(arena.state==='playing'&&!arena.cinematic&&boost.intensity>.01){
@@ -993,6 +1009,8 @@ function gameOver() {
   const record = finalizeMatch();
   audio.resetTransient();
   deathPresentation.reset();
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
   hitstop.reset();
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
@@ -1072,6 +1090,7 @@ function frame(now: number) {
       if(view.profiler.enabled)view.profiler.simulation.enter('events-stamps');
       const eliminations = eliminationStamps.ingest(arena.events);
       const comboStep = comboTracker.ingest(arena.events);
+      combatFeedback.ingest(arena.events, !!arena.cinematic || !arena.player.alive);
       if (comboStep.tierUp) audio.comboTierUp(comboStep.tierUp);
       if (eliminations && !arena.cinematic) {
         audio.elimination(eliminations);
@@ -1083,7 +1102,12 @@ function frame(now: number) {
         if (event.hitstop && event.hitstop > 0 && (event.id === 0 || event.targetId === 0 || event.killerId === 0 || event.type === 'player-elimination' || event.type === 'convergence-burst')) {
           hitstop.trigger(event.hitstop, motionPreference.reduced);
         }
-        if (event.type === 'player-elimination') continue;
+        if (event.type === 'player-elimination') {
+          if (!arena.cinematic && (event.tag === 'wall-slam' || event.tag === 'coil-slam')) {
+            audio.combatImpact('wall-slam', event.intensity ?? 1.1);
+          }
+          continue;
+        }
         if (event.type === 'player-respawn') { audio.play('respawn'); continue; }
         if (event.type === 'convergence-telegraph') {
           audio.convergence('telegraph');
@@ -1096,7 +1120,8 @@ function frame(now: number) {
           continue;
         }
         if (event.type === 'graze') {
-          audio.graze();
+          audio.graze(event.intensity);
+          if (event.tag === 'whip-snap') audio.combatImpact('knockback', event.intensity ?? 0.9);
           grazeBannerRemaining = 1.05;
           setHidden(el('graze-pill'), false);
           if (view instanceof GameRenderer) view.triggerMicroShake(0.24);
@@ -1104,8 +1129,11 @@ function frame(now: number) {
         }
         if (event.type === "ki-launch" || event.type === "ki-impact") {
           if (event.id === 0 || event.targetId === 0) {
-            audio.cannon(event.type === "ki-launch" ? "fire" : "impact");
-            if (event.type === "ki-impact" && view instanceof GameRenderer) view.triggerMicroShake(0.45);
+            audio.cannon(event.type === "ki-launch" ? "fire" : "impact", event.intensity);
+            if (event.type === "ki-impact") {
+              audio.combatImpact('hit-confirm', event.intensity ?? 1);
+              if (view instanceof GameRenderer) view.triggerMicroShake(0.45);
+            }
           }
           continue;
         }

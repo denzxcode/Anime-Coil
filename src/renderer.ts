@@ -300,21 +300,11 @@ export class GameRenderer {
       const previewMarks = previewCoil.userData.previewMarks as THREE.InstancedMesh | undefined;
       this.applySkin(previewCoil, previewOutline, this.heroId, skin);
       if (this.heroSmoothCoil) {
-        const smoothWithSkin = this.heroSmoothCoil as SmoothCoilMesh & { setSkin?: (skin: BodySkinId, characterColor: string, texture?: THREE.Texture) => void };
-        const characterColor = CHARACTERS.find(item => item.id === this.heroId)!.color;
-        if (typeof smoothWithSkin.setSkin === 'function') {
-          smoothWithSkin.setSkin(skin, characterColor, this.spiritweaveTexture);
-          this.heroSmoothCoil.group.visible = true;
-          previewCoil.visible = false;
-          previewOutline.visible = false;
-          if (previewMarks) previewMarks.visible = false;
-        } else {
-          const useSmooth = skin === 'original';
-          this.heroSmoothCoil.group.visible = useSmooth;
-          previewCoil.visible = !useSmooth;
-          previewOutline.visible = !useSmooth;
-          if (previewMarks) previewMarks.visible = !useSmooth;
-        }
+        this.heroSmoothCoil.setSkin(skin);
+        this.heroSmoothCoil.group.visible = true;
+        previewCoil.visible = false;
+        previewOutline.visible = false;
+        if (previewMarks) previewMarks.visible = false;
       }
     }
   }
@@ -838,7 +828,7 @@ export class GameRenderer {
           const shadow = new THREE.InstancedMesh(new THREE.CircleGeometry(1,16),new THREE.MeshBasicMaterial({color:"#635c67",transparent:true,opacity:.14,depthWrite:false}),360);
           const marks = s.id === 0 ? createPlayerMarks(Math.ceil(360 / PLAYER_MARK_INTERVAL)) : undefined;
           const eyes:THREE.Object3D[]=[];head.traverse(o=>{if(o.userData.previewEye)eyes.push(o);});
-          const smoothCoil = new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR, s.character);
+          const smoothCoil = new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR, s.character, s.id === 0 ? 'high' : 'medium');
           v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, smoothCoil, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
           this.scene.add(smoothCoil.group);
           if (s.id === 0 && (s.character === 'ember' || s.character === 'cloud')) {
@@ -859,7 +849,7 @@ export class GameRenderer {
           v.formKind = formKind;
           v.colorKey = '';
         }
-        const useSmooth = !!v.smoothCoil && (s.id !== 0 || this.bodySkin === 'original' || !!formKind);
+        const useSmooth = !!v.smoothCoil;
         v.body.visible = !useSmooth;
         v.outline.visible = !useSmooth;
         v.shadow.visible = true;
@@ -867,35 +857,11 @@ export class GameRenderer {
         if (v.smoothCoil) {
           v.smoothCoil.group.visible = useSmooth;
           if (useSmooth) {
-            const oCol = s.frozen ? '#2f5372' : formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR;
+            const skinForSnake: BodySkinId = s.id === 0 ? this.bodySkin : 'original';
+            const oCol = s.frozen ? '#2f5372' : formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? undefined : BOT_OUTLINE_COLOR;
+            v.smoothCoil.setSkin(skinForSnake, s.id === 0 ? undefined : BOT_OUTLINE_COLOR);
             v.smoothCoil.setForm(formKind, oCol);
-            const smoothWithFreeze = v.smoothCoil as SmoothCoilMesh & { setFrozen?: (frozen: boolean) => void };
-            if (typeof smoothWithFreeze.setFrozen === 'function') {
-              smoothWithFreeze.setFrozen(s.frozen);
-            } else if (v.frozenTint !== s.frozen) {
-              v.frozenTint = s.frozen;
-              const bodyMat = v.smoothCoil.bodyMesh.material as THREE.MeshToonMaterial;
-              const outlineMat = v.smoothCoil.outlineMesh.material as THREE.MeshBasicMaterial;
-              if (s.frozen) {
-                bodyMat.color.set('#bdeeff');
-                bodyMat.emissive.set('#3d6f96');
-                bodyMat.emissiveIntensity = 0.28;
-                outlineMat.color.set('#2f5372');
-              } else {
-                bodyMat.color.set('#ffffff');
-                if (formKind === 'nine-tail') {
-                  bodyMat.emissive.set('#ff5510');
-                  bodyMat.emissiveIntensity = 0.24;
-                } else if (formKind === 'skybreaker') {
-                  bodyMat.emissive.set('#e8e4ff');
-                  bodyMat.emissiveIntensity = 0.16;
-                } else {
-                  bodyMat.emissive.set('#000000');
-                  bodyMat.emissiveIntensity = 0;
-                }
-                outlineMat.color.set(oCol);
-              }
-            }
+            v.smoothCoil.setFrozen(s.frozen);
           }
         }
         const { still, elastic, compression } = animateGameplayHead({
