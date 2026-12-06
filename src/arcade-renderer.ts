@@ -32,10 +32,11 @@ export class ArcadeRenderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas graphics unavailable');
     this.ctx = ctx;
-    this.floor.src = '/art/crossing.webp';
+    const base = import.meta.env?.BASE_URL ?? '/';
+    this.floor.src = `${base}art/crossing.webp`;
     for (const fighter of CHARACTERS) {
       const face = new Image();
-      face.src = `/art/${fighter.id}-face.webp`;
+      face.src = `${base}art/${fighter.id}-face.webp`;
       this.faces.set(fighter.id, face);
     }
   }
