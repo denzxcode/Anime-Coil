@@ -434,7 +434,7 @@ function createVolumetricCoreMaterial() {
         vLocalDir = dir;
         float d = smoothTurb(dir * 1.65 + vec3(uKind * 1.7));
         vDisp = d * 0.5 + 0.5;
-        float amp = uKind > 2.5 ? 0.045 : 0.082;
+        float amp = uKind > 2.5 ? 0.042 : (uKind > 0.5 && uKind < 1.5 ? 0.028 : 0.068);
         vec3 displaced = position + normal * (d * amp);
         vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
         vViewPos = -mv.xyz;
@@ -476,13 +476,15 @@ function createVolumetricCoreMaterial() {
           col = mix(smoke, fire * 1.38, smoothstep(0.18, 0.56, band));
           col = mix(col, hot * 1.65, smoothstep(0.58, 0.90, band));
         } else if (uKind < 1.5) {
-          // Kairo (Spirit Bomb): Blinding ice-white plasma core -> crackling electric cyan corona
-          vec3 deep = vec3(0.08, 0.48, 1.0);
-          vec3 cyan = vec3(0.32, 0.92, 1.0);
+          // Kairo (Spirit Bomb): Blinding ice-white plasma core -> silky feathered electric cyan corona (zero polygonal rim!)
+          vec3 deep = vec3(0.06, 0.44, 1.0);
+          vec3 cyan = vec3(0.26, 0.90, 1.0);
           vec3 core = vec3(0.96, 1.0, 1.0);
-          float band = clamp(turb * 0.55 + ndv * 0.45 + heat * 0.25, 0.0, 1.0);
-          col = mix(deep, cyan * 1.38, smoothstep(0.2, 0.6, band));
-          col = mix(col, core * 1.65, smoothstep(0.62, 0.92, band));
+          float band = clamp(turb * 0.45 + ndv * 0.55 + heat * 0.25, 0.0, 1.0);
+          col = mix(deep, cyan * 1.32, smoothstep(0.18, 0.58, band));
+          col = mix(col, core * 1.55, smoothstep(0.60, 0.90, band));
+          float softRim = smoothstep(0.02, 0.34, ndv);
+          alpha = fade * softRim * (0.72 + fresnel * 0.22);
         } else if (uKind < 2.5) {
           // Pomu (Skybreaker): High-contrast obsidian-crimson Haki implosion core + cel shock-dust contour (zero camo!)
           vec3 inkCore = vec3(0.05, 0.025, 0.06);
@@ -761,7 +763,7 @@ export class UltimateAftermath {
   private pillarMat = createSakugaPillarMaterial();
   private pillarMesh: THREE.Mesh;
 
-  private shockGeo: THREE.BufferGeometry = new THREE.RingGeometry(0.58, 1.0, 32);
+  private shockGeo: THREE.BufferGeometry = new THREE.RingGeometry(0.58, 1.0, 64);
   private shockOwnsGeo = true;
   private shockMat = createSakugaShockMaterial();
   private shockMesh: THREE.Mesh;
@@ -773,19 +775,19 @@ export class UltimateAftermath {
   private tailPlumeMat = createNineTailPlumeMaterial();
   private tailPlumePool: THREE.InstancedMesh;
 
-  // Kairo (Spirit Bomb) unique high-segment smooth celestial meshes
-  private spiritBeamGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.1, 3.2, 42, 28, 6, true);
+  // Kairo (Spirit Bomb) unique high-segment smooth celestial meshes (silky smooth at 1280x720!)
+  private spiritBeamGeo: THREE.BufferGeometry = new THREE.CylinderGeometry(1.1, 3.2, 42, 32, 6, true);
   private spiritBeamOwnsGeo = true;
   private spiritBeamMat = createSpiritBeamMaterial();
   private spiritBeamMesh: THREE.Mesh;
 
-  private spiritDomeGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  private spiritDomeGeo: THREE.BufferGeometry = new THREE.SphereGeometry(1, 56, 24, 0, Math.PI * 2, 0, Math.PI * 0.5);
   private spiritDomeOwnsGeo = true;
   private spiritDomeMat = createSpiritDomeMaterial();
   private spiritDomeMesh: THREE.Mesh;
 
-  // Optimized smooth volumetric fBM-displaced core (24x16 = 768 tris vs old 2,816 tris) + crackling 3D lightning arcs
-  private volumetricCoreGeo = new THREE.SphereGeometry(1.0, 24, 16);
+  // Silky smooth volumetric fBM-displaced core (48x24 = 2,208 tris, zero polygonal silhouette at 38u radius!)
+  private volumetricCoreGeo = new THREE.SphereGeometry(1.0, 48, 24);
   private volumetricCoreMat = createVolumetricCoreMaterial();
   private volumetricCoreMesh: THREE.Mesh;
 
@@ -971,13 +973,7 @@ export class UltimateAftermath {
       this.pillarOwnsGeo = false;
       this.pillarMesh.geometry = this.pillarGeo;
     }
-    if (meshes.shockRing && meshes.shockRing !== this.shockGeo) {
-      if (this.shockOwnsGeo) this.shockGeo.dispose();
-      this.shockGeo = meshes.shockRing;
-      this.shockOwnsGeo = false;
-      this.shockMesh.geometry = this.shockGeo;
-      this.shockMesh2.geometry = this.shockGeo;
-    }
+    // Keep silky 64-segment procedural shock ring (prevents faceted rim at 120u expansion)
     if (meshes.nineTailPlume && meshes.nineTailPlume !== this.tailPlumeGeo) {
       if (this.tailPlumeOwnsGeo) this.tailPlumeGeo.dispose();
       this.tailPlumeGeo = meshes.nineTailPlume;
