@@ -3,22 +3,7 @@ import { pilotV5Assets } from './pilot-v5-assets';
 
 export type FoxFlipbookQuality = '8x8-2048' | '6x6-1024';
 
-interface BurstSpriteSlot {
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
-  offsetX: number;
-  offsetY: number;
-  offsetZ: number;
-  delay: number;
-  duration: number;
-  startScale: number;
-  endScale: number;
-  contrastTwin: boolean;
-}
-
 interface AftermathPlume {
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
   x: number;
   y: number;
   z: number;
@@ -29,6 +14,8 @@ interface AftermathPlume {
   life: number;
   startSize: number;
   endSize: number;
+  seed: number;
+  phase: number;
 }
 
 interface DebrisPiece {
@@ -43,7 +30,9 @@ interface DebrisPiece {
   rz: number;
   vrx: number;
   vry: number;
-  scale: number;
+  sx: number;
+  sy: number;
+  sz: number;
   age: number;
   life: number;
   bounced: boolean;
@@ -66,104 +55,100 @@ interface MapleEmber {
 const dummy = new THREE.Object3D();
 const tmpCol = new THREE.Color();
 
+/** Synchronous tileable fallback noise texture so shaders compile cleanly during prewarm before v5 assets load. */
+function createFallbackNoiseTexture(): THREE.DataTexture {
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const fx = (x / size) * Math.PI * 2;
+      const fy = (y / size) * Math.PI * 2;
+      const n =
+        0.5 +
+        0.24 * Math.sin(fx * 2 + Math.cos(fy * 2)) +
+        0.16 * Math.cos(fx * 4 - fy * 3) +
+        0.10 * Math.sin((fx + fy) * 5);
+      const v = Math.max(0, Math.min(255, Math.round(n * 255)));
+      const idx = (y * size + x) * 4;
+      data[idx] = v;
+      data[idx + 1] = v;
+      data[idx + 2] = v;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Tapered anime flame-arc rib geometry (sweeping curved blade erupting radially from the pillar). */
+function createFlameArcGeometry(): THREE.BufferGeometry {
+  const segs = 12;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const archX = t * 1.0;
+    const archY = Math.sin(t * Math.PI * 0.92) * 0.52 + t * 0.14;
+    const halfW = (0.04 + Math.sin(t * Math.PI) * 0.24) * (1.0 - t * 0.35);
+    const twist = t * 0.55;
+    const cy = Math.cos(twist) * halfW;
+    const cz = Math.sin(twist) * halfW;
+    positions.push(archX, archY - cy, -cz, archX, archY + cy, cz);
+    uvs.push(t, 0, t, 1);
+    if (i < segs) {
+      const a = i * 2;
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tapered diamond/leaf quad for crisp swirling embers & Kyoto autumn leaves. */
+function createLeafShardGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0, 0, 0.55,
+        0.28, 0.05, 0.05,
+        0, 0, -0.45,
+        -0.28, -0.05, 0.05,
+      ],
+      3,
+    ),
+  );
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
- * Custom GLSL Mantaflow Volumetric Flipbook Sprite Shader:
- * - Zero-border-alpha clamped sub-UV sampling (eliminates adjacent-cell edge bleed)
- * - Smooth cross-frame temporal interpolation between Mantaflow frames
- * - Supports both 8x8 (64f 2048px) and 6x6 (36f 1024px) atlases dynamically for live A/B comparison
- * - Optional Dark-Graphite Contrast Twin mode for crisp anime readability against bright skies
+ * Stylized Anime Cel-Flame Pillar Material (NormalBlending):
+ * Dark-ink crimson outer edge -> saturated vermilion flame body -> incandescent gold-white core.
+ * Zero additive peach-white washout over bright arena flagstones.
  */
-function createFlipbookMaterial(contrastTwin = false): THREE.ShaderMaterial {
+function createFlamePillarMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.NormalBlending,
     uniforms: {
-      uMap: { value: null },
-      uGrid: { value: 8.0 },
-      uProgress: { value: 0.0 },
-      uOpacity: { value: 1.0 },
-      uFireBoost: { value: contrastTwin ? 0.0 : 1.45 },
-      uContrastTwin: { value: contrastTwin ? 1.0 : 0.0 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        // True camera-facing spherical billboard in view space
-        vec4 mvCenter = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        float sx = length(vec3(modelMatrix[0][0], modelMatrix[0][1], modelMatrix[0][2]));
-        float sy = length(vec3(modelMatrix[1][0], modelMatrix[1][1], modelMatrix[1][2]));
-        mvCenter.xy += position.xy * vec2(sx, sy);
-        gl_Position = projectionMatrix * mvCenter;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      uniform float uGrid;
-      uniform float uProgress;
-      uniform float uOpacity;
-      uniform float uFireBoost;
-      uniform float uContrastTwin;
-      varying vec2 vUv;
-
-      vec4 sampleCell(float idx, vec2 uv) {
-        float g = max(1.0, uGrid);
-        float total = g * g;
-        float ci = clamp(floor(idx), 0.0, total - 1.0);
-        float col = mod(ci, g);
-        float row = floor(ci / g);
-        // Flipbook row 0 is at TOP of image (flip V because WebGL texture V=1 is top)
-        float u0 = (col + clamp(uv.x, 0.015, 0.985)) / g;
-        float v0 = 1.0 - (row + 1.0 - clamp(uv.y, 0.015, 0.985)) / g;
-        return texture2D(uMap, vec2(u0, v0));
-      }
-
-      void main() {
-        float total = uGrid * uGrid;
-        float fIdx = clamp(uProgress, 0.0, 0.999) * (total - 1.0);
-        float i0 = floor(fIdx);
-        float i1 = min(total - 1.0, i0 + 1.0);
-        float blend = fract(fIdx);
-
-        vec4 c0 = sampleCell(i0, vUv);
-        vec4 c1 = sampleCell(i1, vUv);
-        vec4 c = mix(c0, c1, blend);
-
-        if (c.a < 0.015) discard;
-
-        if (uContrastTwin > 0.5) {
-          // Dark-graphite anime ink backing shadow behind bright fire/smoke
-          gl_FragColor = vec4(vec3(0.06, 0.03, 0.07), c.a * uOpacity * 0.72);
-        } else {
-          // Boost incandescent crimson-orange-gold flame energy while keeping dark curling smoke rich!
-          float fireMask = smoothstep(0.28, 0.78, max(c.r, c.g));
-          vec3 col = c.rgb * mix(1.05, uFireBoost, fireMask);
-          // Warm crimson-gold anime color grade
-          col += vec3(0.22, 0.06, 0.01) * fireMask * (1.0 - uProgress) * 0.65;
-          gl_FragColor = vec4(col, c.a * uOpacity);
-        }
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-}
-
-/** Custom Erosion-Dissolve Shader for the Sculpted 9-Tail Vortex Ribbons & Parabolic Mach-Bell Shockwave! */
-function createErosionVfxMaterial(isBell: boolean): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uNoiseMap: { value: null },
+      uNoiseMap: { value: noiseTex },
       uTime: { value: 0 },
       uProgress: { value: 0 },
-      uIntensity: { value: 1.0 },
-      uIsBell: { value: isBell ? 1.0 : 0.0 },
+      uOpacity: { value: 1 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -181,47 +166,287 @@ function createErosionVfxMaterial(isBell: boolean): THREE.ShaderMaterial {
       uniform sampler2D uNoiseMap;
       uniform float uTime;
       uniform float uProgress;
-      uniform float uIntensity;
-      uniform float uIsBell;
+      uniform float uOpacity;
       varying vec2 vUv;
       varying vec3 vNormalV;
       varying vec3 vViewPos;
 
       void main() {
-        float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
-        float fresnel = pow(1.0 - ndv, 1.65);
+        float ndv = clamp(abs(dot(normalize(vNormalV), normalize(vViewPos))), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 1.6);
 
-        vec2 scrollUv = uIsBell > 0.5
-          ? vec2(vUv.x * 3.0 + uTime * 0.35, vUv.y * 2.0 - uTime * 1.4)
-          : vec2(vUv.x * 2.0, vUv.y * 2.5 - uTime * 2.6);
-        float n = texture2D(uNoiseMap, scrollUv).r;
-        float n2 = texture2D(uNoiseMap, scrollUv * 2.1 + vec2(0.37, -uTime * 1.1)).r;
-        float erosionVal = n * 0.65 + n2 * 0.35;
+        vec2 scrollA = vec2(vUv.x * 3.0 + uTime * 0.55, vUv.y * 2.2 - uTime * 2.8);
+        vec2 scrollB = vec2(vUv.x * 6.0 - uTime * 0.9, vUv.y * 4.0 - uTime * 4.4);
+        float n1 = texture2D(uNoiseMap, scrollA).r;
+        float n2 = texture2D(uNoiseMap, scrollB).r;
+        float flame = n1 * 0.62 + n2 * 0.38;
 
-        float dissolveThresh = smoothstep(0.18, 0.96, uProgress) * 0.92;
-        float edgeMask = smoothstep(dissolveThresh - 0.14, dissolveThresh + 0.08, erosionVal);
-        if (edgeMask < 0.01) discard;
+        // Rising dissolve erosion from top and edges
+        float dissolve = smoothstep(0.14, 0.96, uProgress) * 0.86 + vUv.y * 0.34;
+        float mask = smoothstep(dissolve - 0.10, dissolve + 0.05, flame + ndv * 0.32);
+        float verticalCap = smoothstep(0.0, 0.09, vUv.y) * smoothstep(1.0, 0.62, vUv.y);
+        float alpha = mask * verticalCap * uOpacity;
+        if (alpha < 0.02) discard;
 
-        // Taper along tip/base
-        float tipFade = uIsBell > 0.5
-          ? smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.18, vUv.y)
-          : smoothstep(0.0, 0.10, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+        // Crisp 4-band anime cel fire palette (dark ink crimson rim -> vermilion -> gold -> blinding core)
+        float heat = clamp(ndv * 0.65 + flame * 0.45 - vUv.y * 0.25 + (1.0 - uProgress) * 0.28, 0.0, 1.0);
+        vec3 inkRim = vec3(0.14, 0.02, 0.04);
+        vec3 crimson = vec3(0.84, 0.11, 0.05);
+        vec3 vermilion = vec3(1.0, 0.44, 0.07);
+        vec3 goldCore = vec3(1.0, 0.94, 0.62);
 
-        vec3 coreGold = vec3(1.0, 0.92, 0.54);
-        vec3 foxOrange = vec3(1.0, 0.38, 0.06);
-        vec3 deepCrimson = vec3(0.86, 0.09, 0.03);
-        vec3 col = mix(deepCrimson, foxOrange, clamp(erosionVal * 1.2, 0.0, 1.0));
-        col = mix(col, coreGold, smoothstep(0.55, 0.95, erosionVal + fresnel * 0.35));
+        vec3 col = inkRim;
+        col = mix(col, crimson, smoothstep(0.16, 0.28, heat));
+        col = mix(col, vermilion, smoothstep(0.42, 0.54, heat));
+        col = mix(col, goldCore, smoothstep(0.70, 0.82, heat));
+        // Dark ink contour on silhouette edge for razor-sharp readability
+        col = mix(col, inkRim, smoothstep(0.68, 0.88, fresnel) * 0.78);
 
-        float alpha = edgeMask * tipFade * (uIsBell > 0.5 ? (0.35 + fresnel * 0.85) : 0.88) * uIntensity;
-        gl_FragColor = vec4(col * 1.45, clamp(alpha, 0.0, 0.95));
+        gl_FragColor = vec4(col, clamp(alpha * 0.96, 0.0, 0.96));
+        #include <colorspace_fragment>
       }
     `,
   });
 }
 
-/** Dedicated Charred Magma Scorch Crater Ground Decal for Kitsu Nine-Tail Aftermath. */
-function createFoxCraterMaterial(): THREE.ShaderMaterial {
+/** Instanced 9-Tail Sweeping Cel-Flame Arcs (1 draw call, sharp cel-stepped crimson-gold blades). */
+function createFlameArcMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uNoiseMap: { value: noiseTex },
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uNoiseMap;
+      uniform float uTime;
+      uniform float uProgress;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        float across = abs(vUv.y * 2.0 - 1.0);
+        float n = texture2D(uNoiseMap, vec2(vUv.x * 2.4 - uTime * 2.6, vUv.y * 1.5)).r;
+        float erode = smoothstep(0.12 + uProgress * 0.72, 0.24 + uProgress * 0.78, (1.0 - across) * 0.8 + n * 0.45);
+        float lenMask = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
+        float alpha = erode * lenMask * uOpacity;
+        if (alpha < 0.02) discard;
+
+        vec3 inkCrimson = vec3(0.18, 0.02, 0.04);
+        vec3 crimson = vec3(0.88, 0.14, 0.05);
+        vec3 orange = vec3(1.0, 0.48, 0.08);
+        vec3 whiteGold = vec3(1.0, 0.95, 0.68);
+
+        float band = clamp((1.0 - across) * 0.85 + (1.0 - vUv.x) * 0.32 + n * 0.18 - uProgress * 0.25, 0.0, 1.0);
+        vec3 col = inkCrimson;
+        col = mix(col, crimson, smoothstep(0.18, 0.28, band));
+        col = mix(col, orange, smoothstep(0.45, 0.56, band));
+        col = mix(col, whiteGold, smoothstep(0.74, 0.84, band));
+
+        gl_FragColor = vec4(col, clamp(alpha * 0.95, 0.0, 0.95));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Instanced Concentric Cel-Shaded Anime Shockwave Rings (1 draw call for 3 staggered rings). */
+function createShockRingMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: `
+      attribute vec4 aRing;
+      varying vec2 vUv;
+      varying float vRingAge;
+      varying float vRingId;
+      void main() {
+        vUv = uv;
+        vRingAge = aRing.x;
+        vRingId = aRing.y;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vRingAge;
+      varying float vRingId;
+
+      void main() {
+        if (vRingAge <= 0.0 || vRingAge >= 1.0) discard;
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float a = atan(p.y, p.x);
+
+        float tooth = 0.018 * sin(a * 9.0 + vRingId * 2.1 - uTime * 4.0) + 0.01 * cos(a * 15.0);
+        float edge = r + tooth;
+        float outerInk = smoothstep(0.99, 0.95, edge) * smoothstep(0.86, 0.90, edge);
+        float coreBand = smoothstep(0.94, 0.90, edge) * smoothstep(0.78, 0.84, edge);
+        float shear = 0.55 + 0.45 * smoothstep(-0.35, 0.35, sin(a * 9.0 + vRingId * 1.7));
+
+        float fade = smoothstep(0.0, 0.06, vRingAge) * (1.0 - smoothstep(0.32, 1.0, vRingAge));
+        float alpha = max(outerInk * 0.92, coreBand * 0.88 * shear) * fade * uOpacity;
+        if (alpha < 0.02) discard;
+
+        vec3 ink = vec3(0.14, 0.025, 0.045);
+        vec3 crimson = vec3(0.92, 0.18, 0.06);
+        vec3 gold = vec3(1.0, 0.90, 0.52);
+        vec3 col = mix(crimson, gold, clamp(coreBand * (1.0 - vRingAge * 0.6), 0.0, 1.0));
+        col = mix(col, ink, outerInk * 0.85);
+
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/**
+ * Instanced Stylized Anime Cel-Smoke & Aftermath Plume Material (1 draw call for all 12 billowing puffs!).
+ * Replaces 21 individual blurry brown Mantaflow cauliflower billboards with razor-sharp anime cel smoke:
+ * dark slate-obsidian cloud shadow + warm crimson-gold rim lit from the crater center.
+ */
+function createStylizedPlumeMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uNoiseMap: { value: noiseTex },
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+    },
+    vertexShader: `
+      attribute vec4 aPlume;
+      varying vec2 vUv;
+      varying vec4 vPlume;
+      void main() {
+        vUv = uv;
+        vPlume = aPlume;
+        // Instanced spherical billboard in view space
+        vec4 worldCenter = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float sx = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
+        float sy = length(vec3(instanceMatrix[1][0], instanceMatrix[1][1], instanceMatrix[1][2]));
+        vec4 mvCenter = modelViewMatrix * worldCenter;
+        mvCenter.xy += position.xy * vec2(sx, sy);
+        gl_Position = projectionMatrix * mvCenter;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uNoiseMap;
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec4 vPlume;
+
+      void main() {
+        float prog = vPlume.x;
+        float seed = vPlume.y;
+        float heat = vPlume.z;
+        float fade = vPlume.w * uOpacity;
+        if (fade <= 0.015) discard;
+
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+
+        // Crisp lobed anime cloud silhouette (5 billowing lobes + subtle noise edge)
+        float n = texture2D(uNoiseMap, vUv * 1.4 + vec2(seed * 0.37, -prog * 0.45)).r;
+        float lobes = 0.72 + 0.12 * sin(ang * 5.0 + seed * 6.28 + prog * 1.6) + 0.07 * cos(ang * 3.0 - seed * 4.1) + (n - 0.5) * 0.12;
+        float body = 1.0 - smoothstep(lobes - 0.06, lobes, r);
+        float inkOutline = smoothstep(lobes - 0.10, lobes - 0.04, r) * body;
+        if (body < 0.02) discard;
+
+        // Directional top-down + under-glow cel lighting from crater heat
+        float underLit = clamp(0.5 - p.y * 0.55 + (1.0 - r) * 0.25, 0.0, 1.0);
+        float celBand = step(0.44, underLit + (n - 0.5) * 0.22);
+
+        vec3 inkDark = vec3(0.05, 0.03, 0.06);
+        vec3 ashMid = vec3(0.16, 0.11, 0.14);
+        vec3 rimFire = mix(vec3(0.42, 0.22, 0.24), vec3(1.0, 0.46, 0.10), heat);
+        vec3 goldHighlight = vec3(1.0, 0.88, 0.45);
+
+        vec3 col = mix(ashMid, rimFire, celBand * (0.45 + 0.55 * heat));
+        col = mix(col, goldHighlight, smoothstep(0.68, 0.88, underLit) * heat * 0.75);
+        col = mix(col, inkDark, inkOutline * 0.85);
+
+        gl_FragColor = vec4(col, body * fade * 0.88);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Cel-shaded volcanic obsidian shard material with glowing molten fissures (replaces flat matte brown octagons). */
+function createVolcanicDebrisMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uHeat: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocal;
+      void main() {
+        vLocal = position;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        vec4 mv = modelViewMatrix * worldPos;
+        vViewPos = -mv.xyz;
+        vNormalV = normalize(normalMatrix * mat3(instanceMatrix) * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uHeat;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vLocal;
+      void main() {
+        vec3 n = normalize(vNormalV);
+        vec3 v = normalize(vViewPos);
+        float ndl = dot(n, normalize(vec3(-0.3, 0.85, 0.4))) * 0.5 + 0.5;
+        float ndv = clamp(abs(dot(n, v)), 0.0, 1.0);
+        float rim = pow(1.0 - ndv, 2.2);
+
+        vec3 obsidian = vec3(0.035, 0.024, 0.042);
+        vec3 slate = vec3(0.11, 0.08, 0.12);
+        vec3 magma = mix(vec3(0.95, 0.24, 0.04), vec3(1.0, 0.78, 0.28), rim);
+        float facet = step(0.55, ndl);
+        vec3 col = mix(obsidian, slate, facet);
+        col += magma * rim * (0.45 + 0.95 * uHeat);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Dedicated High-Contrast Charred Obsidian & Crimson-Gold 9-Tail Crater Ground Decal. */
+function createFoxCraterMaterial(noiseTex: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -231,7 +456,7 @@ function createFoxCraterMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uAge: { value: 0 },
       uDuration: { value: 12.0 },
-      uNoiseMap: { value: null },
+      uNoiseMap: { value: noiseTex },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -259,23 +484,25 @@ function createFoxCraterMaterial(): THREE.ShaderMaterial {
         float ang = atan(p.y, p.x);
         float n1 = texture2D(uNoiseMap, vUv * 2.4).r;
         float n2 = texture2D(uNoiseMap, vUv * 5.6 + vec2(0.23, 0.61)).r;
-        float wr = r + (n1 - 0.5) * 0.18;
+        float wr = r + (n1 - 0.5) * 0.14;
 
-        // 9-tail radial scorch claw rays + shattered rock fissures!
-        float nineRays = pow(0.5 + 0.5 * cos(ang * 9.0 + n1 * 2.4), 3.0) * smoothstep(0.96, 0.18, wr);
-        float cracks = smoothstep(0.64, 0.78, abs(n2 - 0.5) * 2.0 + nineRays * 0.42) * smoothstep(0.88, 0.10, wr);
-        float charBasin = smoothstep(0.95, 0.22, wr);
+        // Sharp 9-tail radial scorch claw fissures + shattered obsidian rim
+        float nineRays = pow(0.5 + 0.5 * cos(ang * 9.0 + n1 * 1.6), 5.0) * smoothstep(0.94, 0.16, wr);
+        float cracks = smoothstep(0.66, 0.78, abs(n2 - 0.5) * 2.0 + nineRays * 0.48) * smoothstep(0.86, 0.08, wr);
+        float charBasin = smoothstep(0.92, 0.26, wr);
+        float outerInkRing = smoothstep(0.92, 0.84, wr) * smoothstep(0.68, 0.78, wr);
 
-        vec3 ashChar = vec3(0.05, 0.035, 0.045);
-        vec3 rimSoot = vec3(0.13, 0.08, 0.07);
-        float pulse = 0.78 + 0.22 * sin(uTime * 3.8 - r * 7.0);
-        vec3 magma = mix(vec3(0.92, 0.22, 0.03), vec3(1.0, 0.78, 0.24), smoothstep(0.45, 0.05, wr)) * heat * pulse * 1.85;
+        vec3 ashChar = vec3(0.028, 0.018, 0.032);
+        vec3 rimSoot = vec3(0.09, 0.055, 0.065);
+        float pulse = 0.82 + 0.18 * sin(uTime * 4.2 - r * 8.0);
+        vec3 magma = mix(vec3(0.94, 0.18, 0.03), vec3(1.0, 0.84, 0.30), smoothstep(0.40, 0.04, wr)) * heat * pulse * 1.5;
 
-        vec3 col = mix(rimSoot, ashChar, smoothstep(0.75, 0.28, wr));
-        col += magma * (cracks * 0.95 + nineRays * 0.55 + smoothstep(0.32, 0.0, wr) * 0.75);
-        float alpha = clamp(charBasin * 0.92 + cracks * 0.45, 0.0, 0.96) * fadeIn * fadeOut;
+        vec3 col = mix(rimSoot, ashChar, smoothstep(0.74, 0.26, wr));
+        col = mix(col, vec3(0.015, 0.008, 0.02), outerInkRing * 0.65);
+        col += magma * (cracks * 0.95 + nineRays * 0.62 + smoothstep(0.26, 0.0, wr) * 0.72);
+        float alpha = clamp(charBasin * 0.90 + cracks * 0.45, 0.0, 0.94) * fadeIn * fadeOut;
+        if (alpha < 0.015) discard;
         gl_FragColor = vec4(col, alpha);
-        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
@@ -283,8 +510,9 @@ function createFoxCraterMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Dedicated Hybrid Mantaflow + Sculpted Mesh VFX Pipeline for Kitsu's Nine-Tail Ultimate!
- * Completely decoupled from ultimate-aftermath.ts's shared uKind shader.
+ * Cohesive, Razor-Sharp Stylized Anime-Fire VFX Pipeline for Kitsu's Nine-Tail Ultimate!
+ * Consolidated from 26 draws -> 7 instanced/batched draws with zero blurry brown cauliflower
+ * flipbooks, zero additive peach-white washout, and zero flat brown octagon rocks.
  */
 export class FoxUltimateVfx {
   readonly group = new THREE.Group();
@@ -295,162 +523,170 @@ export class FoxUltimateVfx {
   private originX = 0;
   private originZ = 0;
   private texturesBound = false;
-  private meshesBound = false;
 
-  // 1. Multi-layered Mantaflow Fire+Smoke Detonation Billboards (Hero + Dark Contrast Twin + 5 Radial Parallax Plumes)
-  private burstSlots: BurstSpriteSlot[] = [];
-  private quadGeo = new THREE.PlaneGeometry(1, 1);
+  private fallbackNoise = createFallbackNoiseTexture();
 
-  // 2. Sculpted Blender 9-Tail Vortex Ribbons + Parabolic Mach-Bell Shockwave
-  private nineTailMat = createErosionVfxMaterial(false);
-  private machBellMat = createErosionVfxMaterial(true);
-  private nineTailMesh: THREE.Mesh;
-  private machBellMesh: THREE.Mesh;
+  // 1. Sweeping Concentric Cel-Flame Pillar (1 draw)
+  private pillarGeo: THREE.BufferGeometry;
+  private pillarMat: THREE.ShaderMaterial;
+  private pillarMesh: THREE.Mesh;
 
-  // 3. Dedicated Charred Magma Crater Ground Decal
-  private craterMat = createFoxCraterMaterial();
+  // 2. 9-Tail Directional Sweeping Flame Arcs (1 instanced draw, 9 instances)
+  private flameArcGeo = createFlameArcGeometry();
+  private flameArcMat: THREE.ShaderMaterial;
+  private flameArcMesh: THREE.InstancedMesh;
+
+  // 3. Concentric Anime Shockwave Rings (1 instanced draw, 3 instances)
+  private shockGeo = new THREE.PlaneGeometry(2, 2);
+  private shockMat = createShockRingMaterial();
+  private shockAttr = new THREE.InstancedBufferAttribute(new Float32Array(3 * 4), 4);
+  private shockMesh: THREE.InstancedMesh;
+
+  // 4. Stylized Anime Cel-Smoke Plumes (1 instanced draw, 12 instances — replaces 21 individual billboards!)
+  private plumeGeo = new THREE.PlaneGeometry(1, 1);
+  private plumeMat: THREE.ShaderMaterial;
+  private plumeAttr = new THREE.InstancedBufferAttribute(new Float32Array(12 * 4), 4);
+  private plumeMesh: THREE.InstancedMesh;
+  private plumes: AftermathPlume[] = [];
+  private readonly plumeCount = 12;
+
+  // 5. High-Contrast Charred Obsidian & Magma Crater Ground Decal (1 draw)
+  private craterMat: THREE.ShaderMaterial;
   private craterMesh: THREE.Mesh;
 
-  // 4. Persistent Rising Mantaflow Smoke Plumes Aftermath (14 sprites curling upward over 12s)
-  private plumes: AftermathPlume[] = [];
-
-  // 5. Tumbling Blender Yutapon Charred Debris Slabs (InstancedMesh)
+  // 6. Tumbling Cel-Shaded Volcanic Basalt Shards (1 instanced draw, 24 instances)
+  private debrisGeo = new THREE.OctahedronGeometry(0.62, 0);
+  private debrisMat = createVolcanicDebrisMaterial();
   private debrisMesh: THREE.InstancedMesh;
   private debris: DebrisPiece[] = [];
-  private readonly debrisCount = 34;
+  private readonly debrisCount = 24;
 
-  // 6. Blown-Out Kyoto Autumn Maple Leaves + Floating Embers (InstancedMesh)
+  // 7. Swirling Kyoto Autumn Leaves & Incandescent Embers (1 instanced draw, 36 instances)
+  private emberGeo = createLeafShardGeometry();
+  private emberMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   private emberMesh: THREE.InstancedMesh;
   private embers: MapleEmber[] = [];
-  private readonly emberCount = 56;
+  private readonly emberCount = 36;
 
   constructor() {
     this.group.name = 'fox-ultimate-v5-mantaflow-vfx';
     this.group.visible = false;
 
-    // Build 7 layered Mantaflow burst sprites (1 dark contrast twin + 1 hero core + 5 radial 3D parallax fireballs)
-    const configs: Array<{ ox: number; oy: number; oz: number; delay: number; dur: number; s0: number; s1: number; twin: boolean }> = [
-      { ox: 0.0,  oy: 10.5, oz: 0.0,  delay: 0.00, dur: 2.55, s0: 15.0, s1: 48.0, twin: true },
-      { ox: 0.0,  oy: 11.2, oz: 0.0,  delay: 0.00, dur: 2.50, s0: 14.0, s1: 45.0, twin: false },
-      { ox: -7.5, oy: 7.4,  oz: 4.5,  delay: 0.08, dur: 2.35, s0: 9.0,  s1: 30.0, twin: false },
-      { ox:  7.8, oy: 7.8,  oz: 3.8,  delay: 0.12, dur: 2.30, s0: 9.0,  s1: 31.0, twin: false },
-      { ox: -5.2, oy: 8.6,  oz: -6.8, delay: 0.16, dur: 2.40, s0: 10.0, s1: 32.0, twin: false },
-      { ox:  6.4, oy: 8.2,  oz: -6.2, delay: 0.20, dur: 2.40, s0: 9.5,  s1: 30.0, twin: false },
-      { ox:  0.4, oy: 16.5, oz: -0.8, delay: 0.26, dur: 2.65, s0: 12.0, s1: 38.0, twin: false },
-    ];
-    for (let i = 0; i < configs.length; i++) {
-      const cfg = configs[i];
-      const mat = createFlipbookMaterial(cfg.twin);
-      const mesh = new THREE.Mesh(this.quadGeo, mat);
-      mesh.renderOrder = cfg.twin ? 12 : 14 + i;
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.burstSlots.push({
-        mesh,
-        mat,
-        offsetX: cfg.ox,
-        offsetY: cfg.oy,
-        offsetZ: cfg.oz,
-        delay: cfg.delay,
-        duration: cfg.dur,
-        startScale: cfg.s0,
-        endScale: cfg.s1,
-        contrastTwin: cfg.twin,
+    this.pillarGeo = new THREE.CylinderGeometry(3.2, 6.4, 24, 24, 6, true);
+    this.pillarGeo.translate(0, 12, 0);
+    this.pillarMat = createFlamePillarMaterial(this.fallbackNoise);
+    this.pillarMesh = new THREE.Mesh(this.pillarGeo, this.pillarMat);
+    this.pillarMesh.name = 'fox-cel-flame-pillar';
+    this.pillarMesh.renderOrder = 14;
+    this.pillarMesh.visible = false;
+    this.group.add(this.pillarMesh);
+
+    this.flameArcMat = createFlameArcMaterial(this.fallbackNoise);
+    this.flameArcMesh = new THREE.InstancedMesh(this.flameArcGeo, this.flameArcMat, 9);
+    this.flameArcMesh.name = 'fox-nine-tail-arcs';
+    this.flameArcMesh.count = 0;
+    this.flameArcMesh.visible = false;
+    this.flameArcMesh.frustumCulled = false;
+    this.flameArcMesh.renderOrder = 15;
+    this.flameArcMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.flameArcMesh);
+
+    this.shockGeo.rotateX(-Math.PI / 2);
+    this.shockGeo.setAttribute('aRing', this.shockAttr);
+    this.shockMesh = new THREE.InstancedMesh(this.shockGeo, this.shockMat, 3);
+    this.shockMesh.name = 'fox-anime-shock-rings';
+    this.shockMesh.count = 0;
+    this.shockMesh.visible = false;
+    this.shockMesh.frustumCulled = false;
+    this.shockMesh.renderOrder = 12;
+    this.shockMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.shockMesh);
+
+    this.plumeGeo.setAttribute('aPlume', this.plumeAttr);
+    this.plumeMat = createStylizedPlumeMaterial(this.fallbackNoise);
+    this.plumeMesh = new THREE.InstancedMesh(this.plumeGeo, this.plumeMat, this.plumeCount);
+    this.plumeMesh.name = 'fox-cel-smoke-plumes';
+    this.plumeMesh.count = 0;
+    this.plumeMesh.visible = false;
+    this.plumeMesh.frustumCulled = false;
+    this.plumeMesh.renderOrder = 13;
+    this.plumeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.plumeMesh);
+    for (let i = 0; i < this.plumeCount; i++) {
+      this.plumes.push({
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+        age: 0, life: 1, startSize: 5, endSize: 14, seed: (i * 0.618034) % 1, phase: i,
       });
     }
 
-    // Fallback geometries (immediately upgraded to Blender sculpted GLB meshes once loaded!)
-    this.nineTailMesh = new THREE.Mesh(new THREE.TorusKnotGeometry(3.2, 0.45, 48, 8), this.nineTailMat);
-    this.nineTailMesh.renderOrder = 16;
-    this.nineTailMesh.visible = false;
-    this.group.add(this.nineTailMesh);
-
-    this.machBellMesh = new THREE.Mesh(new THREE.SphereGeometry(4.0, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), this.machBellMat);
-    this.machBellMesh.renderOrder = 15;
-    this.machBellMesh.visible = false;
-    this.group.add(this.machBellMesh);
-
-    // Charred Crater Ground Decal (28u radius map-wide scar!)
     const craterGeo = new THREE.PlaneGeometry(58, 58);
+    this.craterMat = createFoxCraterMaterial(this.fallbackNoise);
     this.craterMesh = new THREE.Mesh(craterGeo, this.craterMat);
     this.craterMesh.rotation.x = -Math.PI / 2;
-    this.craterMesh.position.y = -0.36;
+    this.craterMesh.position.y = -0.35;
     this.craterMesh.renderOrder = 4;
     this.craterMesh.visible = false;
     this.group.add(this.craterMesh);
 
-    // 14 Continuous Aftermath Rising Smoke Plumes (using real Mantaflow smoke 6x6 flipbook!)
-    for (let i = 0; i < 14; i++) {
-      const mat = createFlipbookMaterial(false);
-      mat.uniforms.uGrid.value = 6.0;
-      mat.uniforms.uFireBoost.value = 0.95;
-      const mesh = new THREE.Mesh(this.quadGeo, mat);
-      mesh.renderOrder = 11;
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.plumes.push({
-        mesh, mat, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-        age: 0, life: 1, startSize: 6, endSize: 16,
-      });
-    }
-
-    // Instanced Yutapon Debris Slabs
-    const debGeo = new THREE.DodecahedronGeometry(0.65, 0);
-    const debMat = new THREE.MeshToonMaterial({ color: '#33282e' });
-    this.debrisMesh = new THREE.InstancedMesh(debGeo, debMat, this.debrisCount);
+    this.debrisMesh = new THREE.InstancedMesh(this.debrisGeo, this.debrisMat, this.debrisCount);
+    this.debrisMesh.name = 'fox-volcanic-debris';
     this.debrisMesh.count = 0;
+    this.debrisMesh.visible = false;
+    this.debrisMesh.frustumCulled = false;
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.debrisMesh);
 
-    // Instanced Maple Leaves & Glowing Embers
-    const leafGeo = new THREE.PlaneGeometry(0.75, 0.75);
-    const leafMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
-    this.emberMesh = new THREE.InstancedMesh(leafGeo, leafMat, this.emberCount);
+    this.emberMesh = new THREE.InstancedMesh(this.emberGeo, this.emberMat, this.emberCount);
+    this.emberMesh.name = 'fox-embers-leaves';
     this.emberMesh.count = 0;
+    this.emberMesh.visible = false;
+    this.emberMesh.frustumCulled = false;
     this.emberMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.emberMesh);
   }
 
   private bindLoadedAssets() {
+    if (this.texturesBound) return;
     const tex = pilotV5Assets.getFoxTextures();
-    if (!this.texturesBound && (tex.blast8x8 || tex.blast6x6)) {
-      this.applyQualityTextures();
-      if (tex.smoke6x6) {
-        for (const p of this.plumes) p.mat.uniforms.uMap.value = tex.smoke6x6;
-      }
-      if (tex.erosionNoise) {
-        this.nineTailMat.uniforms.uNoiseMap.value = tex.erosionNoise;
-        this.machBellMat.uniforms.uNoiseMap.value = tex.erosionNoise;
-        this.craterMat.uniforms.uNoiseMap.value = tex.erosionNoise;
-      }
+    if (tex.erosionNoise) {
+      this.pillarMat.uniforms.uNoiseMap.value = tex.erosionNoise;
+      this.flameArcMat.uniforms.uNoiseMap.value = tex.erosionNoise;
+      this.plumeMat.uniforms.uNoiseMap.value = tex.erosionNoise;
+      this.craterMat.uniforms.uNoiseMap.value = tex.erosionNoise;
       this.texturesBound = true;
-    }
-    const meshes = pilotV5Assets.getFoxMeshes();
-    if (!this.meshesBound && meshes.nineTailVortex && meshes.machBellShock && meshes.yutaponDebris) {
-      this.nineTailMesh.geometry.dispose();
-      this.nineTailMesh.geometry = meshes.nineTailVortex;
-      this.machBellMesh.geometry.dispose();
-      this.machBellMesh.geometry = meshes.machBellShock;
-      this.debrisMesh.geometry.dispose();
-      this.debrisMesh.geometry = meshes.yutaponDebris;
-      this.meshesBound = true;
     }
   }
 
-  private applyQualityTextures() {
-    const tex = pilotV5Assets.getFoxTextures();
-    const use6 = this.quality === '6x6-1024' && tex.blast6x6;
-    const chosen = use6 ? tex.blast6x6 : (tex.blast8x8 ?? tex.blast6x6);
-    const grid = use6 ? 6.0 : 8.0;
-    for (const s of this.burstSlots) {
-      s.mat.uniforms.uMap.value = chosen ?? null;
-      s.mat.uniforms.uGrid.value = grid;
+  /** Pre-compiles every FoxUltimateVfx shader program up front to eliminate first-cast compile hitch. */
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    this.bindLoadedAssets();
+    const prevVis = this.group.visible;
+    const saved: Array<{ o: THREE.Object3D; v: boolean; c?: number }> = [];
+    for (const child of this.group.children) {
+      if (child instanceof THREE.InstancedMesh) {
+        saved.push({ o: child, v: child.visible, c: child.count });
+        child.visible = true;
+        child.count = 1;
+      } else {
+        saved.push({ o: child, v: child.visible });
+        child.visible = true;
+      }
+    }
+    this.group.visible = true;
+    try {
+      void renderer.compileAsync(this.group, camera, scene).catch(() => {});
+    } catch {
+      // Headless / mock renderers ignore compileAsync.
+    }
+    this.group.visible = prevVis;
+    for (const s of saved) {
+      s.o.visible = s.v;
+      if (s.o instanceof THREE.InstancedMesh && s.c !== undefined) s.o.count = s.c;
     }
   }
 
   setFlipbookQuality(q: FoxFlipbookQuality) {
     this.quality = q;
-    this.applyQualityTextures();
   }
 
   getFlipbookQuality(): FoxFlipbookQuality {
@@ -470,69 +706,70 @@ export class FoxUltimateVfx {
     this.group.visible = true;
     this.craterMesh.position.set(x, -0.35, z);
     this.craterMesh.visible = true;
-    this.nineTailMesh.position.set(x, 0.2, z);
-    this.machBellMesh.position.set(x, -0.3, z);
+    this.pillarMesh.position.set(x, -0.2, z);
 
-    // Seed continuous rising Mantaflow smoke plumes around the blast crater
+    // Seed stylized billowing cel-smoke & blast plumes (4 initial impact crown + 8 rising aftermath)
     for (let i = 0; i < this.plumes.length; i++) {
-      const a = (i / this.plumes.length) * Math.PI * 2 + (i % 3) * 0.4;
-      const r = 3.5 + (i % 4) * 4.2;
+      const a = (i / this.plumes.length) * Math.PI * 2 + (i % 3) * 0.38;
+      const isCrown = i < 4;
+      const r = isCrown ? 6.5 + (i % 2) * 3.0 : 4.0 + (i % 4) * 4.2;
       const p = this.plumes[i];
       p.x = x + Math.cos(a) * r;
       p.z = z + Math.sin(a) * r;
-      p.y = 1.5 + (i % 3) * 1.4;
-      p.vx = Math.cos(a) * (1.2 + (i % 3) * 0.4);
-      p.vz = Math.sin(a) * (1.2 + (i % 3) * 0.4);
-      p.vy = 2.6 + (i % 4) * 0.9;
-      p.age = -0.35 - (i % 5) * 0.38; // staggered emergence as initial fireball clears!
-      p.life = 4.6 + (i % 3) * 1.1;
-      p.startSize = 7.0 + (i % 3) * 2.2;
-      p.endSize = 21.0 + (i % 4) * 3.5;
-      p.mesh.visible = false;
+      p.y = isCrown ? 5.5 + (i % 2) * 2.5 : 1.4 + (i % 3) * 1.2;
+      p.vx = Math.cos(a) * (isCrown ? 7.5 : 1.4 + (i % 3) * 0.45);
+      p.vz = Math.sin(a) * (isCrown ? 7.5 : 1.4 + (i % 3) * 0.45);
+      p.vy = isCrown ? 5.8 : 2.8 + (i % 4) * 0.85;
+      p.age = isCrown ? 0 : -0.45 - (i % 4) * 0.42;
+      p.life = isCrown ? 1.85 : 4.2 + (i % 3) * 0.9;
+      p.startSize = isCrown ? 9.5 : 5.5 + (i % 3) * 1.8;
+      p.endSize = isCrown ? 22.0 : 15.5 + (i % 4) * 2.4;
     }
 
-    // Seed 34 ballistic Yutapon charred rock slabs
+    // Seed 24 angular cel-shaded volcanic basalt shards
     this.debris = [];
     for (let i = 0; i < this.debrisCount; i++) {
       const a = (i / this.debrisCount) * Math.PI * 2 + ((i * 19) % 11) * 0.08;
-      const spd = 12 + (i % 7) * 5.2;
+      const spd = 14 + (i % 7) * 5.6;
       this.debris.push({
-        x: x + Math.cos(a) * (2.5 + (i % 4) * 1.6),
-        y: 0.6 + (i % 3) * 0.7,
-        z: z + Math.sin(a) * (2.5 + (i % 4) * 1.6),
+        x: x + Math.cos(a) * (2.6 + (i % 4) * 1.5),
+        y: 0.7 + (i % 3) * 0.7,
+        z: z + Math.sin(a) * (2.6 + (i % 4) * 1.5),
         vx: Math.cos(a) * spd,
-        vy: 14 + (i % 5) * 4.8,
+        vy: 15 + (i % 5) * 4.8,
         vz: Math.sin(a) * spd,
         rx: i * 0.7, ry: i * 1.1, rz: i * 0.4,
-        vrx: 3.5 + (i % 4) * 1.4,
-        vry: 2.8 + (i % 3) * 1.8,
-        scale: 0.75 + (i % 4) * 0.42,
+        vrx: 4.2 + (i % 4) * 1.6,
+        vry: 3.1 + (i % 3) * 1.9,
+        sx: 0.55 + (i % 3) * 0.35,
+        sy: 0.95 + (i % 4) * 0.42,
+        sz: 0.45 + (i % 3) * 0.25,
         age: 0,
-        life: 3.8 + (i % 4) * 0.75,
+        life: 3.4 + (i % 4) * 0.65,
         bounced: false,
       });
     }
 
-    // Seed 56 swirling Kyoto autumn maple leaves + glowing embers
+    // Seed 36 swirling crimson-gold embers & Kyoto maple leaves
     this.embers = [];
     for (let i = 0; i < this.emberCount; i++) {
       const a = (i / this.emberCount) * Math.PI * 2 + (i % 5) * 0.25;
-      const spd = 8 + (i % 8) * 3.8;
-      const isLeaf = i % 2 === 0;
+      const spd = 10 + (i % 8) * 4.2;
+      const isLeaf = i % 3 === 0;
       this.embers.push({
-        x: x + Math.cos(a) * (4.0 + (i % 6) * 2.5),
-        y: 1.2 + (i % 5) * 1.6,
-        z: z + Math.sin(a) * (4.0 + (i % 6) * 2.5),
+        x: x + Math.cos(a) * (3.5 + (i % 6) * 2.4),
+        y: 1.4 + (i % 5) * 1.6,
+        z: z + Math.sin(a) * (3.5 + (i % 6) * 2.4),
         vx: Math.cos(a) * spd,
-        vy: 6.5 + (i % 6) * 2.4,
+        vy: 7.5 + (i % 6) * 2.5,
         vz: Math.sin(a) * spd,
         rot: i * 0.6,
-        spin: 3.2 + (i % 4) * 1.6,
+        spin: 3.6 + (i % 4) * 1.8,
         age: 0,
-        life: 4.5 + (i % 5) * 1.2,
+        life: 4.0 + (i % 5) * 1.0,
         isLeaf,
       });
-      tmpCol.set(isLeaf ? (i % 4 === 0 ? '#d8301e' : '#f07222') : '#ffca48');
+      tmpCol.set(isLeaf ? (i % 2 === 0 ? '#d82818' : '#ff6a18') : '#ffd452');
       this.emberMesh.setColorAt(i, tmpCol);
     }
     if (this.emberMesh.instanceColor) this.emberMesh.instanceColor.needsUpdate = true;
@@ -542,7 +779,17 @@ export class FoxUltimateVfx {
     this.active = false;
     this.age = 0;
     this.group.visible = false;
+    this.pillarMesh.visible = false;
+    this.flameArcMesh.visible = false;
+    this.flameArcMesh.count = 0;
+    this.shockMesh.visible = false;
+    this.shockMesh.count = 0;
+    this.plumeMesh.visible = false;
+    this.plumeMesh.count = 0;
+    this.craterMesh.visible = false;
+    this.debrisMesh.visible = false;
     this.debrisMesh.count = 0;
+    this.emberMesh.visible = false;
     this.emberMesh.count = 0;
   }
 
@@ -557,171 +804,221 @@ export class FoxUltimateVfx {
 
     const t = this.age;
 
-    // 1. Update Layered Mantaflow Fire + Smoke Flipbook Billboards
-    const hasFlipbook = Boolean(this.burstSlots[0]?.mat.uniforms.uMap.value);
-    for (const slot of this.burstSlots) {
-      const localT = t - slot.delay;
-      if (!hasFlipbook || localT < 0 || localT >= slot.duration) {
-        slot.mesh.visible = false;
-        continue;
+    // 1. Sweeping Concentric Cel-Flame Pillar (0.0s .. 1.95s)
+    if (t < 1.95) {
+      const p = t / 1.95;
+      const erupt = 1.0 - Math.pow(1.0 - Math.min(1, p * 2.4), 2.5);
+      this.pillarMesh.visible = true;
+      const rad = (reducedMotion ? 1.1 : 1.0 + erupt * 1.95) * (1.0 - p * 0.18);
+      const h = reducedMotion ? 0.85 : 0.65 + erupt * 1.45;
+      this.pillarMesh.scale.set(rad, h, rad);
+      this.pillarMesh.rotation.y = reducedMotion ? 0 : t * 1.9;
+      this.pillarMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+      this.pillarMat.uniforms.uProgress.value = p;
+      this.pillarMat.uniforms.uOpacity.value = (1.0 - Math.pow(p, 2.2)) * (reducedMotion ? 0.55 : 1.0);
+    } else {
+      this.pillarMesh.visible = false;
+    }
+
+    // 2. 9-Tail Sweeping Directional Cel-Flame Arcs (0.0s .. 1.85s)
+    if (t < 1.85) {
+      const p = t / 1.85;
+      const erupt = 1.0 - Math.pow(1.0 - Math.min(1, p * 2.6), 2.4);
+      const count = reducedMotion ? 3 : 9;
+      const swirl = reducedMotion ? 0 : p * 0.65;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + swirl;
+        const variance = 0.88 + (i % 3) * 0.13;
+        dummy.position.set(this.originX, 1.0 + erupt * 1.6, this.originZ);
+        dummy.rotation.set(0, ang, (i % 2 === 0 ? 0.08 : -0.04) + p * 0.12);
+        dummy.scale.set(
+          (14.0 + erupt * 46.0) * variance,
+          (14.0 + erupt * 24.0) * variance,
+          (12.0 + erupt * 18.0) * variance,
+        );
+        dummy.updateMatrix();
+        this.flameArcMesh.setMatrixAt(i, dummy.matrix);
       }
-      const p = localT / slot.duration;
-      // Fast explosive punch-out, slower billowing expansion!
-      const easeOut = 1.0 - Math.pow(1.0 - p, 2.35);
-      const scl = slot.startScale + (slot.endScale - slot.startScale) * easeOut;
-      slot.mesh.visible = true;
-      slot.mesh.position.set(
-        this.originX + slot.offsetX * (0.4 + 0.9 * easeOut),
-        slot.offsetY * (0.65 + 0.72 * easeOut),
-        this.originZ + slot.offsetZ * (0.4 + 0.9 * easeOut),
-      );
-      slot.mesh.scale.set(scl, scl, 1);
-      slot.mat.uniforms.uProgress.value = p;
-      const fadeIn = Math.min(1.0, p / 0.05);
-      const fadeOut = p > 0.72 ? Math.max(0.0, 1.0 - (p - 0.72) / 0.28) : 1.0;
-      slot.mat.uniforms.uOpacity.value = fadeIn * fadeOut * (reducedMotion ? 0.65 : 1.0);
-    }
-
-    // 2. Update Sculpted 9-Tail Volumetric Chakra Vortex Ribbons (0.0s .. 2.3s)
-    if (t < 2.35) {
-      const p = t / 2.35;
-      const ease = 1.0 - Math.pow(1.0 - p, 2.6);
-      this.nineTailMesh.visible = true;
-      const scl = 1.4 + ease * 5.6;
-      this.nineTailMesh.scale.set(scl, scl * (0.9 + 0.35 * ease), scl);
-      this.nineTailMesh.rotation.y = reducedMotion ? 0 : t * 1.45;
-      this.nineTailMat.uniforms.uTime.value = t;
-      this.nineTailMat.uniforms.uProgress.value = p;
-      this.nineTailMat.uniforms.uIntensity.value = (1.0 - p * 0.85) * (reducedMotion ? 0.55 : 1.15);
+      this.flameArcMesh.count = count;
+      this.flameArcMesh.visible = true;
+      this.flameArcMesh.instanceMatrix.needsUpdate = true;
+      this.flameArcMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+      this.flameArcMat.uniforms.uProgress.value = p;
+      this.flameArcMat.uniforms.uOpacity.value = (1.0 - p * 0.72) * (reducedMotion ? 0.55 : 1.0);
     } else {
-      this.nineTailMesh.visible = false;
+      this.flameArcMesh.visible = false;
+      this.flameArcMesh.count = 0;
     }
 
-    // 3. Update Parabolic Mach-Bell Shockwave Shell (0.0s .. 1.55s)
-    if (t < 1.55) {
-      const p = t / 1.55;
-      const ease = 1.0 - Math.pow(1.0 - p, 2.8);
-      this.machBellMesh.visible = true;
-      const radS = 2.0 + ease * 14.5;
-      const hS = 1.8 + ease * 7.2;
-      this.machBellMesh.scale.set(radS, hS, radS);
-      this.machBellMat.uniforms.uTime.value = t;
-      this.machBellMat.uniforms.uProgress.value = p;
-      this.machBellMat.uniforms.uIntensity.value = (1.0 - p) * (reducedMotion ? 0.45 : 1.25);
+    // 3. Concentric Anime Shockwave Rings (0.0s .. 1.65s)
+    if (t < 1.65) {
+      const ringDelays = [0.0, 0.14, 0.28];
+      const ringCount = reducedMotion ? 1 : 3;
+      let vis = 0;
+      for (let i = 0; i < ringCount; i++) {
+        const local = t - ringDelays[i];
+        const dur = 1.25 - i * 0.08;
+        if (local < 0 || local >= dur) continue;
+        const prog = local / dur;
+        const ease = 1.0 - Math.pow(1.0 - prog, 2.5);
+        const rad = reducedMotion ? 26.0 : 8.0 + ease * (96.0 - i * 14.0);
+        dummy.position.set(this.originX, 0.15 + i * 0.25, this.originZ);
+        dummy.rotation.set(0, reducedMotion ? 0 : t * (i % 2 ? -0.4 : 0.4), 0);
+        dummy.scale.set(rad, 1, rad);
+        dummy.updateMatrix();
+        this.shockMesh.setMatrixAt(vis, dummy.matrix);
+        this.shockAttr.setXYZW(vis, prog, i, 0, 0);
+        vis++;
+      }
+      this.shockMesh.count = vis;
+      this.shockMesh.visible = vis > 0;
+      if (vis > 0) {
+        this.shockMesh.instanceMatrix.needsUpdate = true;
+        this.shockAttr.needsUpdate = true;
+        this.shockMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+        this.shockMat.uniforms.uOpacity.value = reducedMotion ? 0.45 : 0.95;
+      }
     } else {
-      this.machBellMesh.visible = false;
+      this.shockMesh.visible = false;
+      this.shockMesh.count = 0;
     }
 
-    // 4. Update Charred Magma Crater Ground Decal
-    this.craterMat.uniforms.uTime.value = t;
+    // 4. High-Contrast Charred Magma Crater Ground Decal
+    this.craterMat.uniforms.uTime.value = reducedMotion ? 0 : t;
     this.craterMat.uniforms.uAge.value = t;
     this.craterMat.uniforms.uDuration.value = this.totalDuration;
 
-    // 5. Update Continuous Rising Mantaflow Smoke Plumes Aftermath (loops while crater cools!)
-    const hasSmoke = Boolean(this.plumes[0]?.mat.uniforms.uMap.value);
-    for (let i = 0; i < this.plumes.length; i++) {
+    // 5. Stylized Anime Cel-Smoke Plumes (1 instanced draw for all plumes!)
+    let plumeVis = 0;
+    const maxPlumes = reducedMotion ? 3 : this.plumeCount;
+    const globalCool = Math.max(0.0, 1.0 - Math.max(0.0, (t - 6.8) / 5.2));
+    for (let i = 0; i < maxPlumes; i++) {
       const p = this.plumes[i];
       p.age += dt;
-      if (!hasSmoke || p.age < 0) {
-        p.mesh.visible = false;
-        continue;
-      }
+      if (p.age < 0) continue;
       if (p.age >= p.life) {
-        // Respawn gently while crater is still hot (t < 7.5s)
-        if (t < 7.5) {
-          const a = (i / this.plumes.length) * Math.PI * 2 + t * 0.7;
-          const r = 3.0 + (i % 4) * 3.8;
+        if (i >= 4 && t < 7.2) {
+          const a = (i / this.plumeCount) * Math.PI * 2 + t * 0.7;
+          const r = 3.2 + (i % 4) * 3.6;
           p.x = this.originX + Math.cos(a) * r;
           p.z = this.originZ + Math.sin(a) * r;
           p.y = 1.2;
           p.age = 0;
         } else {
-          p.mesh.visible = false;
           continue;
         }
       }
       const prog = p.age / p.life;
-      p.x += p.vx * dt * (1.0 - prog * 0.5);
-      p.z += p.vz * dt * (1.0 - prog * 0.5);
-      p.y += p.vy * dt * (0.75 + 0.35 * (1.0 - prog));
-      const sz = p.startSize + (p.endSize - p.startSize) * Math.pow(prog, 0.75);
-      p.mesh.visible = true;
-      p.mesh.position.set(p.x, p.y, p.z);
-      p.mesh.scale.set(sz, sz, 1);
-      p.mat.uniforms.uProgress.value = prog;
-      const globalCool = Math.max(0.0, 1.0 - Math.max(0.0, (t - 7.0) / 5.0));
-      const fade = Math.sin(prog * Math.PI) * 0.58 * globalCool;
-      p.mat.uniforms.uOpacity.value = fade;
+      p.x += p.vx * dt * (1.0 - prog * 0.55);
+      p.z += p.vz * dt * (1.0 - prog * 0.55);
+      p.y += p.vy * dt * (0.78 + 0.3 * (1.0 - prog));
+      const sz = p.startSize + (p.endSize - p.startSize) * Math.pow(prog, 0.7);
+      const heat = i < 4 ? Math.max(0, 1.0 - prog * 1.15) : Math.max(0, 0.55 * globalCool * (1.0 - prog));
+      const fade = Math.sin(prog * Math.PI) * (i < 4 ? 0.85 : 0.58 * globalCool);
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sz, sz, 1);
+      dummy.updateMatrix();
+      this.plumeMesh.setMatrixAt(plumeVis, dummy.matrix);
+      this.plumeAttr.setXYZW(plumeVis, prog, p.seed, heat, fade);
+      plumeVis++;
+    }
+    this.plumeMesh.count = plumeVis;
+    this.plumeMesh.visible = plumeVis > 0;
+    if (plumeVis > 0) {
+      this.plumeMesh.instanceMatrix.needsUpdate = true;
+      this.plumeAttr.needsUpdate = true;
+      this.plumeMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+      this.plumeMat.uniforms.uOpacity.value = reducedMotion ? 0.5 : 1.0;
     }
 
-    // 6. Update Tumbling Ballistic Yutapon Debris Slabs
+    // 6. Tumbling Cel-Shaded Volcanic Basalt Shards
     let debVis = 0;
-    for (const d of this.debris) {
-      d.age += dt;
-      if (d.age >= d.life) continue;
-      d.vy -= 30.0 * dt;
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
-      d.z += d.vz * dt;
-      if (d.y < -0.15) {
-        d.y = -0.15;
-        if (!d.bounced) {
-          d.bounced = true;
-          d.vy = Math.abs(d.vy) * 0.34;
-          d.vx *= 0.55;
-          d.vz *= 0.55;
-        } else {
-          d.vy = 0;
-          d.vx *= 0.85;
-          d.vz *= 0.85;
+    if (!reducedMotion) {
+      this.debrisMat.uniforms.uHeat.value = Math.max(0, 1.0 - t / 3.2);
+      for (const d of this.debris) {
+        d.age += dt;
+        if (d.age >= d.life) continue;
+        d.vy -= 30.0 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.z += d.vz * dt;
+        if (d.y < -0.15) {
+          d.y = -0.15;
+          if (!d.bounced) {
+            d.bounced = true;
+            d.vy = Math.abs(d.vy) * 0.34;
+            d.vx *= 0.55;
+            d.vz *= 0.55;
+          } else {
+            d.vy = 0;
+            d.vx *= 0.85;
+            d.vz *= 0.85;
+          }
         }
+        d.rx += d.vrx * dt;
+        d.ry += d.vry * dt;
+        const shrink = d.age > d.life * 0.72 ? Math.max(0.01, 1.0 - (d.age - d.life * 0.72) / (d.life * 0.28)) : 1.0;
+        dummy.position.set(d.x, d.y, d.z);
+        dummy.rotation.set(d.rx, d.ry, d.rz);
+        dummy.scale.set(d.sx * shrink, d.sy * shrink, d.sz * shrink);
+        dummy.updateMatrix();
+        this.debrisMesh.setMatrixAt(debVis++, dummy.matrix);
       }
-      d.rx += d.vrx * dt;
-      d.ry += d.vry * dt;
-      const shrink = d.age > d.life * 0.72 ? Math.max(0.01, 1.0 - (d.age - d.life * 0.72) / (d.life * 0.28)) : 1.0;
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(d.rx, d.ry, d.rz);
-      dummy.scale.setScalar(d.scale * shrink);
-      dummy.updateMatrix();
-      this.debrisMesh.setMatrixAt(debVis++, dummy.matrix);
     }
     this.debrisMesh.count = debVis;
-    this.debrisMesh.instanceMatrix.needsUpdate = true;
+    this.debrisMesh.visible = debVis > 0;
+    if (debVis > 0) this.debrisMesh.instanceMatrix.needsUpdate = true;
 
-    // 7. Update Swirling Blown-Out Autumn Maple Leaves & Floating Embers
+    // 7. Swirling Embers & Autumn Leaves
     let embVis = 0;
-    for (const e of this.embers) {
-      e.age += dt;
-      if (e.age >= e.life) continue;
-      const p = e.age / e.life;
-      e.vx *= Math.pow(0.45, dt);
-      e.vz *= Math.pow(0.45, dt);
-      e.vy = (e.isLeaf ? e.vy - 3.6 * dt : e.vy * Math.pow(0.6, dt) + 0.8 * dt);
-      e.x += (e.vx + Math.sin(t * 2.5 + e.rot) * 1.6) * dt;
-      e.z += (e.vz + Math.cos(t * 2.1 + e.rot) * 1.6) * dt;
-      e.y = Math.max(-0.2, e.y + e.vy * dt);
-      e.rot += e.spin * dt;
-      const scl = (e.isLeaf ? 1.15 : 0.65) * Math.sin(Math.min(1, p) * Math.PI);
-      dummy.position.set(e.x, e.y, e.z);
-      dummy.rotation.set(e.rot, e.rot * 0.7, e.rot * 1.3);
-      dummy.scale.setScalar(Math.max(0.01, scl));
-      dummy.updateMatrix();
-      this.emberMesh.setMatrixAt(embVis++, dummy.matrix);
+    if (!reducedMotion) {
+      for (const e of this.embers) {
+        e.age += dt;
+        if (e.age >= e.life) continue;
+        const p = e.age / e.life;
+        e.vx *= Math.pow(0.45, dt);
+        e.vz *= Math.pow(0.45, dt);
+        e.vy = e.isLeaf ? e.vy - 3.6 * dt : e.vy * Math.pow(0.6, dt) + 0.8 * dt;
+        e.x += (e.vx + Math.sin(t * 2.5 + e.rot) * 1.6) * dt;
+        e.z += (e.vz + Math.cos(t * 2.1 + e.rot) * 1.6) * dt;
+        e.y = Math.max(-0.2, e.y + e.vy * dt);
+        e.rot += e.spin * dt;
+        const scl = (e.isLeaf ? 1.15 : 0.72) * Math.sin(Math.min(1, p) * Math.PI);
+        dummy.position.set(e.x, e.y, e.z);
+        dummy.rotation.set(e.rot, e.rot * 0.7, e.rot * 1.3);
+        dummy.scale.setScalar(Math.max(0.01, scl));
+        dummy.updateMatrix();
+        this.emberMesh.setMatrixAt(embVis++, dummy.matrix);
+      }
     }
     this.emberMesh.count = embVis;
-    this.emberMesh.instanceMatrix.needsUpdate = true;
+    this.emberMesh.visible = embVis > 0;
+    if (embVis > 0) this.emberMesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
-    this.quadGeo.dispose();
-    for (const s of this.burstSlots) s.mat.dispose();
-    for (const p of this.plumes) p.mat.dispose();
-    this.nineTailMat.dispose();
-    this.machBellMat.dispose();
-    this.craterMat.dispose();
+    this.clear();
+    this.fallbackNoise.dispose();
+    this.pillarGeo.dispose();
+    this.pillarMat.dispose();
+    this.flameArcGeo.dispose();
+    this.flameArcMat.dispose();
+    this.shockGeo.dispose();
+    this.shockMat.dispose();
+    this.shockMesh.dispose();
+    this.plumeGeo.dispose();
+    this.plumeMat.dispose();
+    this.plumeMesh.dispose();
     this.craterMesh.geometry.dispose();
-    (this.debrisMesh.material as THREE.Material).dispose();
-    (this.emberMesh.material as THREE.Material).dispose();
-    this.emberMesh.geometry.dispose();
+    this.craterMat.dispose();
+    this.debrisGeo.dispose();
+    this.debrisMat.dispose();
+    this.debrisMesh.dispose();
+    this.emberGeo.dispose();
+    this.emberMat.dispose();
+    this.emberMesh.dispose();
+    this.flameArcMesh.dispose();
+    this.group.removeFromParent();
   }
 }

@@ -7,8 +7,8 @@ import {HAKI} from './haki-palette';
 
 const STYLES = { fox: 0, spirit: 1, purple: 2, skybreaker: 3 } as const;
 const PALETTES = {
-  fox: ['#ffdae9', '#e04cff', '#322044'], spirit: ['#eaffff', '#29b8ff', '#183867'],
-  purple: ['#fdf0ff', '#9961ff', '#221230'], skybreaker: [HAKI.hot,HAKI.energy,HAKI.ash],
+  fox: ['#fff6cc', '#ff4810', '#1e080d'], spirit: ['#f0ffff', '#22b8ff', '#0b2554'],
+  purple: ['#fff0ff', '#a84cff', '#140624'], skybreaker: [HAKI.hot, HAKI.energy, HAKI.ash],
 } as const;
 const COLORS = Object.fromEntries(Object.entries(PALETTES).map(([kind, colors]) => [kind, colors.map(c => new THREE.Color(c))])) as Record<UltimateKind, THREE.Color[]>;
 export function blastCounts(profile: DetailProfile, reduced = false) {
@@ -71,59 +71,60 @@ export class UltimateBlast {
         if (mainHit && keyframe > .5) elapsed = 0.;
         float t = max(0., elapsed);
         float expand = ease(t / .23);
-        float initial = style > 2.5 ? 32. : style > 1.5 ? 21. : style > .5 ? 26. : 25.;
-        float radius = mainHit ? initial + expand * 23. : (5. + eventSeed.y * 9.) * ease(t / .095);
-        float life = mainHit ? .40 : eventData.z * .74;
+        float initial = style > 2.5 ? 24. : style > 1.5 ? 21. : style > .5 ? 24. : 20.;
+        float radius = mainHit ? initial + expand * (style < .5 ? 16. : 22.) : (5. + eventSeed.y * 8.) * ease(t / .095);
+        float life = mainHit ? (style < .5 ? .24 : .36) : eventData.z * .65;
         vec3 centre = anchor + vec3(cos(eventSeed.x) * eventData.w, mainHit ? 5.5 : 3. + eventSeed.y * 7.,
           sin(eventSeed.x) * eventData.w);
-        if (mainHit) centre.y += expand * (style > 2.5 ? 2. : 5.);
-        opacity = step(0., elapsed) * (1. - smoothstep(mainHit ? .085 : .06, life, t));
+        if (mainHit) centre.y += expand * (style > 2.5 ? 2. : 4.5);
+        opacity = step(0., elapsed) * (1. - smoothstep(mainHit ? .06 : .05, life, t));
         if (mainHit && keyframe > .5) opacity = 1.;
-        if (!mainHit) opacity *= .52;
+        if (!mainHit) opacity *= (style < .5 ? .34 : .48);
         opacity *= mix(1., .22, softened);
         radius = mix(radius, 26., quiet);
         heat = mainHit ? 1. : .65;
         category = mainHit ? 0. : 1.;
-        vec2 stretch = style > 2.5 ? vec2(1.38, .70) : vec2(1.);
+        vec2 stretch = style > 2.5 ? vec2(1.22, .78) : vec2(1.);
         project(centre + (rightAxis() * point.x * stretch.x + upAxis() * point.y * stretch.y) * radius);
       }`, fragment + `
       void main() {
         vec2 p = point;
         float r = length(p);
         float a = atan(p.y, p.x);
-        float fade = 1. - smoothstep(.81, .99, r);
+        float fade = 1. - smoothstep(.82, .99, r);
         float cut, rim, shine;
         vec3 color;
         float alpha;
 
         if (style < .5) {
-          // Torn chakra flames roll around an ink-dark aperture.
+          // Kitsu Fox: Stark inverse-contrast crimson-gold impact ring & blinding core flash
           vec2 claw = turn(p, .36);
           float bearing = atan(claw.y, claw.x);
-          float tooth = pow(.5 + .5*sin(5.*bearing - 15.*r), 2.6);
-          float crest = .56 + .26*tooth + .045*sin(13.*bearing + r*21.);
-          rim = mask(r - crest, .015, .018);
-          float skirt = mask(r - crest + .11, .044, .021) * (.55 + .45*tooth);
-          float cavity = 1. - smoothstep(.40, .54, r);
-          shine = mask(claw.y + .16*sin(claw.x*7.), .012, .023) * (1. - smoothstep(.10, .48, abs(claw.x)));
-          color = mix(ash*.27, energy, max(rim*.68, skirt*.84));
-          color = mix(color, hot, max(shine, rim*.65));
-          alpha = max(cavity*.91, max(rim, skirt*.85));
+          float tooth = pow(.5 + .5*sin(9.*bearing - 10.*r), 3.0);
+          float crest = .58 + .20*tooth;
+          rim = mask(r - crest, .016, .014);
+          float inkRing = mask(r - crest - .055, .022, .012);
+          float coreFlash = 1. - smoothstep(.18, .40, r);
+          shine = mask(claw.y + .10*sin(claw.x*7.), .014, .018) * (1. - smoothstep(.12, .58, abs(claw.x)));
+          color = mix(ash * .4, energy, rim * .92);
+          color = mix(color, hot, max(coreFlash * .95, shine));
+          color = mix(color, ash * .18, inkRing * .9);
+          alpha = max(coreFlash * .88, max(rim * .92, max(inkRing * .85, shine * .8)));
         } else if (style < 1.5) {
-          // A bright plasma cross punches through concentric cobalt fronts.
+          // Kairo Spirit Bomb: Smooth radiant celestial cross & concentric azure plasma rings
           vec2 beam = turn(p, .24);
-          float crossA = mask(beam.y - .11*beam.x*beam.x, .026 + .033*(1.-r), .026);
-          float crossB = mask(beam.x + .18*beam.y, .011 + .022*(1.-r), .021);
-          shine = max(crossA*.91, crossB) * (1. - smoothstep(.36, .96, r));
-          float orbit = .50 + .071*sin(2.*a + 3.1*r) + .021*sin(11.*a);
-          rim = max(mask(r-orbit, .018,.015), mask(r-orbit-.12, .004,.010)*.58);
-          cut = .58 + .42*smoothstep(-.4,.18, sin(3.*a+.7));
-          float centre = 1. - smoothstep(.10,.30,r);
-          color = mix(ash*.65, energy, max(rim*.92, centre));
+          float crossA = mask(beam.y - .08*beam.x*beam.x, .024 + .028*(1.-r), .024);
+          float crossB = mask(beam.x + .14*beam.y, .012 + .020*(1.-r), .020);
+          shine = max(crossA*.90, crossB) * (1. - smoothstep(.38, .95, r));
+          float orbit = .54 + .045*sin(3.*a + 2.6*r);
+          rim = max(mask(r-orbit, .016,.014), mask(r-orbit-.13, .006,.011)*.62);
+          cut = .64 + .36*smoothstep(-.4,.20, sin(3.*a+.7));
+          float centre = 1. - smoothstep(.12,.34,r);
+          color = mix(ash*.55, energy, max(rim*.92, centre));
           color = mix(color, hot, max(shine, centre));
           alpha = max(shine, max(centre, rim*cut));
         } else if (style < 2.5) {
-          // Short, broken knife strokes open around a hard eclipse.
+          // Shiro Hollow Purple: Pitch-black gravitational eclipse ringed by violet-magenta fractures
           vec2 tear = turn(p, -.67);
           float f1 = mask(tear.y + .018*sin(23.*tear.x), .012, .019);
           float f2 = mask(tear.x - .39*tear.y + .027*sign(tear.y), .007, .016);
@@ -136,17 +137,19 @@ export class UltimateBlast {
           color = mix(color, hot, shine);
           alpha = max(cavity*.96, max(shine,max(rim,outline*.76)));
         } else {
-          // Flat ink ridges and a serrated cream collision fan.
-          float spokes = pow(.5 + .5*sin(8.*a + .8*sin(3.*a)), 4.);
-          float silhouette = .28 + .50*spokes + .07*cos(a*3.5);
-          float body = 1. - smoothstep(silhouette-.035,silhouette,r);
-          float ink = mask(r-silhouette,.021,.013);
-          float gouge = mask(p.y - .28*p.x + .10,.015,.022) * smoothstep(.12,.54,r);
-          rim = mask(r- .66 + .08*sin(6.*a),.009,.02)*smoothstep(.2,.8,spokes);
-          shine = body*(1.-gouge);
-          color = mix(energy,hot,shine);
-          color = mix(color,ash*.25,ink*.84);
-          alpha = max(shine, max(ink, rim*.69));
+          // Pomu Skybreaker: Concentric obsidian-ink & crimson Conqueror's Haki shock rings (zero jagged MS-Paint triangles)
+          float outerRing = mask(r - .76, .026, .016);
+          float innerRing = mask(r - .50, .020, .014);
+          float inkBorder = mask(r - .81, .024, .012);
+          float boltA = mask(p.y + .22 * sin(p.x * 16.0 + noiseSeed * 6.0), .014, .014) * smoothstep(.18, .78, r);
+          float boltB = mask(p.x - .22 * sin(p.y * 16.0 - noiseSeed * 5.0), .012, .014) * smoothstep(.18, .78, r);
+          float bolts = max(boltA, boltB);
+          float coreDark = 1. - smoothstep(.18, .36, r);
+          rim = max(outerRing, innerRing * .85);
+          color = mix(ash * .18, energy, max(rim, bolts));
+          color = mix(color, hot, max(innerRing * .72, bolts * .85));
+          color = mix(color, ash * .10, max(inkBorder * .92, coreDark * .78));
+          alpha = max(max(inkBorder * .9, coreDark * .72), max(rim * .92, bolts * .88));
         }
 
         // Keep the foreground shape dominant and make each small follow-up hit a brief spark.
@@ -160,7 +163,7 @@ export class UltimateBlast {
         gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
       }`);
-    this.add('warped-waves', new THREE.RingGeometry(.9, 1, 96), 3, common + `
+    this.add('warped-waves', new THREE.RingGeometry(.88, 1, 64), 3, common + `
       void main(){point=uv;noiseSeed=eventSeed.z;category=0.;float elapsed=age-eventData.y;
         float t=max(0.,elapsed),theta=atan(position.y,position.x);
         float radius=mix(18.+reach*eventData.w*ease(t/(.72+eventSeed.y*.3)),82.,quiet);
@@ -244,7 +247,7 @@ export class UltimateBlast {
         float radius=(12.+eventSeed.y*reach*.46)*grow;
         vec3 centre=anchor+vec3(cos(eventSeed.x)*radius,4.+eventSeed.w*11.+t*4.,sin(eventSeed.x)*radius);
         float size=(5.+eventSeed.w*11.)*grow;
-        opacity=step(eventData.y,age)*fade*grow*mix(.21,.10,softened);
+        opacity=step(eventData.y,age)*fade*grow*mix(style < .5 ? .11 : .18,.08,softened);
         heat=max(0.,1.-t*1.5)*.22;project(centre+(rightAxis()*point.x+upAxis()*point.y*.72)*size);
       }`, fragment + `
       void main(){float a=atan(point.y,point.x),r=length(point);
@@ -312,6 +315,16 @@ export class UltimateBlast {
     for (const mesh of this.batches) mesh.visible = mesh.count > 0;
   }
   diagnostics() { return { seed: this.seed, reach: this.uniforms.reach.value, batches: this.batches.map(m => ({ name: m.name, count: m.visible && this.group.visible ? m.count : 0, capacity: m.instanceMatrix.count, triangles: (m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3 * (m.visible && this.group.visible ? m.count : 0) })) }; }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.batches.map((m) => ({ m, v: m.visible, c: m.count }));
+    this.group.visible = true;
+    for (const m of this.batches) { m.visible = true; m.count = 1; }
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) { s.m.visible = s.v; s.m.count = s.c; }
+  }
   clear() { this.group.visible = false; for (const mesh of this.batches) { mesh.count = 0; mesh.visible = false; } }
   dispose() { if (this.disposed) return; this.disposed = true; this.clear(); for (const mesh of this.batches) { mesh.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); } this.group.removeFromParent(); }
 }

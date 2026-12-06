@@ -46,13 +46,18 @@ export function spectralFistGeometry(detail: 'desktop' | 'mobile'): THREE.Buffer
   return merged;
 }
 
-/** Flat tapered manga slash, facing upward along the world ground plane. */
+/** Sleek aerodynamic anime speed-arc ribbon (pointed nose & tail, zero clunky flat debug triangles). */
 export function taperedSlashGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   const positions: number[] = [], indices: number[] = [];
   const contour = [
-    [-.67, -.082, -.067], [-.42, -.076, .027], [-.14, -.057, .083],
-    [.15, -.024, .093], [.42, .002, .067], [.63, .028, .030],
+    [-.68, -.016, -.004],
+    [-.46, -.032, .016],
+    [-.20, -.036, .042],
+    [.06, -.026, .052],
+    [.32, -.010, .042],
+    [.54, .006, .024],
+    [.70, .014, .017],
   ];
   for (let row = 0; row < contour.length; row++) {
     const [x, lower, upper] = contour[row];

@@ -52,17 +52,17 @@ function polaritySurface(repulsion: boolean) {
         vec3 p = normalize(surface);
         vec3 n = normalize(viewNormal);
         float ndv = clamp(abs(n.z), 0., 1.);
-        float rim = pow(1. - ndv, 2.0);
-        float core = pow(ndv, 2.2);
-        float drift = mix(-1., 1., polarity) * time * 2.1;
-        float bandA = sin(p.y * 7.5 + p.x * 4.5 + drift + 1.2 * sin(p.z * 5.0 - drift * .6));
-        float bandB = cos(p.x * 8.2 - p.z * 5.8 - drift * 1.3);
-        float filament = 1. - smoothstep(.06, .24, abs(bandA * .6 + bandB * .4));
-        vec3 dark = mix(vec3(.01, .06, .22), vec3(.22, .01, .05), polarity);
-        vec3 tint = mix(vec3(.08, .72, 1.0), vec3(.98, .12, .24), polarity);
-        vec3 hot = mix(vec3(.82, .98, 1.), vec3(1., .88, .72), polarity);
-        vec3 col = mix(dark, tint, .28 + .52 * core + .48 * rim);
-        col = mix(col, hot, clamp(core * .55 + filament * (.52 + rim * .35), 0., 1.));
+        float rim = pow(1. - ndv, 1.85);
+        float core = pow(ndv, 1.75);
+        float drift = mix(-1., 1., polarity) * time * 3.4;
+        float bandA = sin(p.y * 8.5 + p.x * 5.2 + drift + 1.4 * sin(p.z * 5.6 - drift * .7));
+        float bandB = cos(p.x * 9.0 - p.z * 6.4 - drift * 1.6);
+        float filament = 1. - smoothstep(.05, .22, abs(bandA * .58 + bandB * .42));
+        vec3 dark = mix(vec3(.005, .04, .22), vec3(.24, .005, .04), polarity);
+        vec3 tint = mix(vec3(.02, .68, 1.0), vec3(1.0, .06, .22), polarity);
+        vec3 hot = mix(vec3(.86, .99, 1.0), vec3(1.0, .92, .82), polarity);
+        vec3 col = mix(dark, tint * 1.35, .36 + .52 * core + .62 * rim);
+        col = mix(col, hot * 1.45, clamp(core * .68 + filament * (.62 + rim * .38), 0., 1.));
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -97,7 +97,7 @@ export class PurpleCinematic {
   private disposed=false;
   constructor(scene: THREE.Scene, profile: DetailProfile = 'desktop') {
     this.profile = profile;
-    const sphere = new THREE.SphereGeometry(1, 32, 20);
+    const sphere = new THREE.SphereGeometry(1, 24, 16);
     const material = (color: string) =>
       new THREE.MeshBasicMaterial({
         color,
@@ -179,7 +179,7 @@ export class PurpleCinematic {
     this.group.add(this.corona);
     for (let i = 0; i < 5; i++) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1, 0.025, 6, 96),
+        new THREE.TorusGeometry(1, 0.03, 5, 64),
         material(i % 2 ? "#7750ff" : "#e1afff"),
       );
       this.rings.push(ring);
@@ -209,6 +209,16 @@ export class PurpleCinematic {
     scene.add(this.group);
   }
   setProfile(profile: DetailProfile) {if(this.profile===profile)return;this.profile=profile;this.core.material.defines.MOBILE_CORE=profile==='mobile'?1:0;this.core.material.needsUpdate=true;}
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.group.children.map((c) => ({ o: c, v: c.visible }));
+    this.group.visible = true;
+    for (const c of this.group.children) c.visible = true;
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) s.o.visible = s.v;
+  }
   clear(){this.group.visible=false;this.light.intensity=0;this.core.material.uniforms.alpha.value=0;}
   dispose(){
     if(this.disposed)return;this.disposed=true;this.clear();
@@ -265,14 +275,16 @@ export class PurpleCinematic {
     this.corona.scale.setScalar(6+Math.min(blast,1.25)*49);
     this.corona.material.uniforms.time.value = reduced ? 0 : t;
     this.corona.material.uniforms.alpha.value = rupture*(reduced?.18:.58);
-    const redBirth = smooth(.54, 1.07, t), blueBirth = smooth(.08, .60, t);
-    const absorb = 1 - smooth(1.82, 2.44, t);
-    const orbit = 8 * (1 - merge) + .7 * merge;
-    const spin = reduced ? 0 : t * (.78 + 1.72 * smooth(1.08, 1.96, t));
-    this.red.position.set(Math.cos(spin + .27) * orbit, height + 1.35 * (1 - merge), Math.sin(spin + .27) * orbit);
-    this.blue.position.set(-Math.cos(spin) * orbit, height - .65 * (1 - merge), -Math.sin(spin) * orbit);
-    this.red.scale.setScalar(Math.max(.12, (1.9 + merge * .45) * redBirth));
-    this.blue.scale.setScalar(Math.max(.12, (2.2 + merge * .36) * blueBirth));
+    const redBirth = smooth(.14, .48, t), blueBirth = smooth(.02, .28, t);
+    const absorb = 1 - smooth(1.65, 2.35, t);
+    const orbit = 12.2 * (1 - merge) + .55 * merge;
+    const spin = reduced ? 0 : t * (1.28 + 3.25 * smooth(.72, 1.95, t));
+    const bob = reduced ? 0 : Math.sin(t * 4.2) * 1.4 * (1 - merge);
+    this.red.position.set(Math.cos(spin + .27) * orbit, height + 1.65 * (1 - merge) + bob, Math.sin(spin + .27) * orbit);
+    this.blue.position.set(-Math.cos(spin) * orbit, height - .85 * (1 - merge) - bob, -Math.sin(spin) * orbit);
+    const pulse = reduced ? 1 : 1 + 0.08 * Math.sin(t * 14);
+    this.red.scale.setScalar(Math.max(.14, (2.95 + merge * 1.05) * redBirth * pulse));
+    this.blue.scale.setScalar(Math.max(.14, (3.25 + merge * 1.05) * blueBirth * pulse));
     this.reflections.forEach((reflection, i) => {
       const source = i ? this.blue : this.red;
       const alpha = (i ? blueBirth : redBirth) * absorb;
@@ -281,35 +293,54 @@ export class PurpleCinematic {
       source.material.uniforms.time.value = softened ? 0 : t;
       reflection.visible = source.visible;
       reflection.position.set(source.position.x, -.32, source.position.z);
-      reflection.scale.setScalar(source.scale.x * 1.42);
-      reflection.material.opacity = (reduced ? .06 : .14) * alpha;
+      reflection.scale.setScalar(source.scale.x * 2.15);
+      reflection.material.opacity = (reduced ? .08 : .26) * alpha;
     });
     for (let i = 0; i < this.rings.length; i++) {
       const ring = this.rings[i];
-      ring.material.color.set(i % 2 ? "#7750ff" : "#e1afff");
+      const preMergeOrbit = !detonated && fusion <= .08 && i < 2 && blueBirth > .08;
+      ring.material.color.set(preMergeOrbit ? (i === 0 ? "#38b6ff" : "#ff365e") : i % 2 ? "#7750ff" : "#e1afff");
       const delay = i * .115, waveAge = Math.max(0, blast - delay);
-      const orbiting = i < (reduced || compress > .55 ? 1 : 2) && fusion > .08;
+      const orbiting = (i < (reduced || compress > .55 ? 1 : 2) && fusion > .08) || preMergeOrbit;
       ring.visible = detonated ? blast >= delay && waveAge < 1.2 : orbiting;
-      ring.position.y = detonated ? (i === 4 ? height : -.24 + i * .014) : height;
+      if (preMergeOrbit) {
+        const orbRef = i === 0 ? this.blue : this.red;
+        ring.position.copy(orbRef.position);
+        ring.scale.setScalar(orbRef.scale.x * 1.52);
+        ring.rotation.set(Math.PI / 2 + (i === 0 ? -.42 : .48), reduced ? 0 : t * (i === 0 ? 1.8 : -2.1), 0);
+        ring.material.opacity = (i === 0 ? blueBirth : redBirth) * absorb * (softened ? .35 : .68);
+        continue;
+      }
+      ring.position.set(0, detonated ? (i === 4 ? height : -.24 + i * .014) : height, 0);
       ring.scale.setScalar(
-        detonated ? Math.min(134, 5 + waveAge * (118 + i * 9)) : radius * (i === 0 ? 1.34 : 1.58),
+        detonated ? Math.min(134, 5 + waveAge * (118 + i * 9)) : radius * (i === 0 ? 1.38 : 1.66),
       );
       ring.rotation.set(
         detonated && i === 4 ? 0 : Math.PI / 2 + (detonated ? 0 : i === 0 ? -.54 : .67),
-        reduced ? 0 : detonated ? i * .3 : i === 0 ? -.32 + t * .31 : .92 - t * .28,
+        reduced ? 0 : detonated ? i * .3 : i === 0 ? -.32 + t * .52 : .92 - t * .46,
         0,
       );
       ring.material.opacity = detonated
         ? (1 - smooth(.35, 1.2, waveAge)) * (i === 4 ? .28 : .6) * (reduced ? .35 : 1)
-        : (i === 0 ? .55 : .28) * fusion * (1 - compress * .61) * (softened ? .5 : 1);
+        : (i === 0 ? .66 : .38) * fusion * (1 - compress * .55) * (softened ? .5 : 1);
     }
     this.filaments.forEach((line, side) => {
       if(visual?.managed&&detonated){line.visible=false;return;}
       const source = side ? this.blue : this.red;
-      line.visible = !reduced && (detonated ? blast < .95 : source.visible);
+      const other = side ? this.red : this.blue;
+      const eclipseLightning = !detonated && fusion > .22;
+      line.visible = !reduced && (detonated ? blast < .95 : (source.visible || eclipseLightning));
       if (!line.visible) return;
-      (line.material as THREE.LineBasicMaterial).color.set(detonated ? side ? '#f1bdff' : '#a990ff' : side ? '#7cbfff' : '#ff789b');
-      (line.material as THREE.LineBasicMaterial).opacity = detonated ? .8 * (1 - smooth(.25, .95, blast)) : source.material.uniforms.alpha.value * (softened ? .25 : .65);
+      (line.material as THREE.LineBasicMaterial).color.set(
+        detonated ? (side ? '#f1bdff' : '#a990ff')
+        : eclipseLightning && !source.visible ? (side ? '#ff5ef4' : '#9c4dff')
+        : side ? '#4cc8ff' : '#ff3c6a',
+      );
+      (line.material as THREE.LineBasicMaterial).opacity = detonated
+        ? .85 * (1 - smooth(.25, .95, blast))
+        : eclipseLightning && !source.visible
+          ? .86 * fusion * (softened ? .3 : 1)
+          : Math.max(source.material.uniforms.alpha.value, fusion * .65) * (softened ? .3 : .82);
       const positions = line.geometry.attributes.position as THREE.BufferAttribute;
       const count = this.profile === 'mobile' ? 12 : 24;
       line.geometry.setDrawRange(0, count * 2);
@@ -321,6 +352,30 @@ export class PurpleCinematic {
           const bend1 = Math.sin(bolt * 5 + (branch + 1) * 9) * 1.5;
           positions.setXYZ(i * 2, Math.cos(a) * r0 - Math.sin(a) * bend0, 5 + branch * 2.3, Math.sin(a) * r0 + Math.cos(a) * bend0);
           positions.setXYZ(i * 2 + 1, Math.cos(a) * r1 - Math.sin(a) * bend1, 5 + (branch + 1) * 2.3, Math.sin(a) * r1 + Math.cos(a) * bend1);
+        } else if (source.visible && other.visible && i >= count / 2) {
+          // Violent jagged Azure-Red energy arcs bridging directly between the orbiting orbs during fusion!
+          const arc = Math.floor((i - count / 2) / 4), seg = (i - count / 2) % 4;
+          for (let ep = 0; ep < 2; ep++) {
+            const q = (seg + ep) / 4;
+            const jitter = Math.sin(q * Math.PI) * (1.2 + arc * .55) * Math.sin(t * 28 + arc * 7 + seg * 5 + side * 3);
+            const lift = Math.sin(q * Math.PI) * (1.1 + (arc % 2 ? .7 : -.7));
+            const px = THREE.MathUtils.lerp(source.position.x, other.position.x, q) + jitter;
+            const py = THREE.MathUtils.lerp(source.position.y, other.position.y, q) + lift;
+            const pz = THREE.MathUtils.lerp(source.position.z, other.position.z, q) - jitter * .7;
+            positions.setXYZ(i * 2 + ep, px, py, pz);
+          }
+        } else if (eclipseLightning && !source.visible) {
+          // Jagged magenta-violet dimensional fracture lightning around the compressing eclipse core
+          const bolt = Math.floor(i / 4), seg = i % 4;
+          const baseA = bolt * 2.39996 + side * 1.1 + Math.floor(t * 18) * .45;
+          const span = radius * (1.15 + (1 - compress) * 1.25);
+          for (let ep = 0; ep < 2; ep++) {
+            const q = (seg + ep) / 4;
+            const r = radius * .92 + q * span;
+            const jag = Math.sin(q * 11 + bolt * 5 + t * 24) * 1.35 * q;
+            positions.setXYZ(i * 2 + ep, Math.cos(baseA) * r - Math.sin(baseA) * jag,
+              height + Math.sin(baseA * 2 + q * 6) * span * .38, Math.sin(baseA) * r + Math.cos(baseA) * jag);
+          }
         } else {
           const strand = Math.floor(i / 4), q = i % 4 / 4;
           const spinDir = side ? -1 : 1;
@@ -329,10 +384,10 @@ export class PurpleCinematic {
             const progress = q + endpoint * .25;
             const phase = turn + progress * 1.46 * spinDir;
             const growth = side ? 1 - progress : progress;
-            const radius = source.scale.x * (1.08 + growth * .53 + (strand % 3) * .14);
-            positions.setXYZ(i * 2 + endpoint, source.position.x + Math.cos(phase) * radius,
-              source.position.y + Math.sin(phase + turn) * radius * .40,
-              source.position.z + Math.sin(phase) * radius);
+            const rad = source.scale.x * (1.12 + growth * .68 + (strand % 3) * .16);
+            positions.setXYZ(i * 2 + endpoint, source.position.x + Math.cos(phase) * rad,
+              source.position.y + Math.sin(phase + turn) * rad * .46,
+              source.position.z + Math.sin(phase) * rad);
           }
         }
       }

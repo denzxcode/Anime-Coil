@@ -97,17 +97,26 @@ function hakiSurface() {
       uniform float force;
       void main() {
         vec3 normal = normalize(handNormal);
-        float light = dot(normal, normalize(vec3(-.39, .44, .81)));
-        float planes = .30 * smoothstep(.02, .12, light) + .70 * smoothstep(.56, .68, light);
-        float gloss = pow(max(0., dot(normal, normalize(vec3(-.25, .62, .74)))), 14.0);
+        // Glossy metallic obsidian-black Armament Haki in true linear space (zero muddy matte-brown gamma lift!)
+        float light = dot(normal, normalize(vec3(-.38, .54, .75)));
+        float celBand = .24 * smoothstep(.04, .12, light) + .76 * smoothstep(.52, .62, light);
+        float specSharp = pow(max(0., dot(normal, normalize(vec3(-.26, .66, .70)))), 36.0);
+        float specAniso = pow(max(0., dot(normal, normalize(vec3(.22, .42, .88)))), 18.0);
         float iron = dot(pigment, vec3(.21, .72, .07));
-        vec3 obsidian = mix(vec3(.022, .014, .032), vec3(.20, .15, .24), planes);
-        obsidian = obsidian * (.72 + .42 * iron) + vec3(.34, .16, .26) * gloss * .55;
-        float edge = pow(1. - max(0., normal.z), 2.15);
-        float front = smoothstep(-.35, .65, knuckle);
-        float crimsonRim = edge * (.38 + .62 * front);
-        vec3 hakiGlow = mix(vec3(.88, .08, .16), vec3(1.0, .42, .18), force * front);
-        vec3 color = obsidian + hakiGlow * crimsonRim * (.68 + force * .65);
+
+        vec3 jetBlack = vec3(.003, .002, .006);
+        vec3 obsidianSheen = vec3(.028, .022, .042);
+        vec3 obsidian = mix(jetBlack, obsidianSheen, celBand) * (.78 + .32 * iron);
+        // Razor-sharp silver-crimson metallic highlight across knuckles & fingers
+        vec3 metallicSpec = mix(vec3(.92, .72, .82), vec3(1.0, .28, .40), force * .65);
+        obsidian += metallicSpec * (specSharp * 1.35 + specAniso * .28);
+
+        // Intense Conqueror's Haki crimson-black Fresnel rim concentrated on striking knuckles
+        float edge = pow(1. - max(0., normal.z), 2.5);
+        float front = smoothstep(-.30, .60, knuckle);
+        float crimsonRim = smoothstep(.18, .72, edge) * (.45 + .55 * front);
+        vec3 hakiGlow = mix(vec3(.88, .03, .10), vec3(1.25, .14, .22), force * front);
+        vec3 color = obsidian + hakiGlow * crimsonRim * (.72 + force * .85);
         gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -141,6 +150,7 @@ export class SkybreakerCinematic {
   private curls: THREE.InstancedMesh;
   private pressure: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private handMaterial = hakiSurface();
+  private seamMaterial = new THREE.MeshBasicMaterial({ color: '#14060d' });
   private lightning:THREE.LineSegments;
   private sculpted=false;
   private wrist=new THREE.Vector3();
@@ -233,9 +243,9 @@ export class SkybreakerCinematic {
     }));
     this.pressure.name = 'skybreaker-strike-pressure';
     const boltGeo=new THREE.BufferGeometry(),bolts:number[]=[];
-    for(let i=0;i<10;i++)for(let j=0;j<4;j++)for(const q of [j/4,(j+1)/4]){const a=i*Math.PI/5,r=.7+q*.6;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q);}
+    for(let i=0;i<16;i++)for(let j=0;j<5;j++)for(const q of [j/5,(j+1)/5]){const a=i*Math.PI/8 + (j%2?.12:-.12),r=.62+q*.95;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q);}
     boltGeo.setAttribute('position',new THREE.Float32BufferAttribute(bolts,3));
-    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.75});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.5)*.45;transformed.xy*=1.+.06*sin(boltTime*8.+position.z*19.);transformed.x+=sin(position.z*37.+position.y*7.)*.055;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning';
+    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.92});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.42)*.75;transformed.xy*=1.+.16*sin(boltTime*16.+position.z*23.);transformed.x+=sin(position.z*47.+position.y*11.+boltTime*19.)*.12;transformed.y+=cos(position.z*39.-position.x*13.+boltTime*17.)*.10;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning-v2';
     this.lightning=new THREE.LineSegments(boltGeo,boltMat);this.lightning.frustumCulled=false;this.lightning.name='gear5-haki-lightning';
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 48), mat(HAKI.ink, .24));
     this.dent = new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.ShaderMaterial({
@@ -276,9 +286,21 @@ export class SkybreakerCinematic {
     if(sculpt){
       const hand = sculpt.getObjectByName('PomuHaki_Hand_' + profile) as THREE.Mesh;
       hand.material = this.handMaterial;
+      const seams = sculpt.getObjectByName('PomuHaki_Seams_' + profile) as THREE.Mesh | undefined;
+      if (seams) seams.material = this.seamMaterial;
       this.wristAnchor.copy(sculpt.getObjectByName('PomuFistWrist_'+profile)!.position);this.contactAnchor.copy(sculpt.getObjectByName('PomuFistContact_'+profile)!.position);
       this.localFistBounds.setFromObject(sculpt);this.fist.clear();this.fist.add(...sculpt.children);this.sculpted=true;}
     else if(this.sculpted){this.fist.clear();this.fist.add(this.fallbackFist);this.sculpted=false;this.wristAnchor.set(0,-.015,-.82);this.contactAnchor.set(0,.12,.81);this.fistGeometry.computeBoundingBox();this.localFistBounds.copy(this.fistGeometry.boundingBox!);}
+  }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.group.children.map((c) => ({ o: c, v: c.visible }));
+    this.group.visible = true;
+    for (const c of this.group.children) c.visible = true;
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) s.o.visible = s.v;
   }
   clear() {
 
@@ -297,6 +319,7 @@ export class SkybreakerCinematic {
     const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
     geometries.add(this.fistGeometry);
     materials.add(this.handMaterial);
+    materials.add(this.seamMaterial);
     this.group.traverse(object => {
       if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
         if(!object.geometry.userData.sharedLivingAsset){geometries.add(object.geometry);materials.add(object.material as THREE.Material);}
@@ -363,7 +386,7 @@ export class SkybreakerCinematic {
     this.armUniforms.armControlA.value.copy(this.armUniforms.armStart.value).lerp(this.wrist,.24);this.armUniforms.armControlA.value.y+=reduced?2:8;
     this.armUniforms.armControlB.value.copy(this.wrist).addScaledVector(this.direction,-curve);
     this.staged.armEndTangent.copy(this.wrist).sub(this.armUniforms.armControlB.value).normalize();
-    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>1.7&&t<2.5;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale);this.boltUniforms.boltTime.value=t;
+    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>0.85&&t<3.55;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale).multiplyScalar(1.0 + strike * 0.25);this.boltUniforms.boltTime.value=t;
     this.shadow.visible = t < NUKE_BLAST;
     this.shadow.position.set(0,-.3,0);
     this.shadow.rotation.x=-Math.PI/2;this.shadow.scale.setScalar(5+windup*14-strike*7);
