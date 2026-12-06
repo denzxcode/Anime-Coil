@@ -3,161 +3,26 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { WorldBuilder } from './builder';
 import { RADIUS, NUKE_BLAST, NUKE_DURATION } from '../simulation';
 import type { EnvironmentFrame } from './types';
-import { RUBBER_GLSL, rubberUniforms } from './rubber-street';
+import { RUBBER_GLSL, rubberUniforms, attachRubberStreet, rubberDisk } from './rubber-street';
 import { pilotAssets } from '../pilot-assets';
 import { pilotV5Assets } from '../pilot-v5-assets';
 
 const TORII_GLYPHS = ['神', '火', '星', '風', '空', '月', '龍', '狐'] as const;
 
-/**
- * Infinite-Resolution Analytical GLSL Wet Kyoto Slate Courtyard Shader!
- * Eliminates stretched bitmap blur completely: crisp concentric hand-cut flagstones,
- * micro stone grain, damp moss seams, live shimmering rain puddles, flush cardinal
- * iron drainage grates with warm lantern reflections, and perimeter crimson leaf drift.
- */
-function createKyotoFlagstoneMaterial(b: WorldBuilder) {
-  const uTime = { value: 0 };
-  const uFlash = { value: 0 };
-  const mat = b.material(new THREE.ShaderMaterial({
-    uniforms: {
-      uTime,
-      uFlash,
-      uRadius: { value: RADIUS },
-    },
-    vertexShader: `
-      varying vec2 vWorldXZ;
-      void main() {
-        vec4 lp = vec4(position, 1.0);
-        #ifdef USE_INSTANCING
-          lp = instanceMatrix * lp;
-        #endif
-        vec4 wp = modelMatrix * lp;
-        vWorldXZ = wp.xz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform float uTime;
-      uniform float uFlash;
-      uniform float uRadius;
-      varying vec2 vWorldXZ;
-
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
-      void main() {
-        vec2 pos = vWorldXZ;
-        float r = length(pos);
-        float ang = atan(pos.y, pos.x); // -pi..pi
-
-        // Concentric hand-cut Kyoto slate flagstones (crisp at ANY camera zoom!)
-        float ringWidth = 5.4;
-        float rInner = 14.8;
-        float ringF = max(0.0, (r - rInner) / ringWidth);
-        float ringIdx = floor(ringF);
-        float ringLocal = fract(ringF);
-
-        float ringMidR = rInner + (ringIdx + 0.5) * ringWidth;
-        float segCount = max(14.0, floor((6.2831853 * ringMidR) / 7.8));
-        float stagger = mod(ringIdx, 2.0) * 0.5;
-        float angNorm = (ang + 3.14159265) / 6.2831853;
-        float segF = angNorm * segCount + stagger;
-        float segIdx = floor(mod(segF, segCount));
-        float segLocal = fract(segF);
-
-        float tileSeed = hash21(vec2(ringIdx * 17.3, segIdx * 31.7));
-        float grain = noise(pos * 0.65) * 0.55 + noise(pos * 2.4) * 0.30 + noise(pos * 7.5) * 0.15;
-
-        // Crisp bevel & mortar grout lines (zero pixelation!)
-        float radEdge = min(ringLocal, 1.0 - ringLocal) * ringWidth;
-        float arcEdge = min(segLocal, 1.0 - segLocal) * (6.2831853 * ringMidR / segCount);
-        float edgeDist = min(radEdge, arcEdge);
-        float grout = 1.0 - smoothstep(0.08, 0.24, edgeDist);
-        float bevelHi = smoothstep(0.18, 0.36, edgeDist) * (1.0 - smoothstep(0.36, 0.72, edgeDist));
-
-        // Warm golden-hour Kyoto granite flagstones (rich atmospheric warmth while keeping coils & orbs 100% readable!)
-        vec3 slateDark = vec3(0.145, 0.135, 0.195);
-        vec3 slateMid  = vec3(0.225, 0.205, 0.275);
-        vec3 slateTile = mix(slateDark, slateMid, tileSeed * 0.72 + grain * 0.28);
-        slateTile += vec3(0.065, 0.048, 0.055) * bevelHi;
-
-        // Lush organic damp Kyoto moss growing selectively in mortar seams
-        float mossNoise = noise(pos * 0.14 + vec2(3.1, 7.4));
-        float mossMask = grout * smoothstep(0.42, 0.76, mossNoise + smoothstep(78.0, 114.0, r) * 0.42);
-        vec3 mortarCol = mix(vec3(0.055, 0.052, 0.088), vec3(0.14, 0.30, 0.16), mossMask);
-        vec3 col = mix(slateTile, mortarCol, grout);
-
-        // Specular rainwater puddles catching golden-sunset & twilight violet sky reflections!
-        float puddleMask = smoothstep(0.55, 0.73, noise(pos * 0.075 + vec2(11.2, 4.7)) + (1.0 - grout) * 0.08);
-        float ripple = sin(r * 1.4 - uTime * 2.2 + noise(pos * 0.4) * 4.0) * 0.5 + 0.5;
-        vec3 skyRefl = mix(vec3(0.42, 0.25, 0.36), vec3(0.68, 0.38, 0.22), ripple * 0.45 + smoothstep(45.0, uRadius, r) * 0.25);
-        col = mix(col, skyRefl, puddleMask * 0.26 * (1.0 - grout * 0.7));
-
-        // Four Cardinal Recessed Iron Drainage Channels (N / E / S / W) — razor sharp!
-        float axisDist = min(abs(pos.x), abs(pos.y));
-        float inDrainZone = step(rInner + 0.6, r) * step(r, uRadius - 1.2);
-        if (inDrainZone > 0.5 && axisDist < 2.6) {
-          float curb = smoothstep(2.6, 2.35, axisDist) * smoothstep(1.45, 1.70, axisDist);
-          float channel = smoothstep(1.55, 1.38, axisDist);
-          float along = abs(pos.x) < abs(pos.y) ? abs(pos.y) : abs(pos.x);
-          float slat = smoothstep(0.28, 0.36, abs(fract(along * 0.72) - 0.5));
-          float waterFlow = 0.65 + 0.35 * sin(along * 0.9 - uTime * 3.4);
-          vec3 ironCol = vec3(0.15, 0.15, 0.22);
-          vec3 warmWater = mix(vec3(0.18, 0.14, 0.22), vec3(0.84, 0.44, 0.16), (0.42 + smoothstep(55.0, uRadius, r) * 0.55) * waterFlow);
-          col = mix(col, vec3(0.24, 0.22, 0.30), curb);
-          col = mix(col, mix(warmWater, ironCol, slat * 0.80), channel);
-        }
-
-        // Warm 8-Lantern Octagonal Perimeter Bounce Light + Sunset Rim Warmth!
-        float octAngle = mod(ang + 3.14159265 + 0.392699, 0.78539816) - 0.392699;
-        vec2 lanternPos = vec2(cos(octAngle), sin(octAngle)) * (uRadius - 2.0);
-        float lDist = length(vec2(r * cos(octAngle), r * sin(octAngle)) - lanternPos);
-        float lanternGlow = exp(-lDist * 0.08) * (0.68 + 0.32 * puddleMask);
-        col += vec3(0.76, 0.38, 0.14) * lanternGlow * 0.44;
-
-        // Subtle mossy granite perimeter curb band right along R = 112..115.5
-        float outerCurb = smoothstep(uRadius - 3.4, uRadius - 2.6, r);
-        float curbMoss = smoothstep(0.38, 0.75, noise(pos * 0.35));
-        vec3 curbCol = mix(vec3(0.20, 0.24, 0.31), vec3(0.15, 0.29, 0.17), curbMoss * 0.72);
-        col = mix(col, curbCol, outerCurb);
-        // Subtle warm crimson sanctuary boundary accent line right at R = 114.6
-        float edgeGlow = exp(-abs(r - (uRadius - 0.45)) * 2.2);
-        col += vec3(0.75, 0.22, 0.12) * edgeGlow * 0.55;
-
-        // Subtle warm bounce during ultimate detonation
-        col += vec3(0.35, 0.14, 0.06) * uFlash;
-
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  }));
-  return { mat, uTime, uFlash };
+function seededHash(a: number, b: number): number {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
 }
 
 /**
- * Dedicated ULTRA-SHARP 1024px Central Bronze Kitsune-Lotus Sanctuary Medallion Texture
- * mapped ONLY onto R = 14.8u (35 px/world-unit — 8x higher resolution than the old floor!).
+ * Pre-Baked High-Res Stylized Kyoto Dusk-Basalt Courtyard Texture (ZERO per-pixel multi-octave noise!).
+ * Deep warm dusk-indigo basalt flagstones make glowing pastel orbs & vibrant character coils pop
+ * effortlessly like Shibuya while preserving handcrafted golden-hour Kyoto shrine richness.
  */
-function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
+function createKyotoFlagstoneTexture(mobile: boolean): THREE.Texture {
   const size = mobile ? 512 : 1024;
   if (typeof document === 'undefined') {
-    const tex = new THREE.DataTexture(new Uint8Array([92, 74, 52, 255]), 1, 1, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(new Uint8Array([30, 32, 46, 255]), 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
   }
@@ -166,40 +31,314 @@ function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    const tex = new THREE.DataTexture(new Uint8Array([92, 74, 52, 255]), 1, 1, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(new Uint8Array([30, 32, 46, 255]), 1, 1, THREE.RGBAFormat);
     tex.needsUpdate = true;
     return tex;
   }
 
   const cx = size * 0.5;
   const cy = size * 0.5;
-  const R = size * 0.485;
+  const R = size * 0.5;
+  const pxPerUnit = R / (RADIUS + 0.5);
 
-  // Deep recessed granite surround ring
-  ctx.fillStyle = '#181e2c';
+  // 1. Deep twilight Kyoto basalt mortar base (NO neon-green lines!)
+  ctx.fillStyle = '#12131f';
   ctx.fillRect(0, 0, size, size);
 
-  // Tarnished temple bronze base gradient with subtle verdigris patina outer ring
-  const bg = ctx.createRadialGradient(cx, cy, R * 0.06, cx, cy, R);
-  bg.addColorStop(0.0, '#5a4632');
-  bg.addColorStop(0.56, '#3e3329');
-  bg.addColorStop(0.82, '#2a3c3b');
-  bg.addColorStop(0.95, '#6e5538');
-  bg.addColorStop(1.0, '#222838');
+  // 2. Concentric hand-cut dark dusk-slate flagstones (R = 14.8 .. RADIUS)
+  const rInner = 14.8;
+  const ringWidth = 5.8;
+  const ringCount = Math.ceil((RADIUS - rInner) / ringWidth);
+  const gapPx = mobile ? 1.4 : 2.6;
+
+  for (let ri = 0; ri < ringCount; ri++) {
+    const r0 = rInner + ri * ringWidth;
+    const r1 = Math.min(RADIUS - 2.6, r0 + ringWidth);
+    if (r1 <= r0 + 0.4) continue;
+    const rMid = (r0 + r1) * 0.5;
+    const segCount = Math.max(14, Math.floor((Math.PI * 2 * rMid) / 8.2));
+    const stagger = (ri % 2) * 0.5;
+    const dAng = (Math.PI * 2) / segCount;
+    const padAng = gapPx / Math.max(20, rMid * pxPerUnit);
+
+    for (let si = 0; si < segCount; si++) {
+      const a0 = (si + stagger) * dAng + padAng * 0.5;
+      const a1 = (si + 1 + stagger) * dAng - padAng * 0.5;
+      const pr0 = r0 * pxPerUnit + gapPx * 0.45;
+      const pr1 = r1 * pxPerUnit - gapPx * 0.45;
+      if (pr1 <= pr0) continue;
+
+      const h = seededHash(ri * 17.3, si * 31.7);
+      const h2 = seededHash(ri * 9.1 + 3.0, si * 13.7 + 7.0);
+      // Rich dark twilight basalt/indigo-slate (luminance ~0.13-0.19 so pastel orbs & coils POP!)
+      const warmEdge = Math.max(0, (rMid - 72) / (RADIUS - 72)) * 8;
+      const red = Math.round(27 + h * 13 + warmEdge * 0.9);
+      const grn = Math.round(28 + h * 11 + warmEdge * 0.4);
+      const blu = Math.round(42 + h * 15 + (h2 - 0.5) * 6);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, pr1, a0, a1);
+      ctx.arc(cx, cy, pr0, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = `rgb(${red},${grn},${blu})`;
+      ctx.fill();
+
+      // Crisp subtle top-edge stone bevel highlight
+      ctx.beginPath();
+      ctx.arc(cx, cy, pr1 - (mobile ? 0.6 : 1.1), a0 + padAng * 0.25, a1 - padAng * 0.25);
+      ctx.strokeStyle = `rgba(${red + 18},${grn + 15},${blu + 20},0.34)`;
+      ctx.lineWidth = mobile ? 0.9 : 1.6;
+      ctx.stroke();
+
+      // Subtle weathered inner stone tone patch on ~35% of slabs for organic depth
+      if (h2 > 0.65) {
+        const am = (a0 + a1) * 0.5;
+        const rm = (pr0 + pr1) * 0.5;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(am) * rm, cy + Math.sin(am) * rm, (pr1 - pr0) * 0.34, 0, Math.PI * 2);
+        ctx.fillStyle = h > 0.5 ? 'rgba(62,48,68,0.16)' : 'rgba(18,22,36,0.22)';
+        ctx.fill();
+      }
+    }
+  }
+
+  // 3. Restrained wet-stone twilight sheen puddles (soft atmospheric sky glints, zero harsh noise)
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.39996 + 0.4;
+    const dist = (26 + ((i * 37) % 76)) * pxPerUnit;
+    const px = cx + Math.cos(a) * dist;
+    const py = cy + Math.sin(a) * dist;
+    const rad = (9 + (i % 4) * 3.5) * pxPerUnit;
+    const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+    grad.addColorStop(0.0, i % 2 === 0 ? 'rgba(116, 72, 92, 0.14)' : 'rgba(146, 86, 62, 0.13)');
+    grad.addColorStop(0.55, 'rgba(66, 54, 88, 0.07)');
+    grad.addColorStop(1.0, 'rgba(30, 32, 48, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rad, rad * 0.68, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Four Cardinal Carved Basalt & Burnished-Bronze Temple Approach Paths (dark & subtle — NO bright yellow grates!)
+  const pathHalfW = 2.15 * pxPerUnit;
+  const innerStop = (rInner + 0.3) * pxPerUnit;
+  const outerStop = (RADIUS - 2.6) * pxPerUnit;
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let dir = 0; dir < 4; dir++) {
+    ctx.save();
+    ctx.rotate((dir * Math.PI) / 2);
+    // Dark recessed basalt runner
+    ctx.fillStyle = '#181926';
+    ctx.fillRect(innerStop, -pathHalfW, outerStop - innerStop, pathHalfW * 2);
+
+    // Subtle carved stepping stones with muted tarnished-bronze seam accents
+    const stepLen = 2.8 * pxPerUnit;
+    for (let x = innerStop + 2; x < outerStop - stepLen; x += stepLen) {
+      ctx.fillStyle = '#252637';
+      ctx.fillRect(x, -pathHalfW * 0.72, stepLen - (mobile ? 1.5 : 2.6), pathHalfW * 1.44);
+      ctx.fillStyle = 'rgba(148, 102, 62, 0.24)';
+      ctx.fillRect(x, -pathHalfW * 0.72, stepLen - (mobile ? 1.5 : 2.6), mobile ? 0.8 : 1.4);
+    }
+
+    // Fine bronze trim rails along both edges of the approach path
+    ctx.fillStyle = 'rgba(138, 98, 60, 0.36)';
+    ctx.fillRect(innerStop, -pathHalfW, outerStop - innerStop, mobile ? 1.0 : 1.8);
+    ctx.fillRect(innerStop, pathHalfW - (mobile ? 1.0 : 1.8), outerStop - innerStop, mobile ? 1.0 : 1.8);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 5. Subtle warm golden-hour lantern glow pools baked around the 8 perimeter stone lantern stations + North Torii!
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    const lr = (RADIUS - 3.0) * pxPerUnit;
+    const lx = cx + Math.cos(a) * lr;
+    const ly = cy + Math.sin(a) * lr;
+    const glowR = 24 * pxPerUnit;
+    const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, glowR);
+    g.addColorStop(0.0, 'rgba(235, 134, 58, 0.26)');
+    g.addColorStop(0.42, 'rgba(190, 96, 46, 0.11)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Warm sunset bounce right in front of the North Hero Torii threshold (-Z -> top of texture)
+  {
+    const nx = cx;
+    const ny = cy - (RADIUS - 2.0) * pxPerUnit;
+    const ng = ctx.createRadialGradient(nx, ny, 4, nx, ny, 32 * pxPerUnit);
+    ng.addColorStop(0.0, 'rgba(240, 128, 56, 0.30)');
+    ng.addColorStop(0.45, 'rgba(186, 84, 42, 0.12)');
+    ng.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 32 * pxPerUnit, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 6. Carved dusk-granite perimeter sanctuary curb with subtle muted moss & crimson shrine border ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, (RADIUS - 1.3) * pxPerUnit, 0, Math.PI * 2);
+  ctx.strokeStyle = '#26293b';
+  ctx.lineWidth = 3.0 * pxPerUnit;
+  ctx.stroke();
+
+  // Gentle organic moss patches tucked ONLY on the outer curb rim
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + seededHash(i, 5.2) * 0.08;
+    const r = (RADIUS - 1.8) * pxPerUnit;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, (1.4 + seededHash(i, 9.1) * 1.4) * pxPerUnit, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(42, 74, 52, 0.38)';
+    ctx.fill();
+  }
+
+  // Crisp subtle warm crimson-gold sanctuary boundary ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, (RADIUS - 0.5) * pxPerUnit, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(196, 72, 46, 0.55)';
+  ctx.lineWidth = mobile ? 1.4 : 2.6;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = mobile ? 4 : 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Pre-Baked Kyoto Mountain Sanctuary Hillside & Outer Walkway Texture (ZERO per-pixel noise!).
+ */
+function createKyotoHillsideTexture(mobile: boolean): THREE.Texture {
+  const size = mobile ? 256 : 512;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([28, 34, 42, 255]), 1, 1, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    const tex = new THREE.DataTexture(new Uint8Array([28, 34, 42, 255]), 1, 1, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const R = size * 0.5;
+
+  // Radial twilight forest-moss -> warm sunset-violet valley mist gradient
+  const bg = ctx.createRadialGradient(cx, cy, R * 0.18, cx, cy, R);
+  bg.addColorStop(0.0, '#182423');
+  bg.addColorStop(0.24, '#1b2926');
+  bg.addColorStop(0.42, '#222233');
+  bg.addColorStop(0.68, '#382238');
+  bg.addColorStop(1.0, '#5a2d36');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Fallen autumn Momiji leaf beds & moss clearings around the hillside ring (r = 0.22..0.52)
+  for (let i = 0; i < 64; i++) {
+    const a = i * 2.39996;
+    const dist = R * (0.21 + seededHash(i, 2.7) * 0.30);
+    const rad = R * (0.04 + seededHash(i, 6.1) * 0.055);
+    const px = cx + Math.cos(a) * dist;
+    const py = cy + Math.sin(a) * dist;
+    const g = ctx.createRadialGradient(px, py, 1, px, py, rad);
+    const isAutumn = i % 3 !== 0;
+    g.addColorStop(0.0, isAutumn ? 'rgba(138, 48, 34, 0.42)' : 'rgba(34, 62, 46, 0.45)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Outer stone sanctuary walkway ring just outside the Koi moat (r = 127..143 out of 680 -> ~0.186..0.211)
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * 0.198, 0, Math.PI * 2);
+  ctx.strokeStyle = '#292a3d';
+  ctx.lineWidth = R * 0.024;
+  ctx.stroke();
+
+  // Warm golden lantern pools ringing the outer walkway
+  for (let i = 0; i < 24; i++) {
+    const a = ((i + 0.5) / 24) * Math.PI * 2;
+    const lr = R * 0.196;
+    const px = cx + Math.cos(a) * lr;
+    const py = cy + Math.sin(a) * lr;
+    const g = ctx.createRadialGradient(px, py, 0.5, px, py, R * 0.025);
+    g.addColorStop(0.0, 'rgba(240, 146, 62, 0.46)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, R * 0.025, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Crisp Carved Burnished-Bronze & Basalt Sanctuary Medallion Texture (R = 14.8u).
+ * Cleanly inset into our dark twilight basalt flagstones (ZERO blurry green smear!).
+ */
+function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
+  const size = mobile ? 512 : 1024;
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([72, 58, 46, 255]), 1, 1, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    const tex = new THREE.DataTexture(new Uint8Array([72, 58, 46, 255]), 1, 1, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const R = size * 0.488;
+
+  // Seamless dark Kyoto basalt surround matching courtyard flagstones
+  ctx.fillStyle = '#1b1d2b';
+  ctx.fillRect(0, 0, size, size);
+
+  // Rich carved temple basalt & burnished bronze base gradient (warm dusk bronze, ZERO muddy green!)
+  const bg = ctx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+  bg.addColorStop(0.0, '#3e3028');
+  bg.addColorStop(0.54, '#2b2427');
+  bg.addColorStop(0.84, '#211f2c');
+  bg.addColorStop(0.95, '#4c3a2b');
+  bg.addColorStop(1.0, '#1b1d2b');
   ctx.beginPath();
   ctx.arc(cx, cy, R, 0, Math.PI * 2);
   ctx.fillStyle = bg;
   ctx.fill();
 
-  // Concentric engraved bronze sanctuary rings & sacred filigree ticks
   ctx.save();
   ctx.translate(cx, cy);
   for (const [frac, col, lw] of [
-    [0.95, '#191518', 7],
-    [0.91, '#b68d52', 5],
-    [0.78, '#201a18', 6],
-    [0.74, '#9a7542', 4],
-    [0.64, '#1b1718', 4],
+    [0.96, '#12131e', 7],
+    [0.92, '#a8804a', 5],
+    [0.78, '#171622', 6],
+    [0.74, '#8d6a3d', 4],
+    [0.64, '#141520', 4],
   ] as const) {
     ctx.beginPath();
     ctx.arc(0, 0, R * frac, 0, Math.PI * 2);
@@ -208,47 +347,47 @@ function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
     ctx.stroke();
   }
 
-  // 32 engraved radial compass notches + 8 cardinal diamond studs
+  // 32 carved radial temple compass ticks
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * Math.PI * 2;
     const major = i % 4 === 0;
     ctx.beginPath();
     ctx.moveTo(Math.cos(a) * R * 0.78, Math.sin(a) * R * 0.78);
     ctx.lineTo(Math.cos(a) * R * 0.90, Math.sin(a) * R * 0.90);
-    ctx.strokeStyle = major ? '#d8ad66' : '#6e5538';
-    ctx.lineWidth = mobile ? (major ? 4 : 2) : (major ? 8 : 3.5);
+    ctx.strokeStyle = major ? '#cc9e58' : '#634c35';
+    ctx.lineWidth = mobile ? (major ? 4 : 2) : (major ? 7 : 3);
     ctx.stroke();
   }
 
-  // Crisp calligraphic 8-petal blooming lotus backdrop
+  // Sculpted 8-petal temple lotus relief
   for (let i = 0; i < 8; i++) {
     ctx.save();
     ctx.rotate((i / 8) * Math.PI * 2);
     ctx.beginPath();
     ctx.moveTo(0, -R * 0.24);
-    ctx.quadraticCurveTo(R * 0.14, -R * 0.44, 0, -R * 0.62);
-    ctx.quadraticCurveTo(-R * 0.14, -R * 0.44, 0, -R * 0.24);
+    ctx.quadraticCurveTo(R * 0.13, -R * 0.44, 0, -R * 0.62);
+    ctx.quadraticCurveTo(-R * 0.13, -R * 0.44, 0, -R * 0.24);
     ctx.closePath();
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(176, 134, 74, 0.36)' : 'rgba(128, 96, 54, 0.26)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(170, 128, 72, 0.28)' : 'rgba(122, 88, 52, 0.20)';
     ctx.fill();
-    ctx.strokeStyle = '#241c17';
-    ctx.lineWidth = mobile ? 2 : 4;
+    ctx.strokeStyle = '#19151a';
+    ctx.lineWidth = mobile ? 2 : 3.5;
     ctx.stroke();
     ctx.restore();
   }
 
-  // Razor-sharp sculpted Kitsune Twin-Tail Crest Relief in center!
-  const mr = R * 0.48;
-  ctx.fillStyle = '#c49854';
-  ctx.strokeStyle = '#1b1512';
-  ctx.lineWidth = mobile ? 3 : 6;
+  // Crisp inlaid bronze Kitsune Crest Relief
+  const mr = R * 0.46;
+  ctx.fillStyle = '#b98d4c';
+  ctx.strokeStyle = '#181416';
+  ctx.lineWidth = mobile ? 3 : 5.5;
   ctx.lineJoin = 'round';
   ctx.beginPath();
   ctx.moveTo(-mr * 0.52, -mr * 0.08);
   ctx.lineTo(-mr * 0.14, -mr * 0.34);
-  ctx.lineTo(-mr * 0.04, -mr * 0.82); // left pointed kitsune ear
+  ctx.lineTo(-mr * 0.04, -mr * 0.82);
   ctx.lineTo(mr * 0.15, -mr * 0.40);
-  ctx.lineTo(mr * 0.44, -mr * 0.74);  // right pointed kitsune ear
+  ctx.lineTo(mr * 0.44, -mr * 0.74);
   ctx.lineTo(mr * 0.48, -mr * 0.14);
   ctx.quadraticCurveTo(mr * 0.64, mr * 0.28, mr * 0.20, mr * 0.48);
   ctx.quadraticCurveTo(-mr * 0.16, mr * 0.28, -mr * 0.52, -mr * 0.08);
@@ -256,8 +395,7 @@ function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
   ctx.fill();
   ctx.stroke();
 
-  // Sharp inner engraved eye slit & nose highlight on bronze kitsune
-  ctx.fillStyle = '#261b14';
+  ctx.fillStyle = '#1e1718';
   ctx.beginPath();
   ctx.moveTo(-mr * 0.06, -mr * 0.14);
   ctx.lineTo(mr * 0.18, -mr * 0.22);
@@ -265,11 +403,10 @@ function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
   ctx.closePath();
   ctx.fill();
 
-  // Sweeping yin-yang flame coil tail hugging bottom rim
   ctx.beginPath();
   ctx.arc(0, mr * 0.08, mr * 0.76, Math.PI * 0.18, Math.PI * 0.82);
-  ctx.strokeStyle = '#d4a65c';
-  ctx.lineWidth = mobile ? 5 : 10;
+  ctx.strokeStyle = '#c49650';
+  ctx.lineWidth = mobile ? 4.5 : 8.5;
   ctx.lineCap = 'round';
   ctx.stroke();
 
@@ -277,16 +414,151 @@ function createSacredMedallionTexture(mobile: boolean): THREE.Texture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = mobile ? 4 : 8;
   tex.needsUpdate = true;
   return tex;
 }
 
+/**
+ * Harmonizes stylized anime Kyoto canopy clusters (replaces crude N64 stacked cones!).
+ * Builds an asymmetrical 5-lobe sculpted foliage cloud cushion with vertex-color top-to-bottom twilight shading.
+ */
+function buildKyotoCanopyGeometry(): THREE.BufferGeometry {
+  const lobes: readonly [number, number, number, number, number, number][] = [
+    [0.0, 10.6, 0.0, 5.5, 2.7, 5.2],
+    [-3.1, 9.6, 1.3, 4.2, 2.2, 3.9],
+    [3.2, 9.8, -1.2, 4.2, 2.3, 4.0],
+    [0.5, 12.6, 0.4, 4.0, 2.2, 3.8],
+  ];
+  const parts: THREE.BufferGeometry[] = [];
+  for (let li = 0; li < lobes.length; li++) {
+    const [lx, ly, lz, sx, sy, sz] = lobes[li];
+    const g = new THREE.SphereGeometry(1, 7, 5);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      // Gentle organic foliage tuft undulation + flat Japanese maple underside
+      const wobble = 1.0 + 0.14 * Math.sin(vx * 3.7 + li) * Math.cos(vz * 3.3 - li);
+      const flatBot = vy < 0 ? 0.62 : 1.0;
+      pos.setXYZ(
+        i,
+        lx + vx * sx * wobble,
+        ly + vy * sy * flatBot * wobble,
+        lz + vz * sz * wobble,
+      );
+      // Rich twilight shadow under canopy -> warm sunlit crown highlight on top
+      const topT = THREE.MathUtils.clamp((vy + 0.85) / 1.75, 0, 1);
+      const shade = 0.48 + topT * 0.62;
+      colors[i * 3] = Math.min(1, shade * (0.96 + topT * 0.14));
+      colors[i * 3 + 1] = Math.min(1, shade * (0.86 + topT * 0.14));
+      colors[i * 3 + 2] = Math.min(1, shade * (0.94 - topT * 0.06));
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.computeVertexNormals();
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    parts.push(nonIdx);
+  }
+  const merged = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** Sculpted slightly flared Kyoto lantern post + hanging chōchin lantern (with dark lacquer caps & warm paper shade). */
+function buildWalkwayChochinGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const addColored = (g: THREE.BufferGeometry, hex: string) => {
+    const c = new THREE.Color(hex);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    const n = nonIdx.attributes.position.count;
+    const cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      cols[i * 3] = c.r;
+      cols[i * 3 + 1] = c.g;
+      cols[i * 3 + 2] = c.b;
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    parts.push(nonIdx);
+  };
+
+  // Dark cedar post & horizontal hanger arm
+  const post = new THREE.CylinderGeometry(0.14, 0.20, 6.2, 6);
+  post.translate(0, 3.1, 0);
+  addColored(post, '#241e28');
+
+  const arm = new THREE.BoxGeometry(1.4, 0.18, 0.18);
+  arm.translate(0.55, 5.95, 0);
+  addColored(arm, '#241e28');
+
+  // Top & bottom black lacquer chōchin caps
+  const capTop = new THREE.CylinderGeometry(0.42, 0.48, 0.22, 8);
+  capTop.translate(1.05, 5.45, 0);
+  addColored(capTop, '#181620');
+
+  const capBot = new THREE.CylinderGeometry(0.44, 0.36, 0.22, 8);
+  capBot.translate(1.05, 4.15, 0);
+  addColored(capBot, '#181620');
+
+  // Warm vermilion-amber paper lantern cylinder
+  const body = new THREE.CylinderGeometry(0.56, 0.56, 1.15, 8);
+  body.translate(1.05, 4.80, 0);
+  addColored(body, '#ff9848');
+
+  const merged = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** Crisp stylized Tōrō Nagashi floating moat water lantern (wooden tray + warm cream-amber paper cube). */
+function buildFloatingWaterLanternGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const addColored = (g: THREE.BufferGeometry, hex: string) => {
+    const c = new THREE.Color(hex);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    const n = nonIdx.attributes.position.count;
+    const cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      cols[i * 3] = c.r;
+      cols[i * 3 + 1] = c.g;
+      cols[i * 3 + 2] = c.b;
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    parts.push(nonIdx);
+  };
+
+  // Flat cedar wooden floating raft
+  const tray = new THREE.BoxGeometry(1.55, 0.14, 1.55);
+  tray.translate(0, 0.07, 0);
+  addColored(tray, '#3b2620');
+
+  // Glowing warm paper lantern shade
+  const shade = new THREE.BoxGeometry(0.95, 1.10, 0.95);
+  shade.translate(0, 0.66, 0);
+  addColored(shade, '#ffcf86');
+
+  // Delicate dark cedar top rim cap
+  const rim = new THREE.BoxGeometry(1.08, 0.10, 1.08);
+  rim.translate(0, 1.24, 0);
+  addColored(rim, '#291c1a');
+
+  const merged = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 function buildTorii(b: WorldBuilder, parent: THREE.Group, scale = 1, glyph = '神') {
-  const lacquer = '#c83824';
-  const darkRoof = '#1d222f';
-  const baseStone = '#252a36';
-  const gold = '#f0be64';
+  const lacquer = '#be3524';
+  const darkRoof = '#1d2132';
+  const baseStone = '#232636';
+  const gold = '#e8b65c';
   const span = 7.4 * scale;
   const h = 15.0 * scale;
   for (const side of [-1, 1]) {
@@ -303,31 +575,62 @@ function buildTorii(b: WorldBuilder, parent: THREE.Group, scale = 1, glyph = '�
 }
 
 function buildLantern(b: WorldBuilder, parent: THREE.Group, scale = 1) {
-  b.box(parent, '#3c4454', 0, 0.6 * scale, 0, 2.2 * scale, 1.2 * scale, 2.2 * scale, 'stone');
-  b.part(parent, 'cylinder', '#4f586a', 0, 2.5 * scale, 0, 0.6 * scale, 2.9 * scale, 0.6 * scale, 'stone');
-  b.box(parent, '#3c4454', 0, 4.1 * scale, 0, 2.0 * scale, 0.55 * scale, 2.0 * scale, 'stone');
-  b.box(parent, '#ffbe63', 0, 5.1 * scale, 0, 1.4 * scale, 1.5 * scale, 1.4 * scale, 'glow');
-  const cap = b.part(parent, 'cone', '#2a3242', 0, 6.5 * scale, 0, 2.3 * scale, 1.5 * scale, 2.3 * scale, 'roof');
+  b.box(parent, '#323648', 0, 0.6 * scale, 0, 2.2 * scale, 1.2 * scale, 2.2 * scale, 'stone');
+  b.part(parent, 'cylinder', '#40455a', 0, 2.5 * scale, 0, 0.6 * scale, 2.9 * scale, 0.6 * scale, 'stone');
+  b.box(parent, '#323648', 0, 4.1 * scale, 0, 2.0 * scale, 0.55 * scale, 2.0 * scale, 'stone');
+  b.box(parent, '#ffb45c', 0, 5.1 * scale, 0, 1.4 * scale, 1.5 * scale, 1.4 * scale, 'glow');
+  const cap = b.part(parent, 'cone', '#232738', 0, 6.5 * scale, 0, 2.3 * scale, 1.5 * scale, 2.3 * scale, 'roof');
   cap.rotation.y = Math.PI / 4;
   b.shadow(parent, 0, 0, 2.1 * scale, 2.1 * scale);
 }
 
-/** Distant illuminated 5-story Kyoto Pagoda silhouette rising beyond the shrine walls for horizon depth! */
+/** Atmospheric 5-Story Kyoto Pagoda silhouette with flared slate eaves, vermilion brackets & warm shoji glow! */
 function buildDistantPagoda(b: WorldBuilder, parent: THREE.Group, scale = 1) {
-  const wood = '#1a1e2d';
-  const roof = '#131926';
-  const glow = '#ffaa4a';
+  const timber = '#2c2230';
+  const accentWood = '#7d2824';
+  const roof = '#1c1f33';
+  const glow = '#f2a24c';
   const tiers = 5;
+  // Stone foundation plinth
+  b.box(parent, '#242538', 0, 1.6 * scale, 0, 14.5 * scale, 3.2 * scale, 14.5 * scale, 'stone');
   for (let i = 0; i < tiers; i++) {
-    const s = (1 - i * 0.14) * scale;
-    const y = (i * 8.2 + 4.0) * scale;
-    b.box(parent, wood, 0, y, 0, 11 * s, 5.4 * scale, 11 * s, 'stone');
-    b.box(parent, glow, 0, y, 0, 11.4 * s, 2.2 * scale, 5.5 * s, 'glow');
-    b.box(parent, glow, 0, y, 0, 5.5 * s, 2.2 * scale, 11.4 * s, 'glow');
-    const eave = b.part(parent, 'cone', roof, 0, y + 4.0 * scale, 0, 11.8 * s, 3.6 * scale, 11.8 * s, 'roof');
+    const s = (1 - i * 0.135) * scale;
+    const y = (i * 8.0 + 5.6) * scale;
+    b.box(parent, timber, 0, y, 0, 10.6 * s, 5.0 * scale, 10.6 * s, 'wood');
+    b.box(parent, accentWood, 0, y + 2.3 * scale, 0, 11.4 * s, 0.8 * scale, 11.4 * s, 'wood');
+    // Warm recessed shoji temple window bands
+    b.box(parent, glow, 0, y - 0.1 * scale, 0, 10.9 * s, 1.8 * scale, 4.8 * s, 'glow');
+    b.box(parent, glow, 0, y - 0.1 * scale, 0, 4.8 * s, 1.8 * scale, 10.9 * s, 'glow');
+    // Broad flared dark-indigo Kyoto kawara eaves
+    b.box(parent, roof, 0, y + 3.0 * scale, 0, 15.8 * s, 0.75 * scale, 15.8 * s, 'roof');
+    const eave = b.part(parent, 'cone', roof, 0, y + 4.4 * scale, 0, 12.2 * s, 2.6 * scale, 12.2 * s, 'roof');
     eave.rotation.y = Math.PI / 4;
   }
-  b.part(parent, 'cylinder', '#8f7248', 0, (tiers * 8.2 + 9.0) * scale, 0, 0.55 * scale, 11 * scale, 0.55 * scale, 'stone');
+  // Ornate bronze sōrin spire
+  b.part(parent, 'cylinder', '#a47e48', 0, (tiers * 8.0 + 10.2) * scale, 0, 0.45 * scale, 11.5 * scale, 0.45 * scale, 'stone');
+}
+
+/** Harmonize cloned v5 North Threshold PBR materials slightly at mount time so zero photoreal seam remains. */
+function harmonizeNorthPilotClone(clone: THREE.Object3D) {
+  clone.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.castShadow = false;
+    o.receiveShadow = false;
+  });
+}
+
+/** Harmonize shrine-v3 architecture materials into deep twilight Kyoto warmth to match North Threshold seamlessly. */
+function tintShrineV3Clone(clone: THREE.Object3D) {
+  clone.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+    const mat = o.material as THREE.MeshToonMaterial;
+    if (mat && 'emissive' in mat && mat.emissive instanceof THREE.Color) {
+      const batch = (o.userData.batch as string) || '';
+      if (batch === 'Windows') return;
+      mat.emissive.set('#2c1c28');
+      mat.emissiveIntensity = 0.14;
+    }
+  });
 }
 
 /** Breathtaking Makoto Shinkai / Naruto Kyoto Golden-Hour Sunset Sky Dome (ZERO black void!). */
@@ -348,10 +651,9 @@ function shrineSky(b: WorldBuilder) {
       void main(){
         vec3 d=normalize(direction);
         float height=max(0.,d.y);
-        // Lush Golden-Hour Kyoto Sunset: molten amber-coral horizon -> sunset crimson-violet -> royal twilight indigo!
-        vec3 sunHorizon = vec3(0.84, 0.32, 0.16);
+        vec3 sunHorizon = vec3(0.84, 0.34, 0.18);
         vec3 sunMid     = vec3(0.36, 0.15, 0.34);
-        vec3 sunZenith  = vec3(0.08, 0.10, 0.26);
+        vec3 sunZenith  = vec3(0.08, 0.10, 0.25);
         vec3 baseSky = mix(sunHorizon, sunMid, smoothstep(0.0, 0.24, height));
         baseSky = mix(baseSky, sunZenith, smoothstep(0.20, 0.68, height));
 
@@ -360,14 +662,12 @@ function shrineSky(b: WorldBuilder) {
         vec3 ecSky = mix(eclipseHorizon, eclipseZenith, smoothstep(0.0, 0.55, height));
         vec3 c = mix(baseSky, ecSky, uEclipse);
 
-        // Warm glowing golden-peach sunset horizon glow band
         float horizon = exp(-abs(d.y) * 7.2);
         c += mix(vec3(0.42, 0.18, 0.08), vec3(0.36, 0.05, 0.02), uEclipse) * horizon;
 
-        // Backlit sunset-kissed anime cumulus cloud banks drifting across the sky!
         float swirlAng = atan(d.z, d.x) + uEclipse * (3.2 * (1.0 - height) + skyTime * 0.65);
         vec3 cloudPoint = vec3(cos(swirlAng), d.y * 1.45, sin(swirlAng)) * 3.8 + vec3(skyTime * 0.009, 0., skyTime * 0.005);
-        float cloud = noise(cloudPoint) * 0.58 + noise(cloudPoint * 2.3) * 0.28 + noise(cloudPoint * 4.8) * 0.14;
+        float cloud = noise(cloudPoint) * 0.64 + noise(cloudPoint * 2.4) * 0.36;
         float cover = smoothstep(0.38, 0.72, cloud) * smoothstep(-0.02, 0.24, d.y);
         float rimBand = smoothstep(0.40, 0.55, cloud) * (1.0 - smoothstep(0.55, 0.72, cloud)) * smoothstep(0.0, 0.30, d.y);
         vec3 cloudDark = mix(vec3(0.22, 0.13, 0.28), vec3(0.06, 0.01, 0.02), uEclipse);
@@ -375,7 +675,6 @@ function shrineSky(b: WorldBuilder) {
         c = mix(c, cloudDark, cover * 0.72);
         c += cloudRim * rimBand * (0.72 + uEclipse * 0.65);
 
-        // Luminous Golden Harvest Moon / Sunset Disk rising over the North-East Kyoto peaks!
         vec3 moonDir = normalize(vec3(0.32, 0.26, -0.91));
         float moonDist = length(d - moonDir);
         float disc = 1.0 - smoothstep(0.042, 0.052, moonDist);
@@ -384,7 +683,6 @@ function shrineSky(b: WorldBuilder) {
         c += vec3(1.0, 0.86, 0.54) * max(0., disc - eclipseCore * 0.90) * (1.0 - cover * 0.45)
            + mix(vec3(0.55, 0.26, 0.12), vec3(0.55, 0.08, 0.02), uEclipse) * corona;
 
-        // Crisp evening stars twinkling high in the indigo zenith
         vec3 starGrid = floor(d * 290.);
         float star = step(0.9972, hash(starGrid)) * pow(max(0., 1. - length(fract(d * 290.) - 0.5) * 2.), 5.);
         c += vec3(0.75, 0.80, 0.98) * star * smoothstep(0.22, 0.68, d.y) * (1. - cover * 0.8) * (1.0 - uEclipse * 0.7);
@@ -432,10 +730,10 @@ function shrineSky(b: WorldBuilder) {
 
 /**
  * Living Kyoto Courtyard Atmospheric Layer:
- *   A) Swirling 3D Autumn Momiji Maple Leaves (dense near perimeter, levitating during Fox Ult!)
- *   B) Swimming 3D Koi Fish orbiting gracefully inside moonlit perimeter shrine moat ponds (R = 119u)!
- *   C) Warm Tungsten Lantern Reflection Pools on wet Kyoto slate + dynamic Fox Ult crimson bounce!
- *   D) Twinkling Golden Spirit Fireflies / Embers drifting gently above courtyard!
+ *   A) Swirling 3D Autumn Momiji Maple Leaves (levitating during Fox Ult!)
+ *   B) Swimming 3D Koi Fish orbiting gracefully inside moonlit perimeter shrine moat ponds
+ *   C) Soft Warm Tungsten Lantern Reflection Pools on perimeter slate
+ *   D) Twinkling Golden Spirit Fireflies / Embers drifting gently above courtyard
  */
 export function shrineWeather(b: WorldBuilder) {
   const mobile = b.profile === 'mobile';
@@ -482,7 +780,7 @@ export function shrineWeather(b: WorldBuilder) {
     fragmentShader: `varying float vGlow; varying float vPhase;
       void main() {
         float d = length(gl_PointCoord - vec2(0.5));
-        float alpha = (1.0 - smoothstep(0.12, 0.5, d)) * vGlow * 0.78;
+        float alpha = (1.0 - smoothstep(0.12, 0.5, d)) * vGlow * 0.72;
         if (alpha < 0.01) discard;
         vec3 col = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.92, 0.52), fract(vPhase * 1.7));
         gl_FragColor = vec4(col, alpha);
@@ -493,26 +791,26 @@ export function shrineWeather(b: WorldBuilder) {
   embers.frustumCulled = true;
   b.group.add(embers);
 
-  // Rich 3D Drifting Autumn Momiji Maple Leaf Cards (fluttering organically!)
-  const leafCount = mobile ? 34 : 78;
+  // Rich 3D Drifting Autumn Momiji Maple Leaf Cards
+  const leafCount = mobile ? 28 : 64;
   const leafShape = new THREE.Shape();
-  leafShape.moveTo(0, 0.50);
-  leafShape.lineTo(0.26, 0.16);
-  leafShape.lineTo(0.50, 0.08);
-  leafShape.lineTo(0.18, -0.15);
-  leafShape.lineTo(0.24, -0.46);
-  leafShape.lineTo(0, -0.28);
-  leafShape.lineTo(-0.24, -0.46);
-  leafShape.lineTo(-0.18, -0.15);
-  leafShape.lineTo(-0.50, 0.08);
-  leafShape.lineTo(-0.26, 0.16);
+  leafShape.moveTo(0, 0.48);
+  leafShape.lineTo(0.24, 0.15);
+  leafShape.lineTo(0.46, 0.07);
+  leafShape.lineTo(0.16, -0.14);
+  leafShape.lineTo(0.22, -0.42);
+  leafShape.lineTo(0, -0.26);
+  leafShape.lineTo(-0.22, -0.42);
+  leafShape.lineTo(-0.16, -0.14);
+  leafShape.lineTo(-0.46, 0.07);
+  leafShape.lineTo(-0.24, 0.15);
   leafShape.closePath();
   const leafGeo = b.geo(new THREE.ShapeGeometry(leafShape, 1));
   const leafMat = b.material(new THREE.MeshBasicMaterial({
     color: '#ffffff',
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.85,
     depthWrite: false,
   }));
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
@@ -520,15 +818,15 @@ export function shrineWeather(b: WorldBuilder) {
   leaves.frustumCulled = true;
   leaves.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 8, 0), RADIUS + 28);
   leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  const leafColors = ['#e03220', '#f45e22', '#f7a428', '#bf221c'];
+  const leafColors = ['#d83422', '#eb5c22', '#f29e2a', '#b6221c'];
   for (let i = 0; i < leafCount; i++) {
     leaves.setColorAt(i, new THREE.Color(leafColors[i % leafColors.length]));
   }
   b.group.add(leaves);
 
-  // Living 3D Koi Fish swimming gently in the moonlit perimeter shrine moat (R = 119.5u, outside playable R = 115!)
-  const koiCount = mobile ? 8 : 16;
-  const koiGeo = b.geo(new THREE.ConeGeometry(0.45, 2.3, 6));
+  // Living 3D Koi Fish swimming gently in the moonlit perimeter shrine moat
+  const koiCount = mobile ? 8 : 14;
+  const koiGeo = b.geo(new THREE.ConeGeometry(0.42, 2.2, 6));
   koiGeo.rotateX(Math.PI / 2);
   const koiMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
   const koi = new THREE.InstancedMesh(koiGeo, koiMat, koiCount);
@@ -592,9 +890,9 @@ export function shrineWeather(b: WorldBuilder) {
   };
   updateLiving(0, true, 0, 0, 0, 0);
 
-  // Warm Tungsten Lantern Reflection Pools on wet perimeter slate!
-  const shape = b.geo(new THREE.CircleGeometry(1, mobile ? 14 : 22));
-  const poolOpacity = { value: 0.28 };
+  // Restrained Warm Tungsten Lantern Reflection Pools on perimeter slate
+  const shape = b.geo(new THREE.CircleGeometry(1, mobile ? 12 : 16));
+  const poolOpacity = { value: 0.20 };
   const sheen = b.material(new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -613,20 +911,20 @@ export function shrineWeather(b: WorldBuilder) {
     const r = RADIUS - 7;
     dummy.position.set(Math.cos(a) * r, -0.44, Math.sin(a) * r);
     dummy.rotation.set(-Math.PI / 2, 0, a);
-    dummy.scale.set(18, 18, 1);
+    dummy.scale.set(15, 15, 1);
     dummy.updateMatrix();
     pools.setMatrixAt(i, dummy.matrix);
-    pools.setColorAt(i, new THREE.Color('#ffa244'));
+    pools.setColorAt(i, new THREE.Color('#ff9a3c'));
   }
   for (let i = 0; i < 4; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 2;
-    const r = RADIUS - 11;
+    const r = RADIUS - 10;
     dummy.position.set(Math.cos(a) * r, -0.44, Math.sin(a) * r);
     dummy.rotation.set(-Math.PI / 2, 0, a);
-    dummy.scale.set(i === 0 ? 24 : 14, i === 0 ? 16 : 14, 1);
+    dummy.scale.set(i === 0 ? 20 : 12, i === 0 ? 14 : 12, 1);
     dummy.updateMatrix();
     pools.setMatrixAt(8 + i, dummy.matrix);
-    pools.setColorAt(8 + i, new THREE.Color(i === 0 ? '#ff8b3d' : '#f5a956'));
+    pools.setColorAt(8 + i, new THREE.Color(i === 0 ? '#ff8a3a' : '#f0a050'));
   }
   pools.computeBoundingSphere();
   b.group.add(pools);
@@ -653,108 +951,63 @@ export function shrineWeather(b: WorldBuilder) {
       } else if (ut >= NUKE_BLAST) {
         const age = ut - NUKE_BLAST;
         blastWave = Math.max(0, 1.0 - age / 1.8);
-        poolOpacity.value = 0.28 + blastWave * 0.45;
+        poolOpacity.value = 0.20 + blastWave * 0.42;
         bx = foxUlt.impact.x;
         bz = foxUlt.impact.z;
       } else {
-        poolOpacity.value = 0.28 + Math.sin(t * 24) * 0.05;
+        poolOpacity.value = 0.20 + Math.sin(t * 24) * 0.04;
       }
     } else {
-      poolOpacity.value = 0.28;
+      poolOpacity.value = 0.20;
     }
     levitate.value = ultLift;
     updateLiving(t, f.reducedMotion, blastWave, bx, bz, ultLift);
   };
 }
 
-export function shrine(b: WorldBuilder) {
-  const mobile = b.profile === 'mobile';
-
-  // 1. Lush Golden-Hour Kyoto Mountain Sanctuary Grounds (R = 127..700 — ZERO black empty void!)
-  const hillMat = b.material(new THREE.ShaderMaterial({
-    uniforms: {},
-    vertexShader: `
-      varying vec2 vW;
-      void main() {
-        vec4 lp = vec4(position, 1.0);
-        #ifdef USE_INSTANCING
-          lp = instanceMatrix * lp;
-        #endif
-        vec4 wp = modelMatrix * lp;
-        vW = wp.xz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      varying vec2 vW;
-      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float n2(vec2 p) {
-        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      void main() {
-        float r = length(vW);
-        float a = atan(vW.y, vW.x);
-        float patchN = n2(vW * 0.032) * 0.65 + n2(vW * 0.095) * 0.35;
-        // Rich Kyoto temple moss terrace + warm fallen autumn maple leaf beds + pale stone garden walkway!
-        vec3 mossGreen = vec3(0.11, 0.22, 0.13);
-        vec3 forestDeep = vec3(0.09, 0.15, 0.14);
-        vec3 autumnCarpet = vec3(0.46, 0.18, 0.11);
-        vec3 stoneWalk = vec3(0.24, 0.22, 0.28);
-
-        vec3 col = mix(forestDeep, mossGreen, smoothstep(0.30, 0.72, patchN));
-        float leafPatch = smoothstep(0.56, 0.80, n2(vW * 0.055 + vec2(8.2, 3.1)));
-        col = mix(col, autumnCarpet, leafPatch * 0.62);
-
-        // Outer sanctuary stone walkway ring immediately outside the Koi moat (R = 126..140)
-        float walkRing = smoothstep(125.0, 127.5, r) * (1.0 - smoothstep(138.0, 143.0, r));
-        float walkPave = smoothstep(0.12, 0.24, abs(fract(a * 24.0 / 6.2831853) - 0.5));
-        col = mix(col, stoneWalk * (0.82 + 0.18 * walkPave), walkRing * 0.82);
-
-        // Warm golden lantern spill pools ringing the walkway every 15 degrees
-        float lAng = mod(a + 3.14159265, 0.261799) - 0.1309;
-        float lDist = length(vec2(r - 133.0, lAng * 133.0));
-        col += vec3(0.72, 0.36, 0.12) * exp(-lDist * 0.12) * 0.52;
-
-        // Warm atmospheric sunset-violet valley mist blending seamlessly into the mountain horizon!
-        float valleyMist = smoothstep(185.0, 420.0, r);
-        vec3 mistCol = mix(vec3(0.32, 0.18, 0.30), vec3(0.58, 0.28, 0.22), 0.45 + 0.35 * sin(a - 0.6));
-        col = mix(col, mistCol, valleyMist * 0.82);
-
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  }));
-  const outsideRing = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 11.2, 680, mobile ? 48 : 80)), hillMat);
-  outsideRing.name = 'shrine-kyoto-hillside';
-  outsideRing.rotation.x = -Math.PI / 2;
-  outsideRing.position.y = -0.74;
-  b.group.add(outsideRing);
-
-  // 1b. 360-Degree Layered Kyoto Sunset Mountain Range Silhouette encircling the horizon (ZERO void!)
-  const mtGeo = b.geo(new THREE.CylinderGeometry(330, 350, 96, mobile ? 48 : 84, 6, true));
-  const mtPos = mtGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < mtPos.count; i++) {
-    const x = mtPos.getX(i);
-    const y = mtPos.getY(i);
-    const z = mtPos.getZ(i);
+/** Build a smooth multi-harmonic atmospheric Kyoto mountain ridge cylinder (NO crude jagged triangles!). */
+function createMountainRidge(
+  b: WorldBuilder,
+  name: string,
+  radius: number,
+  height: number,
+  seed: number,
+  baseHex: string,
+  peakHex: string,
+  rimStrength: number,
+  mobile: boolean,
+) {
+  const segs = mobile ? 56 : 96;
+  const geo = b.geo(new THREE.CylinderGeometry(radius, radius + 18, height, segs, 4, true));
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
     const ang = Math.atan2(z, x);
-    const topFrac = Math.max(0, (y + 48) / 96);
+    const topFrac = Math.max(0, (y + height * 0.5) / height);
+    // Smooth organic layered Japanese mountain undulations (gentle broad peaks, zero sawtooth zigzags)
     const ridge =
-      Math.sin(ang * 5.0 + 0.4) * 22
-      + Math.cos(ang * 11.0 - 1.2) * 12
-      + Math.sin(ang * 19.0 + 2.1) * 6;
-    mtPos.setY(i, -6 + topFrac * (68 + ridge));
+      Math.sin(ang * 3.0 + seed) * (height * 0.24)
+      + Math.cos(ang * 7.0 - seed * 1.4) * (height * 0.13)
+      + Math.sin(ang * 13.0 + seed * 2.1) * (height * 0.055)
+      + Math.cos(ang * 5.0 + seed * 0.7) * (height * 0.09);
+    const smoothProfile = Math.pow(topFrac, 0.92);
+    pos.setY(i, -8 + smoothProfile * (height * 0.72 + ridge));
   }
-  mtGeo.computeVertexNormals();
-  const mtMat = b.material(new THREE.ShaderMaterial({
+  geo.computeVertexNormals();
+  const baseC = new THREE.Color(baseHex);
+  const peakC = new THREE.Color(peakHex);
+  const mat = b.material(new THREE.ShaderMaterial({
     side: THREE.BackSide,
     transparent: true,
     depthWrite: false,
     fog: false,
-    uniforms: {},
+    uniforms: {
+      uBase: { value: baseC },
+      uPeak: { value: peakC },
+      uRimStrength: { value: rimStrength },
+    },
     vertexShader: `
       varying vec2 vUv;
       varying vec3 vWorld;
@@ -770,29 +1023,60 @@ export function shrine(b: WorldBuilder) {
       }
     `,
     fragmentShader: `
+      uniform vec3 uBase;
+      uniform vec3 uPeak;
+      uniform float uRimStrength;
       varying vec2 vUv;
       varying vec3 vWorld;
       void main() {
         float h = clamp(vUv.y, 0.0, 1.0);
         float a = atan(vWorld.z, vWorld.x);
-        float sunSide = 0.5 + 0.5 * cos(a + 1.2);
-        vec3 baseMist = mix(vec3(0.36, 0.20, 0.34), vec3(0.68, 0.34, 0.22), sunSide * 0.65);
-        vec3 peakCol  = mix(vec3(0.14, 0.12, 0.26), vec3(0.32, 0.18, 0.28), sunSide * 0.55);
-        vec3 col = mix(baseMist, peakCol, smoothstep(0.05, 0.85, h));
-        // Warm golden sunset rim lighting kissing the Kyoto mountain ridge!
-        float rim = smoothstep(0.84, 0.99, h);
-        col += vec3(0.92, 0.44, 0.20) * rim * (0.45 + 0.55 * sunSide);
-        float alpha = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.985, 1.0, h));
-        gl_FragColor = vec4(col, alpha * 0.96);
+        float sunSide = 0.5 + 0.5 * cos(a + 1.15);
+        vec3 baseMist = mix(uBase, vec3(0.62, 0.30, 0.24), sunSide * 0.42);
+        vec3 peakCol  = mix(uPeak, vec3(0.30, 0.18, 0.28), sunSide * 0.40);
+        vec3 col = mix(baseMist, peakCol, smoothstep(0.06, 0.84, h));
+        float rim = smoothstep(0.86, 0.99, h);
+        col += vec3(0.95, 0.48, 0.22) * rim * uRimStrength * (0.45 + 0.55 * sunSide);
+        float alpha = smoothstep(0.0, 0.10, h) * (1.0 - smoothstep(0.985, 1.0, h));
+        gl_FragColor = vec4(col, alpha * 0.94);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   }));
-  const mountainRing = new THREE.Mesh(mtGeo, mtMat);
-  mountainRing.name = 'shrine-kyoto-mountains';
-  b.group.add(mountainRing);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  b.group.add(mesh);
+  return mesh;
+}
 
+export function shrine(b: WorldBuilder) {
+  const mobile = b.profile === 'mobile';
+
+  // 1. Pre-Baked Kyoto Mountain Sanctuary Grounds (R = 126..680 — ZERO per-pixel noise, ZERO void!)
+  const hillTex = b.texture(createKyotoHillsideTexture(mobile));
+  const hillMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', map: hillTex }));
+  const outsideGeo = b.geo(new THREE.RingGeometry(RADIUS + 11.2, 680, mobile ? 48 : 72));
+  // Planar top-down UVs spanning [-680..680] -> [0..1] so walkway & moss align radially!
+  {
+    const p = outsideGeo.attributes.position as THREE.BufferAttribute;
+    const uv = outsideGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      uv.setXY(i, 0.5 + p.getX(i) / (680 * 2), 0.5 - p.getY(i) / (680 * 2));
+    }
+    uv.needsUpdate = true;
+  }
+  const outsideRing = new THREE.Mesh(outsideGeo, hillMat);
+  outsideRing.name = 'shrine-kyoto-hillside';
+  outsideRing.rotation.x = -Math.PI / 2;
+  outsideRing.position.y = -0.74;
+  b.group.add(outsideRing);
+
+  // 1b. Two Layered Atmospheric Kyoto Sunset Mountain Ridges (replaces single crude zigzag wall!)
+  createMountainRidge(b, 'shrine-kyoto-mountains-mid', 278, 72, 0.6, '#362135', '#1b162d', 0.35, mobile);
+  createMountainRidge(b, 'shrine-kyoto-mountains', 370, 112, 2.3, '#462638', '#151329', 0.68, mobile);
+
+  // 1c. Tranquil Twilight Koi Moat Water (lightweight subtle shimmer — no harsh grey-blue stripes!)
   const moatTime = { value: 0 };
   const moatMat = b.material(new THREE.ShaderMaterial({
     uniforms: { uTime: moatTime },
@@ -812,58 +1096,66 @@ export function shrine(b: WorldBuilder) {
       void main() {
         float r = length(vW);
         float a = atan(vW.y, vW.x);
-        float rip = sin(r * 2.4 - uTime * 2.1 + sin(a * 12.0) * 1.4) * 0.5 + 0.5;
-        float spec = pow(rip, 3.5) * 0.34;
-        // Luminous sunset-reflecting emerald-indigo Koi moat water!
-        vec3 deep = vec3(0.055, 0.115, 0.185);
-        vec3 sunsetRefl = vec3(0.68, 0.34, 0.24);
-        vec3 col = mix(deep, sunsetRefl, rip * 0.24 + spec * 0.65);
-        col += vec3(0.55, 0.26, 0.10) * smoothstep(118.0, 126.5, r) * 0.42;
+        float w1 = sin(r * 1.15 - uTime * 1.4 + sin(a * 9.0) * 1.1);
+        float w2 = cos(r * 0.65 + uTime * 0.9 - a * 14.0);
+        float rip = (w1 * 0.6 + w2 * 0.4) * 0.5 + 0.5;
+        float glint = pow(rip, 4.5) * 0.28;
+        vec3 deep = vec3(0.048, 0.082, 0.145);
+        vec3 duskRefl = vec3(0.32, 0.18, 0.26);
+        vec3 amberGlint = vec3(0.86, 0.46, 0.20);
+        vec3 col = mix(deep, duskRefl, rip * 0.32);
+        col += amberGlint * glint;
+        // Soft warm bank reflection near outer stone wall
+        col += vec3(0.38, 0.18, 0.09) * smoothstep(120.5, 126.8, r) * 0.36;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   }));
-  const moatMesh = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 0.1, RADIUS + 12.0, mobile ? 48 : 80)), moatMat);
+  const moatMesh = new THREE.Mesh(b.geo(new THREE.RingGeometry(RADIUS + 0.1, RADIUS + 12.0, mobile ? 48 : 72)), moatMat);
   moatMesh.name = 'shrine-koi-moat';
   moatMesh.rotation.x = -Math.PI / 2;
   moatMesh.position.y = -0.64;
   b.group.add(moatMesh);
 
-  // 2. INFINITE-RESOLUTION Procedural Analytical Wet Kyoto Slate Flagstone Floor (ZERO BLUR!)
-  const floorShader = createKyotoFlagstoneMaterial(b);
+  // 2. FAST Pre-Baked High-Res Kyoto Dusk-Basalt Courtyard Floor (1 texture fetch/pixel — crushes GPU bottleneck!)
+  const flagstoneTex = b.texture(createKyotoFlagstoneTexture(mobile));
+  const floorMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', map: flagstoneTex }));
+  attachRubberStreet(floorMat, b.cartoon);
   const floorGrp = new THREE.Group();
   floorGrp.name = 'shrine-kyoto-courtyard-floor-group';
-  const floorMesh = new THREE.Mesh(b.geo(new THREE.CircleGeometry(RADIUS + 0.5, mobile ? 48 : 80)), floorShader.mat);
+  const floorGeo = b.geo(rubberDisk(RADIUS + 0.5, mobile));
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.name = 'shrine-kyoto-courtyard-floor';
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = -0.49;
   floorGrp.add(floorMesh);
   b.group.add(floorGrp);
 
+  const floorBaseColor = new THREE.Color('#ffffff');
+  const floorFlashColor = new THREE.Color('#ffcca0');
   b.moving(floorGrp, f => {
     const t = f.reducedMotion ? 0 : f.time;
-    floorShader.uTime.value = t;
     moatTime.value = t;
     const ut = f.ultimate?.time ?? 0;
-    floorShader.uFlash.value = f.ultimate && !f.reducedMotion && ut >= NUKE_BLAST
+    const flash = f.ultimate && !f.reducedMotion && ut >= NUKE_BLAST
       ? Math.max(0, 1 - (ut - NUKE_BLAST) / 1.4)
       : 0;
+    floorMat.color.copy(floorBaseColor).lerp(floorFlashColor, flash * 0.36);
   });
 
-  // 3. Dedicated ULTRA-SHARP 3D Inset Bronze Kitsune-Lotus Sanctuary Medallion (R = 14.8u ONLY!)
+  // 3. Dedicated Sharp 3D Inset Bronze Kitsune-Lotus Sanctuary Medallion (R = 14.8u)
   const medTex = b.texture(createSacredMedallionTexture(mobile));
   const medMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', map: medTex }));
-  const medMesh = new THREE.Mesh(b.geo(new THREE.CircleGeometry(14.8, mobile ? 40 : 64)), medMat);
+  const medMesh = new THREE.Mesh(b.geo(new THREE.CircleGeometry(14.8, mobile ? 36 : 56)), medMat);
   medMesh.name = 'shrine-central-medallion';
   medMesh.rotation.x = -Math.PI / 2;
   medMesh.position.y = -0.475;
   b.group.add(medMesh);
 
-  // Crisp subtle 3D bronze collar rings framing the medallion flush on the slate
-  const bronzeRimMat = b.material(new THREE.MeshToonMaterial({ color: '#a8804a' }));
-  for (const [rad, tube] of [[14.85, 0.22], [11.2, 0.14]] as const) {
-    const ring = new THREE.Mesh(b.geo(new THREE.TorusGeometry(rad, tube, 6, mobile ? 36 : 64)), bronzeRimMat);
+  const bronzeRimMat = b.material(new THREE.MeshToonMaterial({ color: '#9c7642' }));
+  for (const [rad, tube] of [[14.85, 0.20], [11.2, 0.13]] as const) {
+    const ring = new THREE.Mesh(b.geo(new THREE.TorusGeometry(rad, tube, 6, mobile ? 32 : 52)), bronzeRimMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -0.46;
     b.group.add(ring);
@@ -891,7 +1183,7 @@ export function shrine(b: WorldBuilder) {
         float r = length(p);
         float band = smoothstep(0.62, 0.78, r) * smoothstep(1.0, 0.80, r);
         float wisp = 0.65 + 0.35 * sin(atan(p.y, p.x) * 7.0 + r * 10.0);
-        gl_FragColor = vec4(0.24, 0.28, 0.44, band * wisp * 0.24);
+        gl_FragColor = vec4(0.32, 0.24, 0.38, band * wisp * 0.22);
       }`,
   }));
   const mistMesh = new THREE.Mesh(b.geo(new THREE.PlaneGeometry((RADIUS + 64) * 2, (RADIUS + 64) * 2)), mistMat);
@@ -900,7 +1192,7 @@ export function shrine(b: WorldBuilder) {
   mistMesh.position.y = 0.65;
   b.group.add(mistMesh);
 
-  // 5. Volumetric Slanted Twilight Moonbeams descending softly near North Torii & Haiden
+  // 5. Subtle Golden-Twilight Sunbeams descending near North Torii & Haiden
   if (!mobile) {
     const beamMat = b.material(new THREE.ShaderMaterial({
       transparent: true,
@@ -923,10 +1215,10 @@ export function shrine(b: WorldBuilder) {
         void main() {
           float hFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
           float sFade = sin(vUv.x * 3.14159265);
-          gl_FragColor = vec4(0.55, 0.68, 0.96, hFade * sFade * sFade * 0.085);
+          gl_FragColor = vec4(0.92, 0.64, 0.44, hFade * sFade * sFade * 0.065);
         }`,
     }));
-    const beamGeo = b.geo(new THREE.CylinderGeometry(3.8, 12.5, 52, 16, 1, true));
+    const beamGeo = b.geo(new THREE.CylinderGeometry(3.8, 12.5, 52, 12, 1, true));
     for (const [bx, bz, tilt] of [[0, -(RADIUS + 18), 0.26], [88, -88, 0.24], [-86, -86, 0.28]] as const) {
       const bm = new THREE.Mesh(beamGeo, beamMat);
       bm.position.set(bx, 24, bz);
@@ -955,7 +1247,7 @@ export function shrine(b: WorldBuilder) {
   const wallProto = pilotAssets.shrinePart(b.profile, 'Shrine_Wall');
   const mapleProto = pilotAssets.shrinePart(b.profile, 'Shrine_Maple');
 
-  // A. HERO NORTH MYOJIN TORII GATE + REPRESENTATIVE V5 HYBRID PBR PILOT SECTION
+  // A. HERO NORTH MYOJIN TORII GATE + HARMONIZED & OPTIMIZED V5 NORTH THRESHOLD (ZERO PointLight overhead!)
   {
     const g = b.landmark('shrine-torii-0', 0, -(RADIUS + 19), 0);
     clusters[quadrantFor(-Math.PI / 2)].add(g);
@@ -965,55 +1257,51 @@ export function shrine(b: WorldBuilder) {
     const v5Lantern = pilotV5Assets.shrinePart('Pilot_StoneLantern');
     const v5Shrine = pilotV5Assets.shrinePart('Pilot_ShrineSection');
     if (v5Torii && v5Stone && v5Maple && v5Lantern && v5Shrine) {
-      // Representative v5 Hybrid Asset-Production Pilot Showcase (North Threshold ONLY)
-      // Placed cleanly outside playable arena radius (r >= RADIUS + 5.5) with uniform metric scale (2.15x)!
       g.userData.pilotBuilding = 'shrine-v5-hybrid-pbr';
       const S = 2.15;
 
       const stoneInst = v5Stone.clone(true);
       stoneInst.scale.setScalar(S);
-      // Center terrace behind torii threshold so front granite steps sit at r ≈ RADIUS + 7.5 (zero playable intrusion!)
       stoneInst.position.set(0, -0.52, -3.5);
+      harmonizeNorthPilotClone(stoneInst);
       g.add(stoneInst);
 
       const toriiInst = v5Torii.clone(true);
       toriiInst.scale.setScalar(S * 1.08);
       toriiInst.position.set(0, 0.25, -4.5);
+      harmonizeNorthPilotClone(toriiInst);
       g.add(toriiInst);
 
       const shrineInst = v5Shrine.clone(true);
       shrineInst.scale.setScalar(S * 1.12);
       shrineInst.position.set(11.2, -0.48, -14.5);
       shrineInst.rotation.y = -0.34;
+      harmonizeNorthPilotClone(shrineInst);
       g.add(shrineInst);
 
-      // Primary Hero Japanese Maple Tree (Poly Haven CC0 gnarled trunk + ambientCG CC0 Momiji leaf cards)
       const mapleLeft = v5Maple.clone(true);
       mapleLeft.scale.setScalar(S * 1.18);
       mapleLeft.position.set(-12.4, -0.20, -5.8);
       mapleLeft.rotation.y = 0.42;
+      harmonizeNorthPilotClone(mapleLeft);
       g.add(mapleLeft);
 
-      // Flanking Carved Mossy Kyoto Granite Stone Lanterns (M3-org CC0 + warm tungsten core)
       for (const [lx, lz, rot] of [[-7.6, 3.6, 0.25], [7.6, 3.6, -0.25]] as const) {
         const lanInst = v5Lantern.clone(true);
         lanInst.scale.setScalar(S);
         lanInst.position.set(lx, 0.24, lz);
         lanInst.rotation.y = rot;
+        harmonizeNorthPilotClone(lanInst);
         g.add(lanInst);
       }
 
-      // Warm Kyoto twilight accent light illuminating the North Threshold PBR normal maps & wet flagstones
-      if (!mobile) {
-        const warmKey = new THREE.PointLight('#ff9f4a', 145, 58, 1.5);
-        warmKey.position.set(0, 7.8, 3.2);
-        g.add(warmKey);
-      }
+      // Dynamic desktop PointLight removed: warm dusk self-bounce is baked into the harmonized GLB + courtyard floor!
       b.shadow(g, 0, -4.5, 16, 11);
     } else if (toriiProto) {
       g.userData.pilotBuilding = 'shrine-v3';
       const inst = b.imported(toriiProto, g);
       inst.scale.setScalar(1.42);
+      tintShrineV3Clone(inst);
       b.shadow(g, 0, 0, 14, 5.5);
     } else {
       buildTorii(b, g, 1.25, TORII_GLYPHS[0]);
@@ -1028,6 +1316,7 @@ export function shrine(b: WorldBuilder) {
       g.userData.pilotBuilding = 'shrine-v3';
       const inst = b.imported(toriiProto, g);
       inst.scale.setScalar(1.18);
+      tintShrineV3Clone(inst);
       b.shadow(g, 0, 0, 12, 4.5);
     } else {
       buildTorii(b, g, 1.05, TORII_GLYPHS[i]);
@@ -1043,6 +1332,7 @@ export function shrine(b: WorldBuilder) {
     clusters[quadrantFor(a)].add(haiden);
     const inst = b.imported(haidenProto, haiden);
     inst.scale.setScalar(1.26);
+    tintShrineV3Clone(inst);
     b.shadow(haiden, 0, 0, 18, 12);
   }
 
@@ -1055,6 +1345,7 @@ export function shrine(b: WorldBuilder) {
     clusters[quadrantFor(a)].add(chozuya);
     const inst = b.imported(chozuyaProto, chozuya);
     inst.scale.setScalar(1.28);
+    tintShrineV3Clone(inst);
     b.shadow(chozuya, 0, 0, 7, 6);
   }
 
@@ -1067,6 +1358,7 @@ export function shrine(b: WorldBuilder) {
     if (lanternProto) {
       const inst = b.imported(lanternProto, g);
       inst.scale.setScalar(1.30);
+      tintShrineV3Clone(inst);
       b.shadow(g, 0, 0, 2.4, 2.4);
     } else {
       buildLantern(b, g, 1.1);
@@ -1084,6 +1376,7 @@ export function shrine(b: WorldBuilder) {
       clusters[quadrantFor(a)].add(g);
       const inst = b.imported(wallProto, g);
       inst.scale.set(1.15, 1.15, 1.05);
+      tintShrineV3Clone(inst);
     }
   }
 
@@ -1098,29 +1391,24 @@ export function shrine(b: WorldBuilder) {
       const inst = b.imported(mapleProto, g);
       const s = 1.22 + (i % 3) * 0.16;
       inst.scale.setScalar(s);
+      tintShrineV3Clone(inst);
       b.shadow(g, 0, 0, 6 * s, 6 * s);
     } else {
       const s = 1.5 + (i % 3) * 0.4;
-      b.part(g, 'cylinder', '#332624', 0, 5.2 * s, 0, 0.65 * s, 10.5 * s, 0.65 * s, 'wood');
-      b.part(g, 'ball', '#c82c22', 0, 10.5 * s, 0, 4.4 * s, 2.2 * s, 4.2 * s, 'foliage');
-      b.part(g, 'ball', '#e85a24', 1.4 * s, 12.2 * s, -0.8 * s, 3.2 * s, 1.7 * s, 3.0 * s, 'foliage');
+      b.part(g, 'cylinder', '#332424', 0, 5.2 * s, 0, 0.65 * s, 10.5 * s, 0.65 * s, 'wood');
+      b.part(g, 'ball', '#be2e24', 0, 10.5 * s, 0, 4.4 * s, 2.2 * s, 4.2 * s, 'foliage');
+      b.part(g, 'ball', '#df5a24', 1.4 * s, 12.2 * s, -0.8 * s, 3.2 * s, 1.7 * s, 3.0 * s, 'foliage');
       b.shadow(g, 0, 0, 5 * s, 5 * s);
     }
   }
 
-  // G. DENSE 360-DEGREE SCULPTED MULTI-TIER JAPANESE MAPLE & KYOTO CEDAR FOREST RING + CHŌCHIN FESTIVAL LANTERN WALKWAY
-  const forestCount = mobile ? 24 : 44;
-  const trunkGeo = b.geo(new THREE.CylinderGeometry(0.42, 0.78, 12.0, 6));
-  trunkGeo.translate(0, 6.0, 0);
-  // Sculpted 3-tier Japanese Momiji / Pagoda Pine foliage silhouette (NO toy lollipop spheres!)
-  const tier1 = new THREE.ConeGeometry(6.8, 3.8, 7); tier1.translate(0, 9.6, 0);
-  const tier2 = new THREE.ConeGeometry(5.6, 3.4, 7); tier2.translate(0.9, 12.6, -0.5);
-  const tier3 = new THREE.ConeGeometry(4.0, 2.8, 7); tier3.translate(-0.7, 15.2, 0.6);
-  const mergedCanopy = mergeGeometries([tier1, tier2, tier3], false)!;
-  tier1.dispose(); tier2.dispose(); tier3.dispose();
-  const canopyGeo = b.geo(mergedCanopy);
-  const forestTrunkMat = b.material(new THREE.MeshToonMaterial({ color: '#3b2824' }));
-  const forestCanopyMat = b.material(new THREE.MeshToonMaterial({ color: '#ffffff' }));
+  // G. LUSH 360-DEGREE STYLIZED KYOTO MOMIJI & CEDAR CLOUD-CANOPY FOREST RING (ZERO N64 stacked cones!)
+  const forestCount = mobile ? 22 : 40;
+  const trunkGeo = b.geo(new THREE.CylinderGeometry(0.45, 0.88, 10.8, 6));
+  trunkGeo.translate(0, 5.4, 0);
+  const canopyGeo = b.geo(buildKyotoCanopyGeometry());
+  const forestTrunkMat = b.material(new THREE.MeshToonMaterial({ color: '#342324' }));
+  const forestCanopyMat = b.material(new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true }));
   const forestTrunks = new THREE.InstancedMesh(trunkGeo, forestTrunkMat, forestCount);
   const forestCanopies = new THREE.InstancedMesh(canopyGeo, forestCanopyMat, forestCount);
   forestTrunks.name = 'shrine-forest-trunks';
@@ -1128,16 +1416,15 @@ export function shrine(b: WorldBuilder) {
   forestTrunks.frustumCulled = forestCanopies.frustumCulled = true;
   forestTrunks.boundingSphere = forestCanopies.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), RADIUS + 135);
   const fDummy = new THREE.Object3D();
-  const autumnColors = ['#d43222', '#eb5c24', '#f29a28', '#224634', '#be2424', '#2c543a'];
+  const autumnColors = ['#c43026', '#df5b26', '#e68c2e', '#1e3e34', '#a82628', '#2a4c3e', '#d64830'];
   for (let i = 0; i < forestCount; i++) {
     const a = (i / forestCount) * Math.PI * 2 + (i % 2) * 0.04;
-    // Keep cardinal North/East/South/West Torii approaches open while filling the entire surrounding hillside!
     const nearCardinal = Math.abs(Math.sin(a * 2)) < 0.16;
     const r = RADIUS + (nearCardinal ? 54 : 38) + (i % 4) * 16 + ((i * 7) % 13);
     const s = 1.15 + (i % 4) * 0.34;
     fDummy.position.set(Math.cos(a) * r, -0.7, Math.sin(a) * r);
     fDummy.rotation.set(0, a * 2.1 + i, 0);
-    fDummy.scale.set(s, s * (0.92 + (i % 3) * 0.22), s);
+    fDummy.scale.set(s, s * (0.94 + (i % 3) * 0.18), s);
     fDummy.updateMatrix();
     forestTrunks.setMatrixAt(i, fDummy.matrix);
     forestCanopies.setMatrixAt(i, fDummy.matrix);
@@ -1145,37 +1432,46 @@ export function shrine(b: WorldBuilder) {
   }
   b.group.add(forestTrunks, forestCanopies);
 
-  // 24 Glowing Vermilion-Gold Festival Chōchin Lanterns + 16 Floating Moat Water Lanterns (Tōrō Nagashi)
-  const chochinCount = mobile ? 16 : 24;
-  const chochinGeo = b.geo(new THREE.SphereGeometry(1.15, 8, 6));
-  chochinGeo.scale(0.82, 1.35, 0.82);
-  const chochinMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffae52' }));
-  const chochins = new THREE.InstancedMesh(chochinGeo, chochinMat, chochinCount + 16);
+  // G2. Mounted Walkway Chōchin Lantern Posts + Floating Tōrō Nagashi Water Lanterns (replaces floating orange ovals!)
+  const chochinCount = mobile ? 14 : 20;
+  const chochinGeo = b.geo(buildWalkwayChochinGeometry());
+  const chochinMat = b.material(new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true }));
+  const chochins = new THREE.InstancedMesh(chochinGeo, chochinMat, chochinCount);
   chochins.name = 'shrine-festival-lanterns';
   chochins.frustumCulled = true;
-  chochins.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), RADIUS + 32);
+  chochins.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 5, 0), RADIUS + 32);
   for (let i = 0; i < chochinCount; i++) {
     const a = ((i + 0.5) / chochinCount) * Math.PI * 2;
     const r = RADIUS + 16.5;
-    fDummy.position.set(Math.cos(a) * r, 5.2, Math.sin(a) * r);
-    fDummy.rotation.set(0, a, 0);
+    fDummy.position.set(Math.cos(a) * r, -0.68, Math.sin(a) * r);
+    fDummy.rotation.set(0, -a + Math.PI, 0);
     fDummy.scale.setScalar(1.0);
     fDummy.updateMatrix();
     chochins.setMatrixAt(i, fDummy.matrix);
   }
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + 0.14;
-    const r = RADIUS + 6.2 + (i % 3) * 1.4;
-    fDummy.position.set(Math.cos(a) * r, -0.34, Math.sin(a) * r);
-    fDummy.rotation.set(0, a, 0);
-    fDummy.scale.set(0.75, 0.55, 0.75);
-    fDummy.updateMatrix();
-    chochins.setMatrixAt(chochinCount + i, fDummy.matrix);
-  }
   b.group.add(chochins);
 
-  // H. DISTANT ILLUMINATED 5-STORY KYOTO PAGODAS rising above the autumn forest hills around the horizon!
-  const pagodaAngles = mobile ? [-Math.PI * 0.62, -Math.PI * 0.34, Math.PI * 0.25] : [-Math.PI * 0.64, -Math.PI * 0.34, -Math.PI * 0.12, Math.PI * 0.22, Math.PI * 0.56, Math.PI * 0.82];
+  const waterLanternCount = mobile ? 10 : 16;
+  const waterLanternGeo = b.geo(buildFloatingWaterLanternGeometry());
+  const waterLanterns = new THREE.InstancedMesh(waterLanternGeo, chochinMat, waterLanternCount);
+  waterLanterns.name = 'shrine-moat-water-lanterns';
+  waterLanterns.frustumCulled = true;
+  waterLanterns.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), RADIUS + 14);
+  for (let i = 0; i < waterLanternCount; i++) {
+    const a = (i / waterLanternCount) * Math.PI * 2 + 0.19;
+    const r = RADIUS + 5.8 + (i % 3) * 1.6;
+    fDummy.position.set(Math.cos(a) * r, -0.64, Math.sin(a) * r);
+    fDummy.rotation.set(0, a + i * 0.7, 0);
+    fDummy.scale.setScalar(0.95);
+    fDummy.updateMatrix();
+    waterLanterns.setMatrixAt(i, fDummy.matrix);
+  }
+  b.group.add(waterLanterns);
+
+  // H. DISTANT ILLUMINATED 5-STORY KYOTO PAGODAS rising majestically above the autumn forest hills!
+  const pagodaAngles = mobile
+    ? [-Math.PI * 0.62, -Math.PI * 0.34, Math.PI * 0.25]
+    : [-Math.PI * 0.64, -Math.PI * 0.34, -Math.PI * 0.12, Math.PI * 0.22, Math.PI * 0.56, Math.PI * 0.82];
   for (let i = 0; i < pagodaAngles.length; i++) {
     const a = pagodaAngles[i];
     const r = RADIUS + 86 + (i % 2) * 24;
@@ -1184,13 +1480,13 @@ export function shrine(b: WorldBuilder) {
     buildDistantPagoda(b, pGroup, 1.05 + (i % 2) * 0.28);
   }
 
-  // H. Drifting Twilight Spirit Lanterns orbiting high outside the wall (6 mobile / 12 desktop)
+  // I. Drifting Twilight Spirit Lanterns orbiting high outside the wall (6 mobile / 12 desktop)
   const spiritCount = mobile ? 6 : 12;
   b.backgroundActors += spiritCount;
   const spiritRoot = new THREE.Group();
   spiritRoot.name = 'shrine-spirit-lanterns';
   const lanternMesh = new THREE.InstancedMesh(
-    b.geo(new THREE.OctahedronGeometry(0.92, 0)),
+    b.geo(new THREE.OctahedronGeometry(0.88, 0)),
     b.material(new THREE.MeshBasicMaterial({ color: '#ffd27a' })),
     spiritCount,
   );
