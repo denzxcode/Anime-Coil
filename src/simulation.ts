@@ -1,5 +1,6 @@
 import { simulationProbe } from './simulation-profiler';
 import { ultimateFor, ULTIMATE_COOLDOWN, type UltimateId, type CinematicKind } from "./ultimates";
+import type { GameEventFeelFields } from "./overhaul-contract";
 
 export type CharacterId = "ember" | "nova" | "cloud" | "eclipse";
 export interface Character {
@@ -177,7 +178,7 @@ export interface SprintResult {
 /** Positive means the first completed run ranks ahead of the second. */
 export const compareSprintResults = (a: SprintResult, b: SprintResult) =>
   a.score - b.score || a.kills - b.kills || a.survival - b.survival;
-export interface GameEvent {
+export interface GameEvent extends GameEventFeelFields {
   character?: CharacterId;
   targetId?: number;
   direction?: number;

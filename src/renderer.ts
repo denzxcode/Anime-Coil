@@ -1,4 +1,7 @@
-import { BoostMotion, boostKind, breathing, PreviewMotion, previewBlink, type PresentationFrame } from './presentation';
+import { BoostMotion, boostKind, PreviewMotion, type PresentationFrame } from './presentation';
+import { CameraRig } from './camera-rig';
+import { animateGameplayHead, animateLobbyHero } from './character-animator';
+import type { ImpactCue } from './overhaul-contract';
 import { FoodInstances } from './food-instances';
 import { LobbyLighting } from './lobby-staging';
 import { frameLobby, lobbyFitPoints, stageLobbyEnvironment, type LobbyFrame } from './lobby-framing';
@@ -10,10 +13,7 @@ import {
   Arena,
   CHARACTERS,
   RADIUS,
-  VEIL_RADIUS,
-  angleDelta,
   type GameEvent,
-  bodyRadiusAt,
   serpentScale,
   type CharacterId,
 } from "./simulation";
@@ -28,7 +28,6 @@ import {preloadNormalHeads} from './normal-head-assets';
 import {kuramaAssets} from './kurama-assets';
 import {preloadLivingAssets} from './living-assets';
 import { pilotAssets } from './pilot-assets';
-import {gear5Expression} from './skybreaker';
 import { UltimateVisualClock } from './ultimate-visual';
 import { UltimateBlast, UltimateCameraPunch } from './ultimate-blast';
 import { cinematicImpactAnchor } from './ultimate-presentation';
@@ -151,8 +150,7 @@ export class GameRenderer {
     this.reducedFlashes=reducedFlashes;this.preparedUltimate=true;
     return this.ultimateClock.update(arena?.player.alive&&arena.state!=='over'?arena.cinematic:undefined,reducedMotion,reducedFlashes,cameraEnabled,advancing);
   }
-  private readonly gameplayCameraPosition = new THREE.Vector3();
-  private readonly gameplayCameraRotation = new THREE.Quaternion();
+  readonly cameraRig = new CameraRig();
   visuals = new Map<number, SnakeVisual>();
   private effectAnchors = new Map<number, RenderAnchor>();
   food: THREE.InstancedMesh;
@@ -171,10 +169,10 @@ export class GameRenderer {
   getFoxFlipbookQuality(): FoxFlipbookQuality { return this.foxUltimateVfx.getFlipbookQuality(); }
   triggerFoxPilotBlast(x: number, z: number) {
     this.foxUltimateVfx.trigger(x, z);
-    if (!this.visualFrame.reducedMotion) {
-      this.blastTrauma = 0.92;
-      this.blastFovKick = 11.5;
-    }
+    this.cameraRig.triggerBlast(this.visualFrame.reducedMotion);
+  }
+  triggerImpact(cue: ImpactCue) {
+    this.cameraRig.triggerImpact(cue, this.visualFrame.reducedMotion);
   }
   handleEvents(events: readonly GameEvent[], arena: Arena) {
     this.skillEffects.ingest(events, arena.player.boosting, arena.player.angle);
@@ -187,33 +185,29 @@ export class GameRenderer {
         } else {
           this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
         }
-        if (!this.visualFrame.reducedMotion) {
-          this.blastTrauma = 0.92;
-          this.blastFovKick = 11.5;
-        }
+        this.cameraRig.triggerBlast(this.visualFrame.reducedMotion);
+      } else if (e.intensity && e.intensity > 0 && (e.id === 0 || e.targetId === 0)) {
+        this.cameraRig.triggerImpact({
+          kind: e.type === 'graze' ? 'graze' : e.type === 'ki-impact' ? 'ki-impact' : e.type === 'player-elimination' ? 'elimination' : e.type === 'convergence-burst' ? 'convergence' : 'ability',
+          intensity: e.intensity,
+          shake: Math.min(0.95, 0.25 + e.intensity * 0.45),
+          x: e.x,
+          z: e.z,
+        }, this.visualFrame.reducedMotion);
       }
     }
   }
-  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.foxUltimateVfx.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.blastTrauma = 0; this.blastFovKick = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
+  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.foxUltimateVfx.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.cameraRig.reset(this.camera); }
   readonly boostMotion = new BoostMotion();
-  private focus = new THREE.Vector3();
-  private focusTarget = new THREE.Vector3();
   private skyViewDirection = new THREE.Vector3();
   private diagnosticFrustum = new THREE.Frustum();
   private diagnosticProjection = new THREE.Matrix4();
   private diagnosticSphere = new THREE.Sphere();
-  private boostCamera = 0;
-  private microShake = 0;
-  private microShakePeak = 0;
-  private blastTrauma = 0;
-  private blastFovKick = 0;
   private graphicsChoice: GraphicsChoice = 'auto';
-  cameraAngle: CameraAngleChoice = 'classic';
-  setCameraAngle(angle: CameraAngleChoice) { this.cameraAngle = angle; }
-  triggerMicroShake(strength = 0.55) {
-    this.microShake = Math.max(this.microShake, 0.22);
-    this.microShakePeak = Math.max(this.microShakePeak, strength);
-  }
+  get cameraAngle(): CameraAngleChoice { return this.cameraRig.cameraAngle; }
+  set cameraAngle(angle: CameraAngleChoice) { this.cameraRig.setAngle(angle); }
+  setCameraAngle(angle: CameraAngleChoice) { this.cameraRig.setAngle(angle); }
+  triggerMicroShake(strength = 0.55) { this.cameraRig.triggerMicroShake(strength); }
   onHeadProfileLoad: (loading:boolean,ready:boolean)=>void = ()=>{};
   setGraphicsChoice(choice: GraphicsChoice) { this.graphicsChoice = choice; this.resize(); }
   private ray = new THREE.Raycaster();
@@ -671,7 +665,7 @@ export class GameRenderer {
     }
     this.visuals.clear();
     this.mode = "game";
-    this.focus.set(arena.player.x, 0, arena.player.z);
+    this.cameraRig.snapFocus(arena.player.x, arena.player.z);
   }
   render(arena: Arena | undefined, time: number, alpha: number, dt: number, reducedMotion = false, simulationStep?: number) {
     const ownsFrame = !this.profiler.inFrame;
@@ -695,12 +689,7 @@ export class GameRenderer {
     this.hero.visible = menu;
     this.food.visible = !menu;
     this.ring.visible = !menu;
-    const nextFov = menu ? 55 : this.boostMotion.fov(reducedMotion) + (!reducedMotion && this.cinematicCameraEnabled ? this.blastFovKick : 0);
-    if(Math.abs(nextFov-this.camera.fov)>.005) { this.camera.fov=nextFov; this.camera.updateProjectionMatrix(); }
-    if (!paused) {
-      if (this.blastTrauma > 0) this.blastTrauma = Math.max(0, this.blastTrauma - this.visualFrame.dt * 1.15);
-      if (this.blastFovKick > 0) this.blastFovKick = Math.max(0, this.blastFovKick - this.visualFrame.dt * 16.5);
-    }
+    this.cameraRig.updateFov(this.camera, menu, this.boostMotion, reducedMotion, this.cinematicCameraEnabled, this.visualFrame.dt, paused);
 
     if (menu) {
       for (const v of this.visuals.values()) {
@@ -719,54 +708,27 @@ export class GameRenderer {
         this.camera.position.copy(this.lobbyFrame.position);
         this.camera.lookAt(this.lobbyFrame.target);
       }
-      if (this.heroHead) {
-        this.previewMotion.update(this.visualFrame.dt, reducedMotion);
-        const reaction = this.previewMotion.reaction;
-        for (const eye of this.previewEyes) eye.scale.y = previewBlink(time + 1.2, this.heroId, reducedMotion);
-        const idle = this.heroId === "ember" ? 2.4 : this.heroId === "cloud" ? 2 : this.heroId === "nova" ? 1.4 : .9;
-        this.heroHead.position.y = 1 + (reducedMotion ? 0 : Math.sin(time * idle) * .07 + reaction * .12);
-        this.heroHead.rotation.x = reducedMotion ? 0 : reaction * (this.heroId === 'eclipse' ? .055 : this.heroId === 'nova' ? .09 : .035);
-        this.heroHead.rotation.z = reducedMotion ? 0 : Math.sin(time * idle * .5) * .025 + reaction * (this.heroId === 'cloud' ? .1 : this.heroId === 'ember' ? -.065 : 0);
-        this.heroHead.rotation.y = .35 + (reducedMotion ? 0 : Math.sin(time * idle * .4) * .05);
-      }
-      const previewOutline = this.hero.children.find(
-        (child) => child instanceof THREE.Mesh && child.userData.sharedSilhouette,
-      );
-      if (previewOutline && this.heroHead) {
-        previewOutline.position.copy(this.heroHead.position);
-        previewOutline.rotation.copy(this.heroHead.rotation);
-      }
-      this.hero.rotation.y = reducedMotion ? 0 : Math.sin(time * 0.18) * 0.1;
+      animateLobbyHero({
+        hero: this.hero,
+        heroHead: this.heroHead,
+        previewEyes: this.previewEyes,
+        heroId: this.heroId,
+        previewMotion: this.previewMotion,
+        time,
+        dt: this.visualFrame.dt,
+        reducedMotion,
+      });
     } else if (arena) {
-      const p = arena.player;
-      const zoom =
-        (42 + Math.min(17, p.mass * 0.055)) *
-        Math.max(1, 0.85 / this.camera.aspect);
-      this.focusTarget.set(p.previous.x + (p.x - p.previous.x) * alpha, 0, p.previous.z + (p.z - p.previous.z) * alpha);
-      this.focus.lerp(this.focusTarget, 1 - Math.exp(-this.visualFrame.dt * 8));
-      this.boostCamera = this.boostMotion.cameraOffset(reducedMotion);
-      if (this.microShake > 0 && !paused) {
-        this.microShake = Math.max(0, this.microShake - this.visualFrame.dt);
-        if (this.microShake === 0) this.microShakePeak = 0;
-      }
-      const shakeAmp = !reducedMotion && this.cinematicCameraEnabled && !arena.cinematic && this.microShake > 0
-        ? (this.microShake / 0.22) * this.microShakePeak
-        : 0;
-      const shakeX = shakeAmp ? Math.sin(time * 95) * shakeAmp : 0;
-      const shakeZ = shakeAmp ? Math.cos(time * 82) * shakeAmp * 0.7 : 0;
-      const shallow = this.cameraAngle === 'shallow';
-      const camY = shallow ? zoom * 0.86 : zoom;
-      const camZ = shallow ? zoom * 0.78 : zoom * 0.57;
-      const lookNorth = shallow ? -4.0 : 0;
-      this.camera.position.set(
-        this.focus.x - Math.cos(p.angle)*this.boostCamera + shakeX,
-        this.focus.y + camY,
-        this.focus.z - Math.sin(p.angle)*this.boostCamera + camZ + shakeZ,
-      );
-      this.camera.lookAt(
-        this.focus.x + Math.cos(p.angle)*this.boostCamera*.55,
-        0,
-        this.focus.z + Math.sin(p.angle)*this.boostCamera*.55 + lookNorth,
+      this.cameraRig.updateGameplayCamera(
+        this.camera,
+        arena,
+        alpha,
+        time,
+        this.visualFrame.dt,
+        paused,
+        reducedMotion,
+        this.cinematicCameraEnabled,
+        this.boostMotion,
       );
       const ids = new Set(arena.snakes.filter((s) => s.alive).map((s) => s.id));
       for (const [id, v] of this.visuals)
@@ -841,14 +803,9 @@ export class GameRenderer {
           v.formKind = formKind;
           v.colorKey = '';
         }
-        v.head.visible = !formKind;
-        if(s.character==='ember')for(const eye of v.eyes)eye.scale.y=previewBlink(time+s.id*.37,s.character,reducedMotion||!!formKind);
-        if (v.formHead) v.formHead.visible = !!formKind;
         const useSmooth = !!v.smoothCoil && !s.frozen && (s.id !== 0 || this.bodySkin === 'original' || !!formKind);
         v.body.visible = !useSmooth;
         v.outline.visible = !useSmooth;
-        v.headOutline.visible = !formKind;
-        if (v.formOutline) v.formOutline.visible = !!formKind;
         v.shadow.visible = true;
         if (v.marks) v.marks.visible = !useSmooth;
         if (v.smoothCoil) {
@@ -858,52 +815,19 @@ export class GameRenderer {
             v.smoothCoil.setForm(formKind, oCol);
           }
         }
-        v.aura.visible = s.id === 0 || s.active > 0 || s.frozen || s.slowed;
-        (v.aura.material as THREE.MeshBasicMaterial).color.set(
-          s.frozen ? "#547a8e" : s.slowed ? "#ad8bcf" : c.color,
-        );
-        (v.aura.material as THREE.MeshBasicMaterial).opacity = s.character === 'eclipse' && s.active > 0 ? .82 : .65;
-        // Bodies and collisions use the current fixed-step state. Rendering
-        // an older interpolated head makes a hit register ahead of its face.
-        const hx = s.x,
-          hz = s.z;
+        const { still, elastic, compression } = animateGameplayHead({
+          visual: v,
+          snake: s,
+          hasCinematic: !!arena.cinematic,
+          cinematicTime: arena.cinematic?.time,
+          formKind,
+          time,
+          boostIntensity: this.boostMotion.intensity,
+          reducedMotion,
+        });
         const size = serpentScale(s.mass);
-        const headSize = size * 1.12;
-        v.head.scale.setScalar(headSize);
-        const still = reducedMotion || s.frozen || !!arena.cinematic || s.active > 0 || !!s.charge;
-        v.head.position.set(hx, (.58 + breathing(time, s.id, s.boosting, still)) * size, hz);
-        const elastic = !reducedMotion && !s.frozen && s.character === "cloud" && s.active > 0;
-        const squash = elastic ? 1 + Math.sin(time * 11) * .12 : 1;
-        const boostPose = s.id === 0 ? this.boostMotion.intensity : s.boosting ? 1 : 0;
-        const foxPose = s.character === 'ember' && s.active > 0;
-        const compression = reducedMotion ? 1 : 1 - boostPose * (foxPose ? .045 : .025);
-        v.head.scale.y = headSize * squash * compression;
-        v.head.rotation.set(reducedMotion ? 0 : boostPose * (foxPose ? .16 : .08), Math.PI / 2 - s.angle, elastic ? THREE.MathUtils.clamp(angleDelta(s.previousAngle,s.angle) * 2,-.16,.16) : 0);
-        v.headOutline.scale.copy(v.head.scale).multiplyScalar(1.006);
-        v.headOutline.position.copy(v.head.position);
-        v.headOutline.rotation.copy(v.head.rotation);
-        if (v.formHead && v.formOutline) {
-          v.formHead.position.copy(v.head.position); v.formHead.rotation.copy(v.head.rotation); v.formHead.scale.copy(v.head.scale);
-          v.formOutline.position.copy(v.headOutline.position); v.formOutline.rotation.copy(v.headOutline.rotation); v.formOutline.scale.copy(v.headOutline.scale);
-          if(formKind==='skybreaker'&&arena.cinematic){
-            const expression=gear5Expression(arena.cinematic.time,reducedMotion),eyes=v.formHead.userData.expressionPivot as THREE.Object3D|undefined;
-            for(const object of [v.formHead,v.formOutline]){object.scale.x*=expression.x;object.scale.y*=expression.y;object.position.y+=expression.bounce*size;}
-            if(eyes){eyes.position.z=expression.eyePop*.14;eyes.scale.set(1+expression.eyePop*.12,1+expression.eyePop*.3,1);}
-          }
-        }
         const cachedAnchor=this.effectAnchors.get(s.id);
         this.effectAnchors.set(s.id,cachedAnchor?updateRenderAnchor(cachedAnchor,s.character,v.head.position.x,v.head.position.y,v.head.position.z,s.angle,size):renderAnchor(s.character,v.head.position.x,v.head.position.y,v.head.position.z,s.angle,size));
-        v.aura.position.set(hx, -0.35, hz);
-        v.aura.rotation.z = s.frozen || reducedMotion ? 0 : time * 0.8;
-        const a =
-          s.active > 0
-            ? s.character === "eclipse"
-              ? VEIL_RADIUS / 1.68
-              : s.character === "nova"
-                ? size
-                : 1.4 * size
-            : size;
-        v.aura.scale.setScalar(a);
         v.body.count = s.body.length - 1;
         v.outline.count = v.body.count;
         v.shadow.count = s.body.length;
@@ -934,8 +858,7 @@ export class GameRenderer {
     this.abilityVfx2.update(menu ? undefined : arena, time, this.visualFrame.dt, reducedMotion, this.effectAnchors);
     this.ultimateAftermath.update(time, this.visualFrame.dt, paused, reducedMotion);
     this.foxUltimateVfx.update(paused ? 0 : this.visualFrame.dt, reducedMotion);
-    this.gameplayCameraPosition.copy(this.camera.position);
-    this.gameplayCameraRotation.copy(this.camera.quaternion);
+    this.cameraRig.captureGameplayPose(this.camera);
     if(!this.preparedUltimate)this.prepareUltimateFrame(menu?undefined:arena,reducedMotion,this.reducedFlashes,this.cinematicCameraEnabled,!paused);
     this.preparedUltimate=false;
     const ultimateVisual=this.ultimateBlastEnabled?this.ultimateClock.frame:undefined;
@@ -953,24 +876,14 @@ export class GameRenderer {
       this.ultimateBlast.update(ultimateVisual,this.ultimateAnchor.x,this.ultimateAnchor.z,this.ultimateGather,this.profile);
       this.ultimatePunch.apply(this.camera,ultimateVisual,this.ultimateAnchor,shot.kind==='fox'?this.fox.staging.cameraFocus:undefined);
     }else this.ultimateBlast.clear();
-    if (!this.cinematicCameraEnabled && arena?.cinematic) {
-      this.camera.position.copy(this.gameplayCameraPosition);
-      this.camera.quaternion.copy(this.gameplayCameraRotation);
-      this.camera.updateMatrixWorld();
-    }
-    if (!menu && !reducedMotion && this.cinematicCameraEnabled && this.blastTrauma > 0.005) {
-      const tr = this.blastTrauma * this.blastTrauma;
-      this.camera.position.x += Math.sin(time * 74.0) * tr * 2.8;
-      this.camera.position.y += Math.cos(time * 63.0) * tr * 2.1;
-      this.camera.position.z += Math.sin(time * 89.0 + 1.3) * tr * 2.8;
-      this.camera.updateMatrixWorld();
-    }
+    this.cameraRig.restoreIfCinematicDisabled(this.camera, this.cinematicCameraEnabled, !!arena?.cinematic);
+    this.cameraRig.applyPostBlastTrauma(this.camera, menu, time, reducedMotion, this.cinematicCameraEnabled);
     this.profiler.finish('effects',effectsStamp);
     const environmentStamp=this.profiler.stamp();
     const shot = menu ? undefined : arena?.cinematic;
     // Skip the procedural backdrop when the entire view points down at opaque ground.
     const skyVisible=this.camera.getWorldDirection(this.skyViewDirection).y>-Math.sin(THREE.MathUtils.degToRad(this.camera.fov*.5))-.025;
-    const frame: EnvironmentFrame = {time:menu?time*.45:time,dt,paused,reducedMotion,mode:menu?"menu":"game",camera:this.camera.position,focus:this.focus,skyVisible,
+    const frame: EnvironmentFrame = {time:menu?time*.45:time,dt,paused,reducedMotion,mode:menu?"menu":"game",camera:this.camera.position,focus:this.cameraRig.focus,skyVisible,
       summonClearance:this.fox.staging.active?this.fox.staging.summonBounds:undefined,
       ultimate:shot&&arena?{kind:shot.kind,time:shot.time,origin:{x:arena.player.x,z:arena.player.z},impact:shot.impact}:undefined};
     this.environment?.update(frame);

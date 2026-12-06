@@ -56,6 +56,7 @@ import { SkinPreviewSelection } from './coil-skins';
 import { progressSnapshot, sessionSummary, UnlockNotices, type SessionProgress, type SessionSummary } from './session-summary';
 import { cinematicImpactAnchor, UltimateCueTracker, ultimateFrame } from './ultimate-presentation';
 import { ultimateFor } from './ultimates';
+import { HitstopController } from './overhaul-contract';
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = ui;
 const nodes = new Map<string, HTMLElement>();
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -76,6 +77,7 @@ async function installSimulationReview(){if(view instanceof GameRenderer && impo
 const deathPresentation = new DeathPresentation();
 const comboTracker = new ComboTracker();
 const ultimateCues = new UltimateCueTracker();
+const hitstop = new HitstopController();
 const impactWorld = {x:0,y:0,z:0};
 const compass = new SpiritCompass(el<HTMLCanvasElement>('minimap'));
 const eliminationStamps = new EliminationStampView(el('kill-stamps'));
@@ -560,6 +562,7 @@ function start(mode: MatchMode = selectedMode) {
   practiceGuide = mode === 'practice' ? new PracticeGuide(selected) : undefined;
   deathPresentation.reset();
   comboTracker.reset();
+  hitstop.reset();
   setHidden(el('combo-hud'), true);
   grazeBannerRemaining = 0;
   setHidden(el('graze-pill'), true);
@@ -989,6 +992,7 @@ function gameOver() {
   const record = finalizeMatch();
   audio.resetTransient();
   deathPresentation.reset();
+  hitstop.reset();
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
   setHidden(el('respawn-notice'), true);
@@ -1023,8 +1027,9 @@ function frame(now: number) {
   const simulationStamp=view.profiler.stamp();
   const dt = simulationBenchmark?.delta(Math.min((now - last) / 1000, 0.1)) ?? Math.min((now - last) / 1000, 0.1);
   last = now;
-  accumulator += dt;
-  if (arena?.state === "playing") {
+  const hitstopHolding = arena?.state === "playing" && !simulationBenchmark?.running && hitstop.consume(dt, document.hidden);
+  if (!hitstopHolding) accumulator += dt;
+  if (arena?.state === "playing" && !hitstopHolding) {
     while (accumulator >= STEP) {
       const angle =
         touchAngle ?? (keyboardSteering ? keyHeading ?? arena.player.angle : undefined) ??
@@ -1074,6 +1079,9 @@ function frame(now: number) {
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-audio');
       for (const event of arena.events) {
+        if (event.hitstop && event.hitstop > 0 && (event.id === 0 || event.targetId === 0)) {
+          hitstop.trigger(event.hitstop, motionPreference.reduced);
+        }
         if (event.type === 'player-elimination') continue;
         if (event.type === 'player-respawn') { audio.play('respawn'); continue; }
         if (event.type === 'convergence-telegraph') {
