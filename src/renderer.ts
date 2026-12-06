@@ -438,15 +438,25 @@ export class GameRenderer {
     }
   }
   setMap(id: MapId, preserveCinematics = false) {
-    if(!preserveCinematics){this.ultimateClock.reset();this.ultimateBlast.clear();this.fox?.clear(); this.spirit?.clear(); this.skybreaker?.clear();this.purple?.clear();}
+    const def = getMap(id);
+    const nextEnvironment = buildEnvironment(id, this.profile);
+    if (!preserveCinematics) {
+      this.ultimateClock.reset();
+      this.ultimateBlast.clear();
+      this.fox?.clear();
+      this.spirit?.clear();
+      this.skybreaker?.clear();
+      this.purple?.clear();
+    }
     if (this.environment) {
       this.scene.remove(this.environment.group);
       this.environment.dispose();
     }
     this.mapId = id;
-    const def = getMap(id);
-    this.environment = buildEnvironment(id, this.profile);
-    if(preserveCinematics&&this.lastEnvironmentFrame)this.environment.update({...this.lastEnvironmentFrame,paused:false,dt:0});
+    this.environment = nextEnvironment;
+    if (preserveCinematics && this.lastEnvironmentFrame) {
+      this.environment.update({ ...this.lastEnvironmentFrame, paused: false, dt: 0 });
+    }
     this.scene.add(this.environment.group);
     this.renderer.setClearColor(def.sky);
     this.scene.fog = new THREE.FogExp2(def.sky, def.fog);
