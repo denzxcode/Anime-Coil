@@ -754,7 +754,7 @@ export class UltimateAftermath {
   readonly group = new THREE.Group();
   private profile: DetailProfile = 'desktop';
 
-  private craterGeo = new THREE.PlaneGeometry(58, 58);
+  private craterGeo = new THREE.PlaneGeometry(118, 118);
   private craters: CraterSlot[] = [];
 
   // Shared / Kitsu (Fox) meshes
@@ -791,9 +791,9 @@ export class UltimateAftermath {
   private volumetricCoreMat = createVolumetricCoreMaterial();
   private volumetricCoreMesh: THREE.Mesh;
 
-  private readonly lightningBoltCount = 24;
+  private readonly lightningBoltCount = 32;
   private readonly lightningSegsPerBolt = 6;
-  private lightningPos = new Float32Array(24 * 6 * 2 * 3);
+  private lightningPos = new Float32Array(32 * 6 * 2 * 3);
   private lightningGeo = new THREE.BufferGeometry();
   private lightningMat = new THREE.LineBasicMaterial({
     color: '#ffe57f',
@@ -805,8 +805,8 @@ export class UltimateAftermath {
   private lightningLines: THREE.LineSegments;
   private lightningClock = 0;
 
-  // Pomu (Skybreaker) unique meshes — smooth cel-shaded shock-dust torus + concentric Haki rings + pressure column
-  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.84, 0.24, 12, 32);
+  // Pomu (Skybreaker) unique meshes — smooth 56-segment shock-dust wall + concentric Haki rings + towering pressure column
+  private skyCloudGeo: THREE.BufferGeometry = new THREE.TorusGeometry(0.84, 0.24, 14, 56);
   private skyCloudOwnsGeo = true;
   private skyCloudMat = createSkybreakerCloudMaterial();
   private skyCloudMesh: THREE.Mesh;
@@ -855,8 +855,8 @@ export class UltimateAftermath {
   private debrisPool: THREE.InstancedMesh;
   private debris: DebrisChunk[] = [];
 
-  private readonly maxPlumes = 48;
-  private readonly maxDebris = 32;
+  private readonly maxPlumes = 64;
+  private readonly maxDebris = 48;
 
   constructor(scene?: THREE.Scene) {
     this.group.name = 'ultimate-aftermath';
@@ -1141,7 +1141,9 @@ export class UltimateAftermath {
       this.spiritDomeMesh.visible = true;
       this.shockMesh.position.set(x, 0.45, z);
       this.shockMesh.visible = true;
+      this.shockMesh2.position.set(x, 0.65, z);
       this.shockMat.uniforms.uColor.value.set('#7eeeff');
+      this.shockMat2.uniforms.uColor.value.set('#e8fcff');
     } else if (kind === 'skybreaker') {
       this.skyCloudMesh.position.set(x, 0.0, z);
       this.skyCloudMesh.visible = true;
@@ -1149,47 +1151,52 @@ export class UltimateAftermath {
       this.skyConeMesh.visible = true;
       this.skyBurstMesh.position.set(x, 0.25, z);
       this.skyBurstMesh.visible = true;
+      this.shockMesh.position.set(x, 0.45, z);
+      this.shockMesh.visible = true;
+      this.shockMat.uniforms.uColor.value.set('#ff2442');
     } else {
-      // Hollow Purple: gravitational event horizon + diagonal space-erasure rift
-      this.purpleHorizonMesh.position.set(x, 6.5, z);
+      // Hollow Purple: colossal gravitational event horizon + arena-splitting space-erasure rift
+      this.purpleHorizonMesh.position.set(x, 9.0, z);
       this.purpleHorizonMesh.visible = true;
-      this.purpleRiftMesh.position.set(x, 1.4, z);
+      this.purpleRiftMesh.position.set(x, 1.8, z);
       this.purpleRiftMesh.rotation.set(0, 0.52, 0);
       this.purpleRiftMesh.visible = false;
       this.shockMesh.position.set(x, 0.4, z);
       this.shockMesh.visible = true;
+      this.shockMesh2.position.set(x, 0.65, z);
       this.shockMat.uniforms.uColor.value.set('#c466ff');
+      this.shockMat2.uniforms.uColor.value.set('#ff4fd2');
     }
 
     const mobile = this.profile === 'mobile';
-    const debrisCount = mobile ? 18 : 38;
+    const debrisCount = mobile ? 22 : 44;
     const debrisPalette =
       kind === 'fox' ? ['#202430', '#ff6426', '#3c4354']
       : kind === 'spirit' ? ['#58dcff', '#dffbff', '#2684d4']
-      : kind === 'skybreaker' ? ['#282430', '#f7f1e4', '#d93040']
+      : kind === 'skybreaker' ? ['#1a121e', '#f7f1e4', '#e81834']
       : ['#100820', '#9c4dff', '#ff3b8e'];
 
     for (let i = 0; i < debrisCount; i++) {
       const a = (i / debrisCount) * Math.PI * 2 + (i % 3) * 0.18;
       const isPurple = kind === 'purple';
-      const spd = isPurple ? 6.5 + (i % 5) * 2.4 : 11.0 + (i % 6) * 4.4;
-      const cap = mobile ? Math.floor(this.maxDebris * 0.5) : this.maxDebris;
+      const spd = isPurple ? 11.0 + (i % 5) * 4.2 : 18.0 + (i % 6) * 6.8;
+      const cap = mobile ? Math.floor(this.maxDebris * 0.55) : this.maxDebris;
       if (this.debris.length >= cap) this.debris.shift();
       this.debris.push({
         kind,
-        x: x + Math.cos(a) * (isPurple ? 16 + (i % 6) * 4.5 : 3.2 + (i % 5) * 2.2),
-        y: isPurple ? 2.0 + (i % 6) * 2.2 : 0.85 + (i % 3) * 0.6,
-        z: z + Math.sin(a) * (isPurple ? 16 + (i % 6) * 4.5 : 3.2 + (i % 5) * 2.2),
-        // Purple pulls shards inward first (zero-G gravitational snap), others burst outward!
-        vx: Math.cos(a) * (isPurple ? -spd * 0.55 : spd),
-        vy: isPurple ? 0.6 + (i % 4) * 0.5 : 9.0 + (i % 5) * 3.4,
-        vz: Math.sin(a) * (isPurple ? -spd * 0.55 : spd),
+        x: x + Math.cos(a) * (isPurple ? 26 + (i % 6) * 8.5 : 5.5 + (i % 5) * 4.0),
+        y: isPurple ? 3.5 + (i % 6) * 3.8 : 1.1 + (i % 3) * 0.9,
+        z: z + Math.sin(a) * (isPurple ? 26 + (i % 6) * 8.5 : 5.5 + (i % 5) * 4.0),
+        // Purple pulls shards inward first (zero-G gravitational snap), others burst wide across arena!
+        vx: Math.cos(a) * (isPurple ? -spd * 0.52 : spd),
+        vy: isPurple ? 1.0 + (i % 4) * 0.7 : 14.0 + (i % 5) * 5.2,
+        vz: Math.sin(a) * (isPurple ? -spd * 0.52 : spd),
         rx: i * 0.6, ry: i * 1.1, rz: i * 0.4,
         vrx: (i % 2 ? 1 : -1) * (isPurple ? 1.8 : 5.8),
         vry: isPurple ? 1.6 : 4.3,
         age: 0,
         life: 7.4 + (i % 4) * 1.3,
-        size: (isPurple ? 0.95 : 0.72) + (i % 3) * 0.44,
+        size: (isPurple ? 1.45 : 1.15) + (i % 3) * 0.58,
         color: new THREE.Color(debrisPalette[i % debrisPalette.length]),
         bounced: false,
         zeroG: isPurple,
@@ -1236,27 +1243,27 @@ export class UltimateAftermath {
         this.sakugaAge = -1;
         this.hideAllBlastMeshes();
       } else {
-        // Update shared high-subdivision volumetric fBM core + crackling 3D lightning arcs for ALL 4 ultimates!
+        // Update shared smooth volumetric core + arena-spanning crackling 3D lightning arcs for ALL 4 ultimates!
         const coreLife = Math.min(1, this.sakugaAge / 2.2);
         this.volumetricCoreMesh.visible = coreLife < 1;
         this.volumetricCoreMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.volumetricCoreMat.uniforms.uAge.value = this.sakugaAge;
         const coreR = this.sakugaKind === 'purple'
           ? (this.sakugaAge < 0.26
-            ? 20.0 - (this.sakugaAge / 0.26) * 14.0
-            : 6.0 + Math.pow((this.sakugaAge - 0.26) / 1.94, 0.45) * 28.0)
-          : (7.5 + Math.pow(coreLife, 0.44) * (this.sakugaKind === 'fox' ? 38.0 : 34.0));
+            ? 34.0 - (this.sakugaAge / 0.26) * 24.0
+            : 10.0 + Math.pow((this.sakugaAge - 0.26) / 1.94, 0.44) * 58.0)
+          : (12.0 + Math.pow(coreLife, 0.44) * (this.sakugaKind === 'spirit' ? 48.0 : 44.0));
         this.volumetricCoreMesh.scale.set(coreR, coreR * (this.sakugaKind === 'skybreaker' ? 0.72 : 0.88), coreR);
         this.volumetricCoreMesh.rotation.y = reducedMotion ? 0 : time * (this.sakugaKind === 'purple' ? -1.4 : 0.9);
 
-        const boltLife = Math.min(1, this.sakugaAge / 1.75);
+        const boltLife = Math.min(1, this.sakugaAge / 1.85);
         this.lightningLines.visible = !reducedMotion && boltLife < 1;
         if (this.lightningLines.visible) {
           this.lightningMat.opacity = Math.max(0, (1.0 - boltLife * boltLife) * 0.96);
           this.lightningClock += step;
-          if (this.lightningClock >= 0.048) {
+          if (this.lightningClock >= 0.045) {
             this.lightningClock = 0;
-            const reach = 18.0 + Math.pow(boltLife, 0.48) * 86.0;
+            const reach = 26.0 + Math.pow(boltLife, 0.44) * 112.0;
             this.rebuildLightning(this.sakugaOrigin.x, this.sakugaOrigin.z, reach, seed + 1);
           }
         }
@@ -1301,88 +1308,115 @@ export class UltimateAftermath {
         }
         this.tailPlumePool.instanceMatrix.needsUpdate = true;
       } else if (this.sakugaKind === 'spirit') {
-        // --- KAIRO: Descending Orbital Plasma Beam Column + Map-Wide Geodesic Crystal Prism Dome ---
+        // --- KAIRO: Towering Orbital Sky-Beam + Full-Arena 142u Celestial Plasma Hemisphere + Double Horizon Shockwaves ---
         this.spiritBeamMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.spiritBeamMat.uniforms.uAge.value = this.sakugaAge;
         this.spiritDomeMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.spiritDomeMat.uniforms.uAge.value = this.sakugaAge;
         this.shockMat.uniforms.uAge.value = this.sakugaAge;
+        this.shockMat2.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.16);
 
         const beamLife = Math.min(1, this.sakugaAge / 2.2);
-        const beamW = (1.0 + Math.sin(Math.min(1, beamLife * 3.2) * Math.PI * 0.5) * 4.8) * (1.0 - beamLife * 0.65);
+        const beamW = (1.6 + Math.sin(Math.min(1, beamLife * 3.2) * Math.PI * 0.5) * 6.8) * (1.0 - beamLife * 0.60);
         this.spiritBeamMesh.visible = beamLife < 1;
-        this.spiritBeamMesh.scale.set(beamW, 1.7, beamW);
+        this.spiritBeamMesh.scale.set(beamW, 2.8, beamW);
         this.spiritBeamMesh.rotation.y = reducedMotion ? 0 : -time * 2.6;
 
         const domeLife = Math.min(1, this.sakugaAge / 1.95);
         this.spiritDomeMesh.visible = domeLife < 1;
-        const domeR = 10.0 + Math.pow(domeLife, 0.48) * 108.0;
-        this.spiritDomeMesh.scale.set(domeR, domeR * 0.58, domeR);
+        const domeR = 16.0 + Math.pow(domeLife, 0.46) * 128.0;
+        this.spiritDomeMesh.scale.set(domeR, domeR * 0.62, domeR);
         this.spiritDomeMesh.rotation.y = reducedMotion ? 0 : time * 0.45;
 
         const sLife = Math.min(1, this.sakugaAge / 1.45);
         this.shockMesh.visible = sLife < 1;
-        const sR = 12.0 + Math.pow(sLife, 0.5) * 116.0;
-        this.shockMesh.scale.set(sR, (1.0 - sLife * 0.5) * 18.0, sR);
+        const sR = 16.0 + Math.pow(sLife, 0.48) * 132.0;
+        this.shockMesh.scale.set(sR, (1.0 - sLife * 0.5) * 22.0, sR);
+
+        const s2Age = this.sakugaAge - 0.16;
+        const s2Life = s2Age > 0 ? Math.min(1, s2Age / 1.45) : -1;
+        this.shockMesh2.visible = s2Life >= 0 && s2Life < 1;
+        if (this.shockMesh2.visible) {
+          const sR2 = 12.0 + Math.pow(s2Life, 0.5) * 136.0;
+          this.shockMesh2.scale.set(sR2, (1.0 - s2Life * 0.55) * 16.0, sR2);
+        }
       } else if (this.sakugaKind === 'skybreaker') {
-        // --- POMU: Cel-Shaded Shock-Dust Ring + Sleek Crimson-Ink Pressure Column + Concentric Haki Rings ---
+        // --- POMU: Colossal 126u Shock-Dust Wall + Towering 88u Haki Pressure Column + 142u Concentric Haki Rings ---
         this.skyCloudMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.skyCloudMat.uniforms.uAge.value = this.sakugaAge;
         this.skyConeMat.uniforms.uAge.value = this.sakugaAge;
         this.skyConeMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.skyBurstMat.uniforms.uAge.value = this.sakugaAge;
         this.skyBurstMat.uniforms.uTime.value = reducedMotion ? 0 : time;
+        this.shockMat.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.12);
 
         const cLife = Math.min(1, this.sakugaAge / 2.25);
         this.skyCloudMesh.visible = cLife < 1;
-        const cloudR = 12.0 + Math.pow(cLife, 0.46) * 84.0;
-        const cloudH = 12.0 + Math.sin(cLife * Math.PI) * 22.0;
+        const cloudR = 18.0 + Math.pow(cLife, 0.44) * 112.0;
+        const cloudH = 18.0 + Math.sin(cLife * Math.PI) * 32.0;
         this.skyCloudMesh.scale.set(cloudR, cloudH, cloudR);
         this.skyCloudMesh.rotation.y = reducedMotion ? 0 : cLife * 0.35;
 
-        const bLife = Math.min(1, this.sakugaAge / 1.45);
+        const bLife = Math.min(1, this.sakugaAge / 1.55);
         this.skyConeMesh.visible = bLife < 1;
-        const coneR = 7.5 + Math.pow(bLife, 0.5) * 28.0;
-        const coneH = 10.0 + Math.pow(bLife, 0.45) * 34.0;
+        const coneR = 14.0 + Math.pow(bLife, 0.48) * 44.0;
+        const coneH = 18.0 + Math.pow(bLife, 0.42) * 72.0;
         this.skyConeMesh.scale.set(coneR, coneH, coneR);
         this.skyConeMesh.rotation.y = reducedMotion ? 0 : time * 1.4;
 
-        const ringLife = Math.min(1, this.sakugaAge / 1.55);
+        const ringLife = Math.min(1, this.sakugaAge / 1.65);
         this.skyBurstMesh.visible = ringLife < 1;
-        const burstR = 14.0 + Math.pow(ringLife, 0.44) * 86.0;
+        const burstR = 20.0 + Math.pow(ringLife, 0.42) * 124.0;
         this.skyBurstMesh.scale.set(burstR, 1.0, burstR);
         this.skyBurstMesh.rotation.y = reducedMotion ? 0 : -ringLife * 0.35;
+
+        const sAge = this.sakugaAge - 0.12;
+        const sLife = sAge > 0 ? Math.min(1, sAge / 1.45) : -1;
+        this.shockMesh.visible = sLife >= 0 && sLife < 1;
+        if (this.shockMesh.visible) {
+          const sR = 18.0 + Math.pow(sLife, 0.46) * 128.0;
+          this.shockMesh.scale.set(sR, (1.0 - sLife * 0.5) * 16.0, sR);
+        }
       } else {
-        // --- SHIRO: Gravitational Black-Hole Implosion -> 126u Jagged Reality-Erasure Space Rift ---
+        // --- SHIRO: Colossal Black-Hole Eclipse (58u) -> 220u Arena-Splitting Space-Erasure Rift + Dual Shockwaves ---
         this.purpleHorizonMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.purpleHorizonMat.uniforms.uAge.value = this.sakugaAge;
         this.purpleRiftMat.uniforms.uTime.value = reducedMotion ? 0 : time;
         this.purpleRiftMat.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.22);
         this.shockMat.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.22);
+        this.shockMat2.uniforms.uAge.value = Math.max(0, this.sakugaAge - 0.38);
 
-        // Phase 1 (0.0 -> 0.26s): Violent gravitational contraction! Phase 2 (0.26s+): Dimensional erasure bloom!
         const hLife = Math.min(1, this.sakugaAge / 2.2);
         this.purpleHorizonMesh.visible = hLife < 1;
         const bhScale = this.sakugaAge < 0.26
-          ? 24.0 - (this.sakugaAge / 0.26) * 18.0
-          : 6.0 + Math.pow((this.sakugaAge - 0.26) / 1.94, 0.45) * 26.0 * (1.0 - Math.max(0, hLife - 0.65));
+          ? 38.0 - (this.sakugaAge / 0.26) * 28.0
+          : 10.0 + Math.pow((this.sakugaAge - 0.26) / 1.94, 0.44) * 48.0 * (1.0 - Math.max(0, hLife - 0.65));
         this.purpleHorizonMesh.scale.setScalar(Math.max(0.5, bhScale));
 
         const rAge = this.sakugaAge - 0.22;
         if (rAge > 0) {
           const rLife = Math.min(1, rAge / 2.15);
           this.purpleRiftMesh.visible = rLife < 1;
-          const slashLen = 14.0 + Math.pow(Math.min(1, rLife * 2.8), 0.42) * 54.0;
-          const slashW = (18.0 + Math.sin(rLife * Math.PI) * 26.0) * (1.0 - rLife * 0.35);
-          this.purpleRiftMesh.scale.set(slashLen, 16.0, slashW);
+          const slashLen = 24.0 + Math.pow(Math.min(1, rLife * 2.6), 0.42) * 90.0;
+          const slashW = (28.0 + Math.sin(rLife * Math.PI) * 38.0) * (1.0 - rLife * 0.35);
+          this.purpleRiftMesh.scale.set(slashLen, 22.0, slashW);
 
           const sLife = Math.min(1, rAge / 1.45);
           this.shockMesh.visible = sLife < 1;
-          const sR = 10.0 + Math.pow(sLife, 0.5) * 116.0;
-          this.shockMesh.scale.set(sR, (1.0 - sLife * 0.55) * 14.0, sR);
+          const sR = 16.0 + Math.pow(sLife, 0.48) * 132.0;
+          this.shockMesh.scale.set(sR, (1.0 - sLife * 0.55) * 18.0, sR);
+
+          const s2Age = this.sakugaAge - 0.38;
+          const s2Life = s2Age > 0 ? Math.min(1, s2Age / 1.45) : -1;
+          this.shockMesh2.visible = s2Life >= 0 && s2Life < 1;
+          if (this.shockMesh2.visible) {
+            const sR2 = 12.0 + Math.pow(s2Life, 0.5) * 136.0;
+            this.shockMesh2.scale.set(sR2, (1.0 - s2Life * 0.55) * 14.0, sR2);
+          }
         } else {
           this.purpleRiftMesh.visible = false;
           this.shockMesh.visible = false;
+          this.shockMesh2.visible = false;
         }
       }
       }

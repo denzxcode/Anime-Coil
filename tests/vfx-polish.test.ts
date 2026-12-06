@@ -250,7 +250,7 @@ test('pickup and death accents remain distinct, bounded, and respect reduced mot
   }
 });
 
-test('FoxUltimateVfx consolidates detonation into <=7 instanced draws and clears cleanly', () => {
+test('FoxUltimateVfx consolidates arena-wiper detonation into <=8 instanced draws and clears cleanly', () => {
   const fx = new FoxUltimateVfx();
   fx.trigger(12, -8);
   fx.update(0.18, false);
@@ -260,7 +260,10 @@ test('FoxUltimateVfx consolidates detonation into <=7 instanced draws and clears
     if (o instanceof THREE.InstancedMesh && o.count === 0) return;
     visibleDraws++;
   });
-  assert.ok(visibleDraws >= 5 && visibleDraws <= 7, `expected 5..7 consolidated draws, got ${visibleDraws}`);
+  assert.ok(visibleDraws >= 5 && visibleDraws <= 8, `expected 5..8 consolidated draws, got ${visibleDraws}`);
+  fx.update(1.0, false);
+  const shockDome = fx.group.getObjectByName('fox-arena-shock-dome') as THREE.Mesh | undefined;
+  assert.ok(shockDome && shockDome.visible && shockDome.scale.x >= 100, 'Fox shock dome expands to arena-wiper scale');
   assert.equal(fx.getFlipbookQuality(), '8x8-2048');
   fx.setFlipbookQuality('6x6-1024');
   assert.equal(fx.getFlipbookQuality(), '6x6-1024');
@@ -298,12 +301,34 @@ test('AbilityVfx2 hides during ultimates, renders Pomu whip-ring & Shiro volumet
   ]);
   vfx.update(shiro, 0.5, 0.016, false, anchors);
   assert.equal(vfx.group.children.length, childCountBefore);
+  const hitCross = vfx.group.getObjectByName('ability-vfx-hit-cross') as THREE.InstancedMesh | undefined;
+  assert.ok(hitCross && hitCross.visible && hitCross.count >= 2, 'pooled sakuga hit-confirm cross-flashes should trigger');
+
+  // Fox Rush spawns pooled speed-afterimage rings
+  const kitsu = new Arena('ember', () => 0.5, 1, 0);
+  kitsu.activate(kitsu.player);
+  vfx.ingest(kitsu.events);
+  vfx.update(kitsu, 0.65, 0.07, false, anchors);
+  vfx.update(kitsu, 0.72, 0.07, false, anchors);
+  const foxRings = vfx.group.getObjectByName('fox-rush-afterimage-rings') as THREE.InstancedMesh | undefined;
+  assert.ok(foxRings && foxRings.visible && foxRings.count >= 1, 'Fox Rush sonic afterimage rings should spawn');
 
   // Hides cleanly during ultimates (0 stray draws!)
   shiro.activateNuke(shiro.player);
   vfx.update(shiro, 0.6, 0.016, false, anchors);
   assert.equal(vfx.group.visible, false);
   vfx.dispose();
+});
+
+test('PurpleCinematic avoids scene PointLights to prevent first-cast shader recompilation stalls', () => {
+  const scene = new THREE.Scene();
+  const purple = new PurpleCinematic(scene, 'desktop');
+  let pointLights = 0;
+  purple.group.traverse((o) => {
+    if (o instanceof THREE.PointLight) pointLights++;
+  });
+  assert.equal(pointLights, 0, 'PurpleCinematic must not add PointLights into the active scene graph');
+  purple.dispose();
 });
 
 test('PurpleCinematic makes both Azure Blue and Reversal Red prominently visible during t=0.4-1.2s buildup', () => {
@@ -338,6 +363,18 @@ test('UltimateAftermath hides empty pools and keeps smooth celestial Spirit dome
     }
   });
   assert.ok(maxSphereVerts > lowPolyDome.getAttribute('position').count, 'Spirit dome keeps smooth high-segment geometry');
+  // Verify arena-wiper scale across spirit, skybreaker, and purple
+  for (const kind of ['spirit', 'skybreaker', 'purple'] as const) {
+    aftermath.trigger(kind, 0, 0, false);
+    for (let s = 0; s < 10; s++) aftermath.update(0.08 * (s + 1), 0.08, false, false);
+    let maxScale = 0;
+    aftermath.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.visible) {
+        maxScale = Math.max(maxScale, o.scale.x, o.scale.z);
+      }
+    });
+    assert.ok(maxScale >= 100, `${kind} aftermath should sweep to arena-wiper scale (>=100u), got ${maxScale}`);
+  }
   aftermath.clear();
   aftermath.group.traverse((o) => {
     if (o instanceof THREE.InstancedMesh) assert.equal(o.visible, false, 'empty instanced pools stay hidden');

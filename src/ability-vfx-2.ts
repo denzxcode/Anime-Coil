@@ -52,6 +52,29 @@ interface WhipArc {
   color: THREE.Color;
 }
 
+interface HitCross {
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  age: number;
+  life: number;
+  scale: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface AfterimageRing {
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  age: number;
+  life: number;
+  scale: number;
+}
+
 const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 
@@ -402,7 +425,7 @@ function createPomuWhipRingMaterial() {
   });
 }
 
-/** Shiro Infinity Veil: Translucent volumetric violet spatial dome with Fresnel distortion & caustic rim! */
+/** Shiro Infinity Veil: Translucent volumetric violet spatial dome with pulsing geometric/hex distortion rim! */
 function createVeilDomeMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -435,26 +458,102 @@ function createVeilDomeMaterial() {
       varying vec3 vLocalDir;
       void main() {
         float ndv = clamp(abs(dot(normalize(vNormalV), normalize(vViewPos))), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, 2.1);
+        float fresnel = pow(1.0 - ndv, 1.9);
 
-        // Subtle spatial refraction bands + shimmering caustic rim
+        // Crisp pulsing geometric/hex spatial-warp rim + subtle caustic ripples
         float ang = atan(vLocalDir.z, vLocalDir.x);
-        float caustic = sin(ang * 8.0 + vLocalDir.y * 12.0 - uTime * 3.4) * cos(ang * 5.0 - vLocalDir.y * 9.0 + uTime * 2.2);
-        float shimmer = smoothstep(0.15, 0.92, caustic * 0.5 + 0.5);
-        float baseBand = smoothstep(0.0, 0.08, vLocalDir.y) * smoothstep(0.32, 0.02, vLocalDir.y);
+        float hexA = abs(sin(ang * 12.0 + vLocalDir.y * 10.0 - uTime * 2.4));
+        float hexB = abs(sin(ang * 12.0 - vLocalDir.y * 10.0 + uTime * 1.9));
+        float hexEdge = smoothstep(0.84, 0.98, max(hexA, hexB)) * (0.35 + 0.65 * fresnel);
+        float pulseWave = pow(0.5 + 0.5 * sin(vLocalDir.y * 14.0 - uTime * 5.2), 4.0);
+        float baseBand = smoothstep(0.0, 0.07, vLocalDir.y) * smoothstep(0.30, 0.02, vLocalDir.y);
         float collapseWave = uCollapse > 0.01 ? smoothstep(0.14, 0.0, abs(vLocalDir.y - (1.0 - uCollapse))) : 0.0;
 
-        vec3 voidViolet = vec3(0.28, 0.10, 0.68);
-        vec3 spatialLavender = vec3(0.68, 0.44, 1.0);
-        vec3 causticCyan = vec3(0.56, 0.92, 1.0);
+        vec3 voidViolet = vec3(0.24, 0.08, 0.66);
+        vec3 spatialLavender = vec3(0.68, 0.42, 1.0);
+        vec3 causticCyan = vec3(0.54, 0.94, 1.0);
 
-        vec3 col = mix(voidViolet, spatialLavender, clamp(fresnel * 0.72 + shimmer * 0.35, 0.0, 1.0));
-        col = mix(col, causticCyan, clamp(fresnel * shimmer * 0.78 + baseBand * 0.68 + collapseWave, 0.0, 1.0));
+        vec3 col = mix(voidViolet, spatialLavender, clamp(fresnel * 0.72 + pulseWave * 0.32, 0.0, 1.0));
+        col = mix(col, causticCyan, clamp(hexEdge * 0.85 + baseBand * 0.72 + collapseWave, 0.0, 1.0));
 
-        float alpha = (0.06 + fresnel * 0.46 + baseBand * 0.34 + shimmer * fresnel * 0.22 + collapseWave * 0.55) * uOpacity;
+        float alpha = (0.06 + fresnel * 0.46 + baseBand * 0.38 + hexEdge * 0.34 + pulseWave * fresnel * 0.18 + collapseWave * 0.55) * uOpacity;
         if (alpha < 0.015) discard;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.78));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
         #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** Instanced 4-point sakuga anime hit-confirm / KO / knockback cross-flash (1 draw call, 0 when idle). */
+function createHitCrossMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec4 aCross;
+      varying vec2 vUv;
+      varying vec4 vCross;
+      void main() {
+        vUv = uv;
+        vCross = aCross;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying vec4 vCross;
+      void main() {
+        float life = vCross.w;
+        if (life <= 0.01) discard;
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float ax = exp(-abs(p.y) * 14.0) * (1.0 - smoothstep(0.0, 0.98, abs(p.x)));
+        float ay = exp(-abs(p.x) * 14.0) * (1.0 - smoothstep(0.0, 0.98, abs(p.y)));
+        float diag = exp(-abs(abs(p.x) - abs(p.y)) * 18.0) * (1.0 - smoothstep(0.0, 0.62, r)) * 0.55;
+        float core = exp(-r * r * 14.0);
+        float star = clamp(core * 1.3 + ax + ay + diag, 0.0, 1.0);
+        if (star < 0.03) discard;
+        vec3 tint = vCross.rgb;
+        vec3 col = mix(tint, vec3(1.0, 0.99, 0.95), clamp(core + star * 0.45, 0.0, 1.0));
+        gl_FragColor = vec4(col * 1.5, star * life);
+      }
+    `,
+  });
+}
+
+/** Instanced Fox Rush sonic speed-afterimage ring shader (1 draw call for up to 6 rings). */
+function createFoxAfterimageMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute float aLife;
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        vUv = uv;
+        vLife = aLife;
+        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        if (vLife <= 0.01) discard;
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float ring = smoothstep(0.98, 0.88, r) * smoothstep(0.68, 0.82, r);
+        if (ring < 0.02) discard;
+        vec3 col = mix(vec3(1.0, 0.28, 0.05), vec3(1.0, 0.88, 0.42), smoothstep(0.76, 0.92, r));
+        gl_FragColor = vec4(col * 1.35, ring * vLife * 0.78);
       }
     `,
   });
@@ -705,6 +804,21 @@ export class AbilityVfx2 {
   private scorchPool: THREE.InstancedMesh;
   private scorches: GroundScorch[] = [];
 
+  // 7. Snappy 4-point sakuga hit-confirm / KO / knockback cross-flashes (1 draw, 0 when idle)
+  private hitCrossGeo = new THREE.PlaneGeometry(2.4, 2.4);
+  private hitCrossAttr = new THREE.InstancedBufferAttribute(new Float32Array(16 * 4), 4);
+  private hitCrossMat = createHitCrossMaterial();
+  private hitCrossPool: THREE.InstancedMesh;
+  private hitCrosses: HitCross[] = [];
+
+  // 8. Fox Rush vivid speed-afterimage rings along the rush path (1 draw, 0 when idle)
+  private foxAfterimageGeo = new THREE.PlaneGeometry(2.8, 2.8);
+  private foxAfterimageAttr = new THREE.InstancedBufferAttribute(new Float32Array(6), 1);
+  private foxAfterimageMat = createFoxAfterimageMaterial();
+  private foxAfterimagePool: THREE.InstancedMesh;
+  private foxAfterimages: AfterimageRing[] = [];
+  private veilSiphonClock = 0;
+
   private foxTrailClock = 0;
   private pomuSteamClock = 0;
   private wasFoxActive = false;
@@ -713,6 +827,8 @@ export class AbilityVfx2 {
   private readonly maxParticles = 140;
   private readonly maxWhips = 22;
   private readonly maxScorches = 10;
+  private readonly maxCrosses = 16;
+  private readonly maxAfterimages = 6;
 
   constructor() {
     this.group.name = 'ability-vfx-2';
@@ -756,9 +872,9 @@ export class AbilityVfx2 {
     this.kiLancePool.renderOrder = 5;
     this.kiLancePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-    this.kiTrailGeo = new THREE.PlaneGeometry(5.8, 1.35);
+    this.kiTrailGeo = new THREE.PlaneGeometry(7.6, 1.65);
     this.kiTrailGeo.rotateX(-Math.PI / 2);
-    this.kiTrailGeo.translate(-2.9, 0, 0);
+    this.kiTrailGeo.translate(-3.8, 0, 0);
     this.kiTrailPool = new THREE.InstancedMesh(this.kiTrailGeo, this.kiTrailMat, 6);
     this.kiTrailPool.count = 0;
     this.kiTrailPool.visible = false;
@@ -865,6 +981,27 @@ export class AbilityVfx2 {
     this.scorchPool.renderOrder = 1;
     this.scorchPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.scorchPool);
+
+    this.hitCrossGeo.rotateX(-Math.PI / 2);
+    this.hitCrossGeo.setAttribute('aCross', this.hitCrossAttr);
+    this.hitCrossPool = new THREE.InstancedMesh(this.hitCrossGeo, this.hitCrossMat, this.maxCrosses);
+    this.hitCrossPool.name = 'ability-vfx-hit-cross';
+    this.hitCrossPool.count = 0;
+    this.hitCrossPool.visible = false;
+    this.hitCrossPool.frustumCulled = false;
+    this.hitCrossPool.renderOrder = 6;
+    this.hitCrossPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.hitCrossPool);
+
+    this.foxAfterimageGeo.setAttribute('aLife', this.foxAfterimageAttr);
+    this.foxAfterimagePool = new THREE.InstancedMesh(this.foxAfterimageGeo, this.foxAfterimageMat, this.maxAfterimages);
+    this.foxAfterimagePool.name = 'fox-rush-afterimage-rings';
+    this.foxAfterimagePool.count = 0;
+    this.foxAfterimagePool.visible = false;
+    this.foxAfterimagePool.frustumCulled = false;
+    this.foxAfterimagePool.renderOrder = 4;
+    this.foxAfterimagePool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.foxAfterimagePool);
   }
 
   /** Pre-compiles every AbilityVfx2 shader program up front to prevent mid-combat compile hitches. */
@@ -931,6 +1068,16 @@ export class AbilityVfx2 {
     this.whips.push({ ...w, age: 0 });
   }
 
+  private spawnCross(c: Omit<HitCross, 'age'>) {
+    if (this.hitCrosses.length >= this.maxCrosses) this.hitCrosses.shift();
+    this.hitCrosses.push({ ...c, age: 0 });
+  }
+
+  private spawnAfterimage(a: Omit<AfterimageRing, 'age'>) {
+    if (this.foxAfterimages.length >= this.maxAfterimages) this.foxAfterimages.shift();
+    this.foxAfterimages.push({ ...a, age: 0 });
+  }
+
   ingest(events: readonly GameEvent[]) {
     const mobile = this.profile === 'mobile';
     for (const e of events) {
@@ -983,22 +1130,37 @@ export class AbilityVfx2 {
         } else if (e.character === 'eclipse') {
           this.spawnScorch(e.x, e.z, 4.0, 2.2, 'veil');
         }
+      } else if (e.type === 'ki-launch') {
+        // Bold azure muzzle burst & directional cross-flash on Ki Cannon fire
+        const dir = e.direction ?? 0;
+        this.spawnCross({
+          x: e.x, y: 0.96, z: e.z, angle: -dir, life: 0.18, scale: 2.4,
+          r: 0.25, g: 0.85, b: 1.0,
+        });
+        this.spawnWhip({
+          x: e.x, y: 0.9, z: e.z, angle: dir + Math.PI * 0.5, life: 0.22, scale: 2.2,
+          color: new THREE.Color('#80eeff'),
+        });
       } else if (e.type === 'ki-impact') {
-        // Directional starburst hit-confirm + knockback spark cone
+        // Dramatic directional starburst hit-confirm + sakuga cross-flash + knockback spark cone
         const kb = Math.max(1.0, Math.min(2.2, e.knockbackStrength ?? 1.0));
-        this.spawnScorch(e.x, e.z, 3.6 * Math.min(1.4, intensity), 3.0, 'ki', e.direction ?? 0);
+        this.spawnScorch(e.x, e.z, 4.2 * Math.min(1.4, intensity), 3.0, 'ki', e.direction ?? 0);
+        this.spawnCross({
+          x: e.x, y: 1.05, z: e.z, angle: -(e.direction ?? 0), life: 0.24,
+          scale: 3.4 * Math.min(1.45, intensity), r: 0.22, g: 0.86, b: 1.0,
+        });
         this.spawnWhip({
           x: e.x, y: 0.95, z: e.z,
           angle: (e.direction ?? 0) + Math.PI * 0.5,
           life: 0.30,
-          scale: 3.4 * Math.min(1.35, intensity),
+          scale: 3.8 * Math.min(1.35, intensity),
           color: new THREE.Color('#78ebff'),
         });
         this.spawnWhip({
           x: e.x, y: 1.02, z: e.z,
           angle: (e.direction ?? 0) - Math.PI * 0.5,
           life: 0.22,
-          scale: 2.4 * Math.min(1.35, intensity),
+          scale: 2.8 * Math.min(1.35, intensity),
           color: new THREE.Color('#ffffff'),
         });
         const count = mobile ? 10 : 18;
@@ -1006,14 +1168,14 @@ export class AbilityVfx2 {
         for (let i = 0; i < count; i++) {
           const spread = (i / Math.max(1, count - 1) - 0.5) * Math.PI * 1.45;
           const a = baseDir + spread;
-          const spd = (6.5 + (i % 4) * 3.2) * kb;
+          const spd = (7.2 + (i % 4) * 3.4) * kb;
           this.spawnParticle({
             x: e.x, y: 0.92, z: e.z,
             vx: Math.cos(a) * spd,
             vy: 2.4 + (i % 3) * 1.4,
             vz: Math.sin(a) * spd,
             life: 0.36 + (i % 3) * 0.10,
-            size: (0.24 + (i % 2) * 0.14) * Math.min(1.3, intensity),
+            size: (0.26 + (i % 2) * 0.15) * Math.min(1.3, intensity),
             color: new THREE.Color(i % 3 === 0 ? '#ffe68c' : i % 3 === 1 ? '#ffffff' : '#3cd0ff'),
             gravity: -4.8,
             drag: 0.90,
@@ -1021,32 +1183,38 @@ export class AbilityVfx2 {
           });
         }
       } else if (e.type === 'player-elimination') {
-        // Crisp low-draw-call hit-confirm elimination spark burst!
+        // Crisp sakuga hit-confirm elimination cross-flash + double arc + directional spark burst!
+        const heavy = e.tag === 'wall-slam' || e.tag === 'coil-slam' || intensity > 1.15;
+        this.spawnCross({
+          x: e.x, y: 1.08, z: e.z, angle: (e.id * 0.91) % Math.PI, life: heavy ? 0.30 : 0.24,
+          scale: (heavy ? 4.4 : 3.2) * Math.min(1.4, intensity),
+          r: 1.0, g: heavy ? 0.32 : 0.78, b: heavy ? 0.18 : 0.28,
+        });
         this.spawnWhip({
           x: e.x, y: 0.95, z: e.z,
           angle: (e.id * 1.37) % (Math.PI * 2),
           life: 0.28,
-          scale: 2.8 * Math.min(1.35, intensity),
+          scale: (heavy ? 3.6 : 2.9) * Math.min(1.35, intensity),
           color: new THREE.Color('#ffe06e'),
         });
         this.spawnWhip({
           x: e.x, y: 1.0, z: e.z,
           angle: (e.id * 1.37 + Math.PI) % (Math.PI * 2),
           life: 0.22,
-          scale: 2.1 * Math.min(1.35, intensity),
+          scale: (heavy ? 2.8 : 2.2) * Math.min(1.35, intensity),
           color: new THREE.Color('#ff5e3a'),
         });
         const count = mobile ? 6 : 12;
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2 + (e.id % 5) * 0.2;
-          const spd = (7.2 + (i % 3) * 2.8) * Math.min(1.4, intensity);
+          const spd = (7.8 + (i % 3) * 3.0) * Math.min(1.4, intensity);
           this.spawnParticle({
             x: e.x, y: 0.88, z: e.z,
             vx: Math.cos(a) * spd,
             vy: 2.8 + (i % 3) * 1.3,
             vz: Math.sin(a) * spd,
             life: 0.32 + (i % 3) * 0.08,
-            size: 0.24 + (i % 2) * 0.12,
+            size: 0.26 + (i % 2) * 0.13,
             color: new THREE.Color(i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#ffd866' : '#ff5a36'),
             gravity: -5.2,
             drag: 0.89,
@@ -1054,26 +1222,36 @@ export class AbilityVfx2 {
           });
         }
       } else if (e.type === 'graze') {
+        const isWhip = e.tag === 'whip-snap';
+        this.spawnCross({
+          x: e.x, y: 1.0, z: e.z, angle: Math.atan2(e.z, e.x), life: 0.20,
+          scale: (isWhip ? 3.0 : 2.1) * Math.min(1.3, intensity),
+          r: isWhip ? 1.0 : 1.0, g: isWhip ? 0.48 : 0.88, b: isWhip ? 0.72 : 0.36,
+        });
         this.spawnWhip({
           x: e.x, y: 0.95, z: e.z,
           angle: Math.atan2(e.z, e.x),
           life: 0.24,
-          scale: 1.9 * Math.min(1.25, intensity),
-          color: new THREE.Color('#ffe57f'),
+          scale: (isWhip ? 2.8 : 2.0) * Math.min(1.25, intensity),
+          color: new THREE.Color(isWhip ? '#ff76a8' : '#ffe57f'),
         });
         const count = mobile ? 5 : 8;
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
           this.spawnParticle({
             x: e.x, y: 0.85, z: e.z,
-            vx: Math.cos(a) * 6.8, vy: 2.4 + (i % 2) * 1.2, vz: Math.sin(a) * 6.8,
-            life: 0.26, size: 0.19,
-            color: new THREE.Color(i % 2 ? '#72f0ff' : '#ffe378'),
+            vx: Math.cos(a) * 7.2, vy: 2.4 + (i % 2) * 1.2, vz: Math.sin(a) * 7.2,
+            life: 0.26, size: 0.20,
+            color: new THREE.Color(isWhip ? (i % 2 ? '#ff6ea4' : '#fff2d6') : (i % 2 ? '#72f0ff' : '#ffe378')),
             gravity: -2.0, drag: 0.88, kind: 'spark',
           });
         }
       } else if (e.type === 'convergence-burst') {
-        this.spawnScorch(e.x, e.z, 6.2, 3.8, 'graze');
+        this.spawnScorch(e.x, e.z, 6.8, 3.8, 'graze');
+        this.spawnCross({
+          x: e.x, y: 1.15, z: e.z, angle: 0.4, life: 0.34, scale: 5.2,
+          r: 1.0, g: 0.84, b: 0.38,
+        });
         const count = mobile ? 8 : 16;
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
@@ -1229,13 +1407,21 @@ export class AbilityVfx2 {
       this.lastPlayerPos.set(p.x, 0.5, p.z);
       if (dt > 0 && !reducedMotion) {
         this.foxTrailClock += dt;
-        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.24 : 0.14)) {
+        if (this.foxTrailClock >= (this.profile === 'mobile' ? 0.22 : 0.13)) {
           this.foxTrailClock = 0;
+          this.spawnAfterimage({
+            x: hx - Math.cos(p.angle) * 0.6 * scale,
+            y: hy + 0.12 * scale,
+            z: hz - Math.sin(p.angle) * 0.6 * scale,
+            angle: Math.PI / 2 - p.angle,
+            life: 0.34,
+            scale: 1.18 * scale,
+          });
           this.spawnScorch(
             p.x - Math.cos(p.angle) * 1.4,
             p.z - Math.sin(p.angle) * 1.4,
-            1.25 * scale,
-            1.6,
+            1.35 * scale,
+            1.7,
             'fox',
             Math.PI / 2 - p.angle,
           );
@@ -1243,11 +1429,11 @@ export class AbilityVfx2 {
             x: p.x - Math.cos(p.angle) * 1.2,
             y: 0.48,
             z: p.z - Math.sin(p.angle) * 1.2,
-            vx: -Math.cos(p.angle) * 2.8 + Math.sin(time * 19) * 1.2,
-            vy: 1.7,
-            vz: -Math.sin(p.angle) * 2.8 + Math.cos(time * 23) * 1.2,
-            life: 0.65,
-            size: 0.24 * scale,
+            vx: -Math.cos(p.angle) * 3.0 + Math.sin(time * 19) * 1.2,
+            vy: 1.8,
+            vz: -Math.sin(p.angle) * 3.0 + Math.cos(time * 23) * 1.2,
+            life: 0.68,
+            size: 0.26 * scale,
             color: new THREE.Color('#ffaa38'),
             gravity: 0.5,
             drag: 0.94,
@@ -1296,13 +1482,13 @@ export class AbilityVfx2 {
       const proj = projectiles[i];
       dummy.position.set(proj.x, 0.90, proj.z);
       dummy.rotation.set(0, Math.PI / 2 - proj.direction, reducedMotion ? 0 : time * 18 + proj.id);
-      dummy.scale.set(1.25, 1.25, 1.45);
+      dummy.scale.set(1.48, 1.48, 1.75);
       dummy.updateMatrix();
       this.kiLancePool.setMatrixAt(i, dummy.matrix);
 
       dummy.position.set(proj.x, 0.86, proj.z);
       dummy.rotation.set(0, -proj.direction, 0);
-      dummy.scale.set(1.35, 1.0, 1.05);
+      dummy.scale.set(1.45, 1.0, 1.15);
       dummy.updateMatrix();
       this.kiTrailPool.setMatrixAt(i, dummy.matrix);
     }
@@ -1329,7 +1515,7 @@ export class AbilityVfx2 {
       this.pomuWhipMesh.visible = true;
       this.pomuWhipMesh.position.set(hx, 0.65 * scale, hz);
       this.pomuWhipMesh.rotation.set(0, -p.angle, 0);
-      const ringSize = (2.75 + Math.abs(signedTurn) * 0.75) * scale;
+      const ringSize = (3.35 + Math.abs(signedTurn) * 0.95) * scale;
       this.pomuWhipMesh.scale.set(ringSize, 1, ringSize);
       this.pomuWhipMat.uniforms.uIntensity.value = reducedMotion ? intensity * 0.65 : intensity;
       this.pomuWhipMat.uniforms.uTurn.value = reducedMotion ? 0 : signedTurn;
@@ -1375,10 +1561,34 @@ export class AbilityVfx2 {
 
       this.veilDome.visible = true;
       this.veilDome.position.set(p.x, -0.28, p.z);
-      this.veilDome.scale.set(1, 0.56, 1);
+      this.veilDome.scale.set(1, 0.58, 1);
       this.veilDome.rotation.y = reducedMotion ? 0 : time * 0.28;
-      this.veilDomeMat.uniforms.uOpacity.value = op * (reducedMotion ? 0.55 : 0.92);
+      this.veilDomeMat.uniforms.uOpacity.value = op * (reducedMotion ? 0.55 : 0.94);
       this.veilDomeMat.uniforms.uCollapse.value = 0;
+
+      // Inward energy siphon motes swirling smoothly from VEIL_RADIUS rim toward Shiro (0 extra draws!)
+      if (dt > 0 && !reducedMotion) {
+        this.veilSiphonClock += dt;
+        if (this.veilSiphonClock >= (this.profile === 'mobile' ? 0.16 : 0.08)) {
+          this.veilSiphonClock = 0;
+          const a = time * 4.7 + (p.x + p.z) * 0.3;
+          const r = VEIL_RADIUS * 0.86;
+          this.spawnParticle({
+            x: p.x + Math.cos(a) * r,
+            y: 0.75 + (Math.sin(time * 9) * 0.35 + 0.35),
+            z: p.z + Math.sin(a) * r,
+            vx: -Math.cos(a) * 14.5 - Math.sin(a) * 4.5,
+            vy: 0.4,
+            vz: -Math.sin(a) * 14.5 + Math.cos(a) * 4.5,
+            life: 0.56,
+            size: 0.22,
+            color: new THREE.Color(Math.cos(time * 11) > 0 ? '#8ef0ff' : '#b27aff'),
+            gravity: 0,
+            drag: 0.96,
+            kind: 'spark',
+          });
+        }
+      }
     } else {
       if (this.wasVeilActive) {
         this.veilCollapseAge = 0;
@@ -1538,6 +1748,59 @@ export class AbilityVfx2 {
       this.whipPool.instanceMatrix.needsUpdate = true;
       if (this.whipPool.instanceColor) this.whipPool.instanceColor.needsUpdate = true;
     }
+
+    // 9. Update pooled 4-point sakuga hit-confirm cross-flashes
+    let cCount = 0;
+    for (let i = this.hitCrosses.length - 1; i >= 0; i--) {
+      const c = this.hitCrosses[i];
+      c.age += dt;
+      if (c.age >= c.life) {
+        this.hitCrosses.splice(i, 1);
+        continue;
+      }
+      const t = c.age / c.life;
+      const pop = Math.sin(Math.min(1, t * 2.5) * Math.PI * 0.5);
+      const scl = c.scale * (0.45 + pop * 0.78) * (1 - t * 0.35);
+      dummy.position.set(c.x, c.y, c.z);
+      dummy.rotation.set(0, c.angle + t * 0.35, 0);
+      dummy.scale.setScalar(Math.max(0.01, scl));
+      dummy.updateMatrix();
+      this.hitCrossPool.setMatrixAt(cCount, dummy.matrix);
+      this.hitCrossAttr.setXYZW(cCount, c.r, c.g, c.b, 1 - t * t);
+      cCount++;
+    }
+    this.hitCrossPool.count = cCount;
+    this.hitCrossPool.visible = cCount > 0;
+    if (cCount > 0) {
+      this.hitCrossPool.instanceMatrix.needsUpdate = true;
+      this.hitCrossAttr.needsUpdate = true;
+    }
+
+    // 10. Update Fox Rush sonic speed-afterimage rings
+    let aCount = 0;
+    for (let i = this.foxAfterimages.length - 1; i >= 0; i--) {
+      const a = this.foxAfterimages[i];
+      a.age += dt;
+      if (a.age >= a.life) {
+        this.foxAfterimages.splice(i, 1);
+        continue;
+      }
+      const t = a.age / a.life;
+      const scl = a.scale * (0.85 + t * 1.15);
+      dummy.position.set(a.x, a.y, a.z);
+      dummy.rotation.set(0, a.angle, 0);
+      dummy.scale.set(scl, scl * 0.85, 1);
+      dummy.updateMatrix();
+      this.foxAfterimagePool.setMatrixAt(aCount, dummy.matrix);
+      this.foxAfterimageAttr.setX(aCount, 1 - t);
+      aCount++;
+    }
+    this.foxAfterimagePool.count = aCount;
+    this.foxAfterimagePool.visible = aCount > 0;
+    if (aCount > 0) {
+      this.foxAfterimagePool.instanceMatrix.needsUpdate = true;
+      this.foxAfterimageAttr.needsUpdate = true;
+    }
   }
 
   clear() {
@@ -1572,6 +1835,13 @@ export class AbilityVfx2 {
     this.whips.length = 0;
     this.whipPool.count = 0;
     this.whipPool.visible = false;
+    this.hitCrosses.length = 0;
+    this.hitCrossPool.count = 0;
+    this.hitCrossPool.visible = false;
+    this.foxAfterimages.length = 0;
+    this.foxAfterimagePool.count = 0;
+    this.foxAfterimagePool.visible = false;
+    this.veilSiphonClock = 0;
     this.foxTrailClock = 0;
     this.pomuSteamClock = 0;
   }
@@ -1621,5 +1891,11 @@ export class AbilityVfx2 {
     this.scorchGeo.dispose();
     this.scorchMat.dispose();
     this.scorchPool.dispose();
+    this.hitCrossGeo.dispose();
+    this.hitCrossMat.dispose();
+    this.hitCrossPool.dispose();
+    this.foxAfterimageGeo.dispose();
+    this.foxAfterimageMat.dispose();
+    this.foxAfterimagePool.dispose();
   }
 }

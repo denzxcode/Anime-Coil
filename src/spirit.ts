@@ -135,7 +135,7 @@ export class SpiritCinematic {
       geo.setAttribute('uv', new THREE.BufferAttribute(coordinates, 2));
       const ribbon = new THREE.Mesh(geo, new THREE.ShaderMaterial({
         uniforms: {
-          tint: { value: new THREE.Color(parity ? '#9bebff' : '#45cbff') },
+          tint: { value: new THREE.Color(parity ? '#ffe590' : '#34d2ff') },
           time: { value: 0 },
           strength: { value: 0 },
         },
@@ -234,21 +234,20 @@ export class SpiritCinematic {
     const travel=flight*flight;
     const x=THREE.MathUtils.lerp(casterX,impact.x,travel);
     const z=THREE.MathUtils.lerp(casterZ,impact.z,travel);
-    // Rise above Kairo during charge so the first frames stay inside the
-    // gameplay camera before the cinematic camera blend has finished.
-    const orbRadius=(1+charge*11)*1.6;
+    // Rise above Kairo as a colossal celestial mini-sun hovering over the entire arena
+    const orbRadius=(1.0+charge*13.0)*1.82;
     const y=spiritOrbHeight(charge,flight,orbRadius);
     this.orb.visible=!detonated; this.orb.position.set(x,y,z); this.orb.scale.setScalar(orbRadius*(reduced?1:1-THREE.MathUtils.smoothstep(t,2.12,2.4)*.09-THREE.MathUtils.smoothstep(t,3.24,3.4)*.13));
-    this.orb.rotation.y=reduced?0:t*.12; this.staged.orbCenter.copy(this.orb.position);
+    this.orb.rotation.y=reduced?0:t*.14; this.staged.orbCenter.copy(this.orb.position);
     this.shell.material.uniforms.time.value = reduced ? 0 : t;
     this.shell.material.uniforms.compression.value=reduced?0:THREE.MathUtils.smoothstep(t,1.85,2.4)+THREE.MathUtils.smoothstep(t,3.15,3.4)*.8;
 
     this.halo.visible=this.profile==='desktop' && !reduced;
-    this.halo.material.opacity = .07 + charge * .10;
+    this.halo.material.opacity = .10 + charge * .16;
     this.arms.visible=!detonated; this.arms.position.set(casterX,casterY,casterZ);
     this.arms.scale.setScalar(serpentScale(p.mass)); this.arms.rotation.y=-(anchor?.angle ?? this.cast.angle);
     this.shoulders.forEach((arm,i)=>{arm.rotation.z= flight*-1.9; arm.rotation.x=(i?1:-1)*(.35-charge*.25);});
-    this.shadow.visible=!detonated; this.shadow.position.set(x,-.36,z); this.shadow.scale.setScalar(4+charge*14+flight*8); this.shadow.material.opacity=.1+flight*.28;
+    this.shadow.visible=!detonated; this.shadow.position.set(x,-.36,z); this.shadow.scale.setScalar(7+charge*24+flight*12); this.shadow.material.opacity=.14+flight*.30;
     this.marker.visible=!detonated; this.marker.position.set(impact.x,-.34,impact.z);
     this.wave.visible=detonated; this.wave.position.set(impact.x,-.32,impact.z); this.wave.scale.setScalar(1+Math.min(1,blast/1.4)*155); this.wave.material.opacity=fade*.62;
     this.shock.forEach((ring,i)=>{ring.visible=detonated&&(i===0||this.profile==='desktop')&&!reduced;ring.position.set(impact.x,-.3+i*.012,impact.z);ring.scale.setScalar(2+Math.max(0,blast-i*.12)*(104+i*28));ring.material.opacity=Math.max(0,1-(blast-i*.12)/1.1)*.55;});
@@ -277,10 +276,10 @@ export class SpiritCinematic {
       this.dummy.scale.set(1.2*fade,.65*fade,1.8*fade);this.dummy.rotation.set(blast*2+i,-a,blast);this.dummy.updateMatrix();this.petals.setMatrixAt(i,this.dummy.matrix);
     }
     for(let i=0;i<this.motes.count;i++) {
-      const a=i*2.39996 + (reduced ? 0 : t*.25), phase=((reduced ? 0 : t*.72)+i/this.motes.count)%1, r=detonated?10+blast*18:(1-phase)*(72 + (i%4)*10);
-      this.dummy.position.set((detonated?impact.x:x)+Math.cos(a)*r,detonated?2+blast*(8+i%6):0.8 + y*Math.pow(phase, 0.85),(detonated?impact.z:z)+Math.sin(a)*r);
-      const moteS = (.22+(i%3)*.12)*(detonated?fade:Math.sin(phase*Math.PI));
-      this.dummy.scale.set(moteS, moteS * (detonated ? 1 : 2.1), moteS);this.dummy.rotation.set(0,-a,0);this.dummy.updateMatrix();this.motes.setMatrixAt(i,this.dummy.matrix);
+      const a=i*2.39996 + (reduced ? 0 : t*.28), phase=((reduced ? 0 : t*.78)+i/this.motes.count)%1, r=detonated?16+blast*42:(1-phase)*(108 + (i%4)*14);
+      this.dummy.position.set((detonated?impact.x:x)+Math.cos(a)*r,detonated?3+blast*(14+i%6):0.9 + y*Math.pow(phase, 0.82),(detonated?impact.z:z)+Math.sin(a)*r);
+      const moteS = (.34+(i%3)*.18)*(detonated?fade:Math.sin(phase*Math.PI));
+      this.dummy.scale.set(moteS, moteS * (detonated ? 1.2 : 2.6), moteS);this.dummy.rotation.set(0,-a,0);this.dummy.updateMatrix();this.motes.setMatrixAt(i,this.dummy.matrix);
     }
     for(const mesh of [this.cloud,this.petals,this.motes]) mesh.instanceMatrix.needsUpdate=true;
     const gathering = !reduced && t > .14 && t < 2.4;
@@ -307,11 +306,11 @@ export class SpiritCinematic {
           const progress=j/31, offset=(n*32+j)*2;
           const taper=Math.pow(Math.sin(progress*Math.PI),1.1);
           if (gathering) {
-            const angle=i*Math.PI/5+progress*2.25+t*.32;
-            const radius=(1-progress)*(38+(i%3)*7+charge*12);
-            const width=.07+taper*(.78+(i%3)*.22);
+            const angle=i*Math.PI/5+progress*2.45+t*.38;
+            const radius=(1-progress)*(88+(i%3)*12+charge*24);
+            const width=.12+taper*(1.25+(i%3)*.32);
             const cx=casterX+Math.cos(angle)*radius, cz=casterZ+Math.sin(angle)*radius;
-            const cy=THREE.MathUtils.lerp(1+(i%3)*2,y,Math.pow(progress,.84));
+            const cy=THREE.MathUtils.lerp(1.2+(i%3)*2.5,y,Math.pow(progress,.82));
             positions.setXYZ(offset,cx-Math.sin(angle)*width,cy,cz+Math.cos(angle)*width);
             positions.setXYZ(offset+1,cx+Math.sin(angle)*width,cy,cz-Math.cos(angle)*width);
           } else {

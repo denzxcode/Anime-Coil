@@ -141,7 +141,9 @@ export class PurpleCinematic {
     this.red.name = 'purple-red-repulsion';
     this.blue = new THREE.Mesh(sphere, polaritySurface(false));
     this.blue.name = 'purple-blue-attraction';
-    this.group.add(this.core, this.cavity, this.red, this.blue, this.light);
+    // Do NOT attach PointLight to scene graph: toggling PointLight visibility forces Three.js to recompile
+    // every MeshToonMaterial/MeshStandardMaterial across the entire arena on cast (causing the 611ms spike!).
+    this.group.add(this.core, this.cavity, this.red, this.blue);
     for (let i = 0; i < 2; i++) {
       const reflection = new THREE.Mesh(new THREE.CircleGeometry(1, 24), material(i ? '#469cff' : '#ff597b'));
       reflection.rotation.x = -Math.PI / 2; this.reflections.push(reflection); this.group.add(reflection);
@@ -212,12 +214,24 @@ export class PurpleCinematic {
   prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
     if (this.disposed) return;
     const prev = this.group.visible;
-    const saved = this.group.children.map((c) => ({ o: c, v: c.visible }));
+    const saved: Array<{ o: THREE.Object3D; v: boolean; c?: number }> = [];
+    for (const c of this.group.children) {
+      if (c instanceof THREE.InstancedMesh) {
+        saved.push({ o: c, v: c.visible, c: c.count });
+        c.visible = true;
+        c.count = 1;
+      } else {
+        saved.push({ o: c, v: c.visible });
+        c.visible = true;
+      }
+    }
     this.group.visible = true;
-    for (const c of this.group.children) c.visible = true;
     try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
     this.group.visible = prev;
-    for (const s of saved) s.o.visible = s.v;
+    for (const s of saved) {
+      s.o.visible = s.v;
+      if (s.o instanceof THREE.InstancedMesh && s.c !== undefined) s.o.count = s.c;
+    }
   }
   clear(){this.group.visible=false;this.light.intensity=0;this.core.material.uniforms.alpha.value=0;}
   dispose(){
@@ -247,44 +261,46 @@ export class PurpleCinematic {
     const charge = Math.min(1, t / NUKE_BLAST), fade = Math.max(0, 1 - blast / (NUKE_DURATION - NUKE_BLAST));
     const merge = THREE.MathUtils.smoothstep(t, 1.2, 2.5), compress = THREE.MathUtils.smoothstep(t, 2.5, NUKE_BLAST);
     const rupture = detonated ? 1 - smooth(.16, 1.05, blast) : 0;
-    const front = detonated ? Math.min(125, 7 + blast * 93) : 0;
+    const front = detonated ? Math.min(142, 12 + blast * 118) : 0;
     this.group.position.set(p.x, 0, p.z);
     this.core.material.uniforms.time.value = softened ? 0 : t;
     this.core.material.uniforms.compression.value=reduced?0:compress;
 
     this.sparks.material.color.set("#d8b6ff");
     this.light.color.set("#a347ff");
-    const height = 5;
+    const height = 8.5;
     this.core.position.y = height;
     this.sparks.position.y = height;
     const fusion = smooth(1.43, 2.26, t);
     const handoff = 1 - smooth(0, .075, blast);
-    const chargeSize = (.4 + charge * charge * 6) * 2.65 * (1 - compress * .64);
-    const radius = Math.max(.5, chargeSize * (.38 + .62 * fusion)) * (detonated && managed ? .36 + handoff * .64 : 1);
+    // Colossal light-warping imaginary mass core (~21u radius / 42u diameter!)
+    const chargeSize = (.65 + charge * charge * 8.2) * 3.1 * (1 - compress * .56);
+    const radius = Math.max(.8, chargeSize * (.40 + .60 * fusion)) * (detonated && managed ? .38 + handoff * .62 : 1);
     const fold = softened ? 0 : compress * .16 * (1 - smooth(3.12, NUKE_BLAST, t));
-    if (detonated && !managed) this.core.scale.setScalar(5 + blast * 22);
+    if (detonated && !managed) this.core.scale.setScalar(10 + blast * 38);
     else this.core.scale.set(radius * (1 + fold), radius * (1 - fold), radius);
     this.core.visible = fusion > .015 && (!detonated || !managed || handoff > .01);
     this.core.material.uniforms.alpha.value = detonated && !managed
       ? rupture * (reduced ? .16 : .3) : .99 * fusion * handoff;
     this.cavity.visible = detonated && blast < .9; this.cavity.position.y = height;
-    this.cavity.scale.setScalar(3 + Math.min(blast, .75) * 20);
+    this.cavity.scale.setScalar(6 + Math.min(blast, .75) * 34);
     this.cavity.material.opacity = (1 - smooth(.08, .9, blast)) * (reduced ? .25 : .55);
     this.corona.visible = detonated && rupture > .01;
     this.corona.position.y = height;
-    this.corona.scale.setScalar(6+Math.min(blast,1.25)*49);
+    this.corona.scale.setScalar(10+Math.min(blast,1.25)*72);
     this.corona.material.uniforms.time.value = reduced ? 0 : t;
     this.corona.material.uniforms.alpha.value = rupture*(reduced?.18:.58);
-    const redBirth = smooth(.14, .48, t), blueBirth = smooth(.02, .28, t);
+    const redBirth = smooth(.12, .46, t), blueBirth = smooth(.02, .26, t);
     const absorb = 1 - smooth(1.65, 2.35, t);
-    const orbit = 12.2 * (1 - merge) + .55 * merge;
-    const spin = reduced ? 0 : t * (1.28 + 3.25 * smooth(.72, 1.95, t));
-    const bob = reduced ? 0 : Math.sin(t * 4.2) * 1.4 * (1 - merge);
-    this.red.position.set(Math.cos(spin + .27) * orbit, height + 1.65 * (1 - merge) + bob, Math.sin(spin + .27) * orbit);
-    this.blue.position.set(-Math.cos(spin) * orbit, height - .85 * (1 - merge) - bob, -Math.sin(spin) * orbit);
+    // Wide violent arena-spanning Lapse Blue & Reversal Red convergence orbit (~1.6x bigger orbs!)
+    const orbit = 17.5 * (1 - merge) + .65 * merge;
+    const spin = reduced ? 0 : t * (1.35 + 3.45 * smooth(.72, 1.95, t));
+    const bob = reduced ? 0 : Math.sin(t * 4.2) * 2.1 * (1 - merge);
+    this.red.position.set(Math.cos(spin + .27) * orbit, height + 2.2 * (1 - merge) + bob, Math.sin(spin + .27) * orbit);
+    this.blue.position.set(-Math.cos(spin) * orbit, height - 1.1 * (1 - merge) - bob, -Math.sin(spin) * orbit);
     const pulse = reduced ? 1 : 1 + 0.08 * Math.sin(t * 14);
-    this.red.scale.setScalar(Math.max(.14, (2.95 + merge * 1.05) * redBirth * pulse));
-    this.blue.scale.setScalar(Math.max(.14, (3.25 + merge * 1.05) * blueBirth * pulse));
+    this.red.scale.setScalar(Math.max(.2, (4.6 + merge * 1.65) * redBirth * pulse));
+    this.blue.scale.setScalar(Math.max(.2, (5.0 + merge * 1.65) * blueBirth * pulse));
     this.reflections.forEach((reflection, i) => {
       const source = i ? this.blue : this.red;
       const alpha = (i ? blueBirth : redBirth) * absorb;
@@ -293,27 +309,36 @@ export class PurpleCinematic {
       source.material.uniforms.time.value = softened ? 0 : t;
       reflection.visible = source.visible;
       reflection.position.set(source.position.x, -.32, source.position.z);
-      reflection.scale.setScalar(source.scale.x * 2.15);
-      reflection.material.opacity = (reduced ? .08 : .26) * alpha;
+      reflection.scale.setScalar(source.scale.x * 2.55);
+      reflection.material.opacity = (reduced ? .08 : .30) * alpha;
     });
     for (let i = 0; i < this.rings.length; i++) {
       const ring = this.rings[i];
       const preMergeOrbit = !detonated && fusion <= .08 && i < 2 && blueBirth > .08;
-      ring.material.color.set(preMergeOrbit ? (i === 0 ? "#38b6ff" : "#ff365e") : i % 2 ? "#7750ff" : "#e1afff");
+      const pullVortex = !detonated && !reduced && i === 2 && t > .25;
+      ring.material.color.set(preMergeOrbit ? (i === 0 ? "#38b6ff" : "#ff365e") : i % 2 ? "#8b4dff" : "#f0b8ff");
       const delay = i * .115, waveAge = Math.max(0, blast - delay);
-      const orbiting = (i < (reduced || compress > .55 ? 1 : 2) && fusion > .08) || preMergeOrbit;
+      const orbiting = (i < (reduced || compress > .55 ? 1 : 2) && fusion > .08) || preMergeOrbit || pullVortex;
       ring.visible = detonated ? blast >= delay && waveAge < 1.2 : orbiting;
       if (preMergeOrbit) {
         const orbRef = i === 0 ? this.blue : this.red;
         ring.position.copy(orbRef.position);
-        ring.scale.setScalar(orbRef.scale.x * 1.52);
+        ring.scale.setScalar(orbRef.scale.x * 1.56);
         ring.rotation.set(Math.PI / 2 + (i === 0 ? -.42 : .48), reduced ? 0 : t * (i === 0 ? 1.8 : -2.1), 0);
-        ring.material.opacity = (i === 0 ? blueBirth : redBirth) * absorb * (softened ? .35 : .68);
+        ring.material.opacity = (i === 0 ? blueBirth : redBirth) * absorb * (softened ? .35 : .74);
+        continue;
+      }
+      if (pullVortex) {
+        const pullCycle = ((t * 1.05) % 1);
+        ring.position.set(0, -.20, 0);
+        ring.scale.setScalar(72 * (1 - pullCycle) + 12 * pullCycle);
+        ring.rotation.set(Math.PI / 2, 0, t * .9);
+        ring.material.opacity = Math.sin(pullCycle * Math.PI) * .52 * (softened ? .45 : 1);
         continue;
       }
       ring.position.set(0, detonated ? (i === 4 ? height : -.24 + i * .014) : height, 0);
       ring.scale.setScalar(
-        detonated ? Math.min(134, 5 + waveAge * (118 + i * 9)) : radius * (i === 0 ? 1.38 : 1.66),
+        detonated ? Math.min(148, 8 + waveAge * (134 + i * 10)) : radius * (i === 0 ? 1.48 : 1.86),
       );
       ring.rotation.set(
         detonated && i === 4 ? 0 : Math.PI / 2 + (detonated ? 0 : i === 0 ? -.54 : .67),
@@ -321,8 +346,8 @@ export class PurpleCinematic {
         0,
       );
       ring.material.opacity = detonated
-        ? (1 - smooth(.35, 1.2, waveAge)) * (i === 4 ? .28 : .6) * (reduced ? .35 : 1)
-        : (i === 0 ? .66 : .38) * fusion * (1 - compress * .55) * (softened ? .5 : 1);
+        ? (1 - smooth(.35, 1.2, waveAge)) * (i === 4 ? .28 : .65) * (reduced ? .35 : 1)
+        : (i === 0 ? .72 : .44) * fusion * (1 - compress * .52) * (softened ? .5 : 1);
     }
     this.filaments.forEach((line, side) => {
       if(visual?.managed&&detonated){line.visible=false;return;}
@@ -403,11 +428,11 @@ export class PurpleCinematic {
       for (let i = 0; i < this.fractures.count; i++) {
         const main = i < 4, side = i % 2 ? 1 : -1;
         const angle = p.angle + (side > 0 ? .12 : 3.5) + Math.sin(i * 2.399963) * (main ? .56 : 1.43);
-        const reach = Math.min(88, front * 1.12) * (main ? 1 - i * .06 : .20 + i % 5 * .081);
-        const offset = main ? .55 : 2.3 + i % 4 * 1.04;
+        const reach = Math.min(136, front * 1.28) * (main ? 1 - i * .05 : .28 + i % 5 * .10);
+        const offset = main ? .65 : 3.2 + i % 4 * 1.4;
         this.dummy.position.set(Math.cos(angle) * offset, -.19 + (i % 3) * .006, Math.sin(angle) * offset);
         this.dummy.rotation.set(0, -angle, 0);
-        this.dummy.scale.set(reach, 1, main ? 2.05 : .68 + i % 4 * .27);
+        this.dummy.scale.set(reach, 1, main ? 3.2 : 1.05 + i % 4 * .38);
         this.dummy.updateMatrix();
         this.fractures.setMatrixAt(i, this.dummy.matrix);
       }
@@ -427,10 +452,10 @@ export class PurpleCinematic {
     }
     this.shards.instanceMatrix.needsUpdate = this.sheets.instanceMatrix.needsUpdate = true;
     this.sparks.visible = !reduced && (detonated ? rupture > .01 : fusion > .12 && compress < .86);
-    this.sparks.scale.setScalar(detonated ? 10 + blast * 57 : radius * (1.5 + (1 - fusion) * .8));
+    this.sparks.scale.setScalar(detonated ? 18 + blast * 88 : radius * (1.8 + (1 - fusion) * 1.0));
     this.sparks.rotation.y = reduced ? 0 : t * 0.4;
-    this.sparks.material.opacity = detonated ? rupture : fusion * (1 - compress) * (softened ? .24 : .52);
-    this.light.intensity = reduced ? 0 : detonated ? rupture * 38 : 4 + merge * 16;
+    this.sparks.material.opacity = detonated ? rupture : fusion * (1 - compress) * (softened ? .24 : .60);
+    this.light.intensity = 0;
     if(visual?.managed && detonated){
       this.corona.visible=false;this.cavity.visible=false;for(const ring of this.rings)ring.visible=false;
       this.shards.visible=false;this.sheets.visible=false;this.sparks.visible=false;for(const line of this.filaments)line.visible=false;
