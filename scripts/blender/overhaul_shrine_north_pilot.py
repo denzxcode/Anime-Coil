@@ -11,6 +11,7 @@ Anime Coil Quality Overhaul — Shrine North Threshold PBR -> Stylized Kyoto Gol
 import bpy
 import os
 import numpy as np
+from mathutils import Matrix
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC_BLEND = os.path.join(ROOT_DIR, "assets", "pilot-v5", "shrine_pilot_v5.blend")
@@ -197,8 +198,18 @@ def decimate_mesh(obj: bpy.types.Object, ratio: float):
 
 
 def merge_children_by_material(parent_empty: bpy.types.Object):
-    """Merge child meshes that share the same primary material into 1 draw call per material inside each Pilot node."""
+    """Bake parent-local transforms cleanly into mesh data, then merge child meshes by primary material."""
     children = [o for o in parent_empty.children if o.type == 'MESH']
+    inv_parent = parent_empty.matrix_world.inverted()
+    for ch in children:
+        if ch.data.users > 1:
+            ch.data = ch.data.copy()
+        local_mat = inv_parent @ ch.matrix_world
+        ch.data.transform(local_mat)
+        ch.matrix_parent_inverse = Matrix.Identity(4)
+        ch.matrix_basis = Matrix.Identity(4)
+        ch.data.update()
+
     by_mat = {}
     for ch in children:
         mat_key = ch.data.materials[0].name if len(ch.data.materials) > 0 and ch.data.materials[0] else "__none__"
@@ -215,6 +226,8 @@ def merge_children_by_material(parent_empty: bpy.types.Object):
         bpy.context.view_layer.objects.active = group[0]
         bpy.ops.object.join()
         group[0].name = f"{parent_empty.name}_{mat_key.replace('Mat_', '')}"
+        group[0].matrix_parent_inverse = Matrix.Identity(4)
+        group[0].matrix_basis = Matrix.Identity(4)
         merged_count += 1
     return merged_count
 

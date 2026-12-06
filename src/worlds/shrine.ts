@@ -1072,8 +1072,10 @@ export function shrine(b: WorldBuilder) {
   outsideRing.position.y = -0.74;
   b.group.add(outsideRing);
 
-  // 1b. Two Layered Atmospheric Kyoto Sunset Mountain Ridges (replaces single crude zigzag wall!)
-  createMountainRidge(b, 'shrine-kyoto-mountains-mid', 278, 72, 0.6, '#362135', '#1b162d', 0.35, mobile);
+  // 1b. Two Layered Atmospheric Kyoto Sunset Mountain Ridges (1 ridge on mobile to stay under 80 draws with v5 pilot!)
+  if (!mobile) {
+    createMountainRidge(b, 'shrine-kyoto-mountains-mid', 278, 72, 0.6, '#362135', '#1b162d', 0.35, mobile);
+  }
   createMountainRidge(b, 'shrine-kyoto-mountains', 370, 112, 2.3, '#462638', '#151329', 0.68, mobile);
 
   // 1c. Tranquil Twilight Koi Moat Water (lightweight subtle shimmer — no harsh grey-blue stripes!)
@@ -1154,12 +1156,16 @@ export function shrine(b: WorldBuilder) {
   b.group.add(medMesh);
 
   const bronzeRimMat = b.material(new THREE.MeshToonMaterial({ color: '#9c7642' }));
-  for (const [rad, tube] of [[14.85, 0.20], [11.2, 0.13]] as const) {
-    const ring = new THREE.Mesh(b.geo(new THREE.TorusGeometry(rad, tube, 6, mobile ? 32 : 52)), bronzeRimMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -0.46;
-    b.group.add(ring);
-  }
+  const rimSegs = mobile ? 32 : 52;
+  const rOuter = new THREE.TorusGeometry(14.85, 0.20, 6, rimSegs);
+  const rInner = new THREE.TorusGeometry(11.2, 0.13, 6, rimSegs);
+  const mergedRims = mergeGeometries([rOuter, rInner], false)!;
+  rOuter.dispose();
+  rInner.dispose();
+  const bronzeRim = new THREE.Mesh(b.geo(mergedRims), bronzeRimMat);
+  bronzeRim.rotation.x = -Math.PI / 2;
+  bronzeRim.position.y = -0.46;
+  b.group.add(bronzeRim);
 
   // 4. Perimeter Evening Mist Ring strictly outside R = 115
   const mistMat = b.material(new THREE.ShaderMaterial({
