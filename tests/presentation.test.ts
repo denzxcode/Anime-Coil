@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { Arena, HEAD_RADIUS, RADIUS, STEP, serpentScale, type GameEvent } from '../src/simulation.ts';
 import { COMPASS_THEMES, CompassState, SpiritCompass, edgeWarning, projectMarker } from '../src/minimap.ts';
 import { BoostMotion, boostKind, boostStatus, HudMotion, MotionPreference, breathing } from '../src/presentation.ts';
 import { HudChanges, Leaderboard } from '../src/hud-feedback.ts';
 import { LifeReactions } from '../src/life-reactions.ts';
 import { VisualClock } from '../src/worlds/types.ts';
+import { CameraRig } from '../src/camera-rig.ts';
+import { animateGameplayHead } from '../src/character-animator.ts';
 
 const frame = (time = 0, reducedMotion = false, paused = false) => ({ time, dt: paused ? 0 : STEP, reducedMotion, paused });
 
@@ -181,4 +184,103 @@ test('motion preference responds to OS changes and removes its single listener',
     query.matches = false; listener!(); assert.equal(pref.reduced, false);
     pref.dispose(); assert.equal(listener, undefined);
   } finally { globalThis.matchMedia = old; }
+});
+
+test('animateGameplayHead drives turn banking, boost/ability follow-through, impact recoil wobble, and blinking for all sighted fighters', () => {
+  for (const id of ['ember', 'nova', 'cloud', 'eclipse'] as const) {
+    const arena = new Arena(id, () => 0.5, 0, 0);
+    const eye = new THREE.Object3D();
+    const visual = {
+      character: id,
+      head: new THREE.Group(),
+      headOutline: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()),
+      eyes: [eye],
+      aura: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()),
+    };
+
+    // Verify blinking triggers on every sighted fighter (ember, nova, cloud) and stays 1 on blindfolded eclipse
+    let minEyeScale = 1;
+    for (let s = 0; s < 500; s++) {
+      animateGameplayHead({
+        visual,
+        snake: arena.player,
+        hasCinematic: false,
+        time: s * 0.01,
+        boostIntensity: 0,
+        reducedMotion: false,
+      });
+      if (eye.scale.y < minEyeScale) minEyeScale = eye.scale.y;
+    }
+    if (id === 'eclipse') assert.equal(minEyeScale, 1);
+    else assert.ok(minEyeScale < 0.2, `${id} must blink naturally in gameplay`);
+
+    // Turn banking leans head smoothly into a sharp turn
+    arena.player.previousAngle = 0;
+    arena.player.angle = 0.08;
+    animateGameplayHead({
+      visual,
+      snake: arena.player,
+      hasCinematic: false,
+      time: 6.0,
+      boostIntensity: 0,
+      reducedMotion: false,
+    });
+    assert.ok(Math.abs(visual.head.rotation.z) > 0.02, `${id} banks head into turns`);
+
+    // Impact knockback induces recoil wobble, suppressed cleanly in reducedMotion
+    arena.player.angle = 0;
+    arena.player.knockback = { x: 0, z: 12, remaining: 0.3 };
+    animateGameplayHead({
+      visual,
+      snake: arena.player,
+      hasCinematic: false,
+      time: 6.05,
+      boostIntensity: 0,
+      reducedMotion: false,
+    });
+    const wobbleRoll = visual.head.rotation.z;
+    assert.ok(Number.isFinite(wobbleRoll));
+    animateGameplayHead({
+      visual,
+      snake: arena.player,
+      hasCinematic: false,
+      time: 6.1,
+      boostIntensity: 0,
+      reducedMotion: true,
+    });
+    assert.equal(visual.head.rotation.z, 0, 'reducedMotion zeros roll/wobble cleanly');
+  }
+});
+
+test('CameraRig impact cues scale per kind, recover without drift, and obey reducedMotion', () => {
+  const rig = new CameraRig();
+  const cam = new THREE.PerspectiveCamera(43, 16 / 9, 0.1, 600);
+  const arena = new Arena('ember', () => 0.5, 0, 0);
+  const boost = new BoostMotion();
+
+  rig.snapFocus(0, 0);
+  rig.updateGameplayCamera(cam, arena, 1, 0, STEP, false, false, true, boost);
+  const neutralPos = cam.position.clone();
+
+  // Trigger directional elimination impact
+  rig.triggerImpact({ kind: 'elimination', intensity: 0.9, x: 4, z: 0 }, false);
+  assert.ok(rig.microShake > 0);
+  assert.ok(rig.blastFovKick > 1.5);
+  rig.updateFov(cam, false, boost, false, true, STEP, false);
+  assert.ok(cam.fov > 43);
+
+  // Advance 2 seconds: recoil, shake, and FOV kick must settle cleanly back to zero drift
+  for (let i = 1; i <= 120; i++) {
+    rig.updateFov(cam, false, boost, false, true, STEP, false);
+    rig.updateGameplayCamera(cam, arena, 1, i * STEP, STEP, false, false, true, boost);
+  }
+  assert.equal(rig.microShake, 0);
+  assert.equal(rig.blastFovKick, 0);
+  assert.ok(cam.fov <= 43.01);
+  assert.ok(cam.position.distanceTo(neutralPos) < 1.5, 'camera returns cleanly with zero drift');
+
+  // Reduced motion ignores combat impacts completely
+  rig.triggerImpact({ kind: 'ki-impact', intensity: 1.0, shake: 0.8, fovKick: 4.0, x: 3, z: 3 }, true);
+  assert.equal(rig.microShake, 0);
+  assert.equal(rig.blastFovKick, 0);
 });

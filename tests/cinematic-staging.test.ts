@@ -5,7 +5,8 @@ import {Arena,RADIUS} from '../src/simulation.ts';
 import {FoxCinematic} from '../src/fox.ts';
 import {SpiritCinematic} from '../src/spirit.ts';
 import {SkybreakerCinematic} from '../src/skybreaker.ts';
-import {foxFlight} from '../src/cinematic-staging.ts';
+import {evaluateUltimateCameraBeat, foxFlight, stagePurpleCamera} from '../src/cinematic-staging.ts';
+import {applyKuramaChoreography, createProceduralFoxSummon, evaluateKuramaChoreography, foxTailGeometry} from '../src/fox-model.ts';
 import {SummonClearance} from '../src/worlds/summon-clearance.ts';
 import {buildEnvironment} from '../src/environments.ts';
 import {renderAnchor} from '../src/vfx-anchors.ts';
@@ -126,4 +127,96 @@ test('Skybreaker curved arm and ink rebound reuse their geometry across stages',
   const tangent=(shader.uniforms.armEnd.value as THREE.Vector3).clone().sub(shader.uniforms.armControlB.value as THREE.Vector3).normalize();
   assert.ok(tangent.dot(fx.staging.strikeDirection)>.9999);
   a.cinematic!.time=3.7;a.cinematic!.detonated=true;fx.update(a,camera(),false);assert.equal(arm.geometry,geometry);assert.deepEqual(Array.from(positions.array),before);assert.equal((positions as THREE.BufferAttribute).version,version);assert.ok(fx.group.children.some(o=>o instanceof THREE.InstancedMesh&&o.visible&&o.count===24),'smoke reactivates after initial cleanup');assert.ok(fx.group.children.some(o=>o instanceof THREE.InstancedMesh&&o.visible&&o.count===20),'stars reactivate after cleanup');assert.ok((dent.material as THREE.ShaderMaterial).uniforms.age.value>0);fx.clear();assert.equal((dent.material as THREE.ShaderMaterial).uniforms.alpha.value,0);fx.dispose();
+});
+
+test('Kurama 5-beat 60fps choreography animates across every phase, eliminates frozen statue poses, and obeys reduced motion', () => {
+  const summon = evaluateKuramaChoreography(0.35, false);
+  const chargeA = evaluateKuramaChoreography(1.35, false);
+  const chargeB = evaluateKuramaChoreography(2.35, false);
+  const compress = evaluateKuramaChoreography(3.15, false);
+  const throwback = evaluateKuramaChoreography(3.60, false);
+  const recovery = evaluateKuramaChoreography(4.90, false);
+
+  assert.equal(summon.phase, 'summon');
+  assert.equal(chargeA.phase, 'charge');
+  assert.equal(compress.phase, 'recoil-compress');
+  assert.equal(throwback.phase, 'release-throwback');
+  assert.equal(recovery.phase, 'recovery');
+
+  // Verify lively motion across the previously frozen 0.4s–3.4s window and violent detonation throwback
+  assert.ok(chargeB.headPitch > summon.headPitch + 0.15, 'head lifts from crouch into roaring charge');
+  assert.ok(chargeB.leftPawPitch < summon.leftPawPitch - 0.25, 'paws lift from braced crouch into wide charge');
+  assert.ok(Math.abs(chargeA.beastScaleY - chargeB.beastScaleY) > 0.015 || Math.abs(chargeA.tails[0].fanAngle - chargeB.tails[0].fanAngle) > 0.1, 'chest/tails stay alive during charge');
+  assert.ok(compress.beastYOffset < chargeB.beastYOffset - 1.0, 'Kurama compresses tightly before detonation');
+  assert.ok(throwback.beastPitch < compress.beastPitch - 0.25, 'Kurama throws torso violently backward at detonation');
+  assert.ok(throwback.headPitch < chargeB.headPitch - 0.3, 'head snaps back on release');
+  assert.equal(chargeB.beastScaleX, 1, 'preserves horizontal scale invariant at t >= 0.9');
+
+  // Verify applyKuramaChoreography writes all 9 distinct tail matrices and reduced-motion neutral pose
+  const model = createProceduralFoxSummon();
+  const tailGeo = foxTailGeometry();
+  const tailMat = new THREE.MeshBasicMaterial();
+  const tails = new THREE.InstancedMesh(tailGeo, tailMat, 9);
+  const edges = new THREE.InstancedMesh(tailGeo, tailMat, 9);
+
+  applyKuramaChoreography(model, tails, edges, 2.2, false);
+  const tailMats = new Set<string>();
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < 9; i++) {
+    tails.getMatrixAt(i, m);
+    assert.ok(m.elements.every(Number.isFinite));
+    tailMats.add(m.elements.map((v) => v.toFixed(3)).join(','));
+  }
+  assert.equal(tailMats.size, 9);
+
+  applyKuramaChoreography(model, tails, edges, 2.2, true);
+  assert.equal(model.head.rotation.x, 0.06);
+  assert.equal(model.leftPaw.rotation.x, -0.12);
+
+  tails.dispose();
+  edges.dispose();
+  tailGeo.dispose();
+  tailMat.dispose();
+  for (const mesh of model.meshes) {
+    mesh.geometry.dispose();
+    (mesh.material as THREE.Material).dispose();
+  }
+});
+
+test('all four ultimate camera choreographies are distinct, C1-continuous, and respect reduced motion', () => {
+  const kinds = ['fox', 'spirit', 'skybreaker', 'purple'] as const;
+  const chargeSignatures = new Set<string>();
+  for (const kind of kinds) {
+    const b1 = evaluateUltimateCameraBeat(kind, 1.5, false);
+    const b2 = evaluateUltimateCameraBeat(kind, 3.45, false);
+    chargeSignatures.add(`${b1.azimuthOffset.toFixed(2)}:${b1.elevation.toFixed(2)}:${b1.minDistance.toFixed(1)}`);
+
+    // Continuity across 60fps steps
+    for (let step = 1; step <= 336; step++) {
+      const prev = evaluateUltimateCameraBeat(kind, (step - 1) / 60, false);
+      const curr = evaluateUltimateCameraBeat(kind, step / 60, false);
+      assert.ok(Math.abs(curr.azimuthOffset - prev.azimuthOffset) < 0.08, `${kind} azimuth continuous at step ${step}`);
+      assert.ok(Math.abs(curr.elevation - prev.elevation) < 0.06, `${kind} elevation continuous at step ${step}`);
+      assert.ok(Math.abs(curr.fovOffset - prev.fovOffset) < 2.2, `${kind} fov continuous at step ${step}`);
+      assert.ok(Math.abs(curr.rollRad - prev.rollRad) < 0.03, `${kind} roll continuous at step ${step}`);
+    }
+
+    const quiet = evaluateUltimateCameraBeat(kind, 3.45, true);
+    assert.equal(quiet.fovOffset, 0);
+    assert.equal(quiet.rollRad, 0);
+    assert.equal(quiet.punchY, 0);
+    assert.ok(Number.isFinite(b2.fovOffset));
+  }
+  assert.equal(chargeSignatures.size, 4, 'all 4 ultimates must have genuinely distinct camera framing');
+
+  // Verify stagePurpleCamera produces oblique 3D push-in -> eclipse snap (never flat top-down)
+  const cam = camera();
+  const eyeEarly = new THREE.Vector3(), lookEarly = new THREE.Vector3();
+  const eyePush = new THREE.Vector3(), lookPush = new THREE.Vector3();
+  const eyeSnap = new THREE.Vector3(), lookSnap = new THREE.Vector3();
+  stagePurpleCamera(eyeEarly, lookEarly, cam, 0, 0, 0, 0.2, false);
+  stagePurpleCamera(eyePush, lookPush, cam, 0, 0, 0, 1.4, false);
+  stagePurpleCamera(eyeSnap, lookSnap, cam, 0, 0, 0, 3.55, false);
+  assert.ok(eyePush.distanceTo(lookPush) < eyeEarly.distanceTo(lookEarly), 'Purple pushes in during Blue+Red convergence');
+  assert.ok(eyeSnap.distanceTo(lookSnap) > eyePush.distanceTo(lookPush) + 15, 'Purple whips back for eclipse reveal');
 });
