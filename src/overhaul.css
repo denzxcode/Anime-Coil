@@ -832,18 +832,18 @@ body.in-cinematic #skill-visual {
 
 /* 5A. FOX SPIRIT BOMB — Nine-Tail Flame Brush Seal */
 #cinematic.fox .cinema-title-frame {
-  background: linear-gradient(96deg, rgba(28, 9, 6, 0.08) 0%, rgba(30, 10, 6, 0.88) 14%, rgba(50, 16, 8, 0.9) 86%, rgba(28, 9, 6, 0.08) 100%);
-  border-top: 2px solid #ffaa44;
-  border-bottom: 3px solid #e63917;
+  background: linear-gradient(96deg, rgba(28, 9, 6, 0.14) 0%, rgba(30, 10, 6, 0.92) 14%, rgba(52, 16, 8, 0.94) 86%, rgba(28, 9, 6, 0.14) 100%);
+  border-top: 2px solid #ffbe5c;
+  border-bottom: 3px solid #ff5622;
   transform: skewX(-12deg) translateY(calc((1 - var(--cinema-title, 0)) * 12px));
-  box-shadow: 0 10px 34px rgba(230, 57, 23, 0.34), inset 0 0 24px rgba(255, 140, 32, 0.16);
+  box-shadow: 0 10px 36px rgba(255, 86, 24, 0.42), inset 0 0 26px rgba(255, 168, 52, 0.22);
 }
 
 #cinematic.fox #cinema-stage::before {
   content: "「 九尾封滅 · NINE-TAIL SEAL 」";
-  color: #ffc26e;
+  color: #ffe29e;
   font-style: italic;
-  text-shadow: 0 2px 10px rgba(34, 8, 4, 0.95);
+  text-shadow: 0 2px 10px rgba(34, 8, 4, 0.96), 0 0 14px rgba(255, 152, 42, 0.65);
 }
 
 #cinematic.fox #cinema-name {
@@ -851,11 +851,12 @@ body.in-cinematic #skill-visual {
   font-style: italic;
   font-weight: 900;
   letter-spacing: -0.03em;
-  background: linear-gradient(180deg, #fff6d6 0%, #ffc457 52%, #ff6b22 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 3px 0 #3d0f06) drop-shadow(0 0 20px rgba(255, 120, 28, 0.68));
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #fff3c9;
+  filter: none;
+  text-shadow: 0 3px 0 #5a1608, 0 0 18px rgba(255, 168, 46, 0.95), 0 0 38px rgba(255, 82, 18, 0.75);
 }
 
 #cinematic.fox #cinema-caption {

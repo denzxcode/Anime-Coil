@@ -20,6 +20,14 @@ function formatTagLabel(tag: string): string {
   return tag.trim().replace(/[-_]+/g, ' ').toUpperCase().slice(0, 22);
 }
 
+const CAST_CUE_MAP: Record<string, { label: string; sub: string; duration: number }> = {
+  'fox-rush': { label: 'FOX RUSH', sub: 'SURGE', duration: 0.72 },
+  'ki-charge': { label: 'KI CHARGE', sub: 'CHARGING', duration: 0.65 },
+  'ki-launch': { label: 'KI CANNON', sub: 'FIRE', duration: 0.72 },
+  'elastic-twist': { label: 'ELASTIC TWIST', sub: 'WHIP ACTIVE', duration: 0.75 },
+  'infinity-veil': { label: 'INFINITY VEIL', sub: 'DOMAIN', duration: 0.78 },
+};
+
 /**
  * Extracts at most one high-priority, restrained combat HUD micro-feedback cue from a step's events.
  * Consumes optional `GameEventFeelFields` (`intensity`, `knockbackStrength`, `comboCount`, `tag`).
@@ -38,29 +46,65 @@ export function combatCueFromEvents(events: readonly GameEvent[]): CombatFeedbac
       if (event.tag) koTag = event.tag;
       continue;
     }
-    if (event.type === 'ki-impact' && event.id === 0) {
+    if (event.type === 'ki-impact' && (event.id === 0 || event.targetId === 0)) {
       const knock = event.knockbackStrength ?? 0;
       const intensity = Math.max(0.7, Math.min(1.6, event.intensity ?? (knock >= 1.15 ? 1.25 : 0.95)));
       const isWallSlam = event.tag === 'wall-slam' || knock >= 1.35;
       const isHeavyKnock = knock >= 1.05 || event.tag === 'knockback';
-      const candidate: CombatFeedbackCue = isWallSlam
-        ? { kind: 'knockback', label: 'WALL SLAM', sub: 'HEAVY IMPACT', intensity, duration: 0.95 }
-        : isHeavyKnock
-          ? { kind: 'knockback', label: 'KNOCKBACK', sub: 'KI SHOVE', intensity, duration: 0.85 }
-          : { kind: 'hit-confirm', label: 'HIT CONFIRM', sub: 'KI LANCE', intensity, duration: 0.72 };
+      const candidate: CombatFeedbackCue = event.id === 0
+        ? isWallSlam
+          ? { kind: 'knockback', label: 'WALL SLAM', sub: 'HEAVY IMPACT', intensity, duration: 0.95 }
+          : isHeavyKnock
+            ? { kind: 'knockback', label: 'KNOCKBACK', sub: 'KI SHOVE', intensity, duration: 0.85 }
+            : { kind: 'hit-confirm', label: 'HIT CONFIRM', sub: 'KI LANCE', intensity, duration: 0.72 }
+        : isWallSlam
+          ? { kind: 'knockback', label: 'WALL SLAM', sub: 'SHOVED', intensity, duration: 0.85 }
+          : { kind: 'knockback', label: 'KI HIT', sub: 'STAGGERED', intensity, duration: 0.72 };
       if (!bestHit || candidate.intensity > bestHit.intensity) bestHit = candidate;
       continue;
     }
-    if ((event.id === 0 || event.targetId === 0) && event.tag && event.type !== 'collect' && event.type !== 'death') {
-      const label = formatTagLabel(event.tag);
+    if (event.type === 'graze' && event.id === 0 && event.tag) {
+      const rawTag = event.tag.trim().toLowerCase();
+      const intensity = Math.max(0.7, Math.min(1.5, event.intensity ?? 0.9));
+      const candidate: CombatFeedbackCue = rawTag === 'whip-snap'
+        ? { kind: 'knockback', label: 'WHIP SNAP', sub: 'KNOCKBACK', intensity, duration: 0.82 }
+        : rawTag === 'fox-graze'
+          ? { kind: 'hit-confirm', label: 'FOX GRAZE', sub: '+FLOW · -CD', intensity, duration: 0.78 }
+          : { kind: 'hit-confirm', label: formatTagLabel(event.tag), sub: 'GRAZE SURGE', intensity, duration: 0.75 };
+      if (!bestHit || candidate.intensity > bestHit.intensity) bestHit = candidate;
+      continue;
+    }
+    if (event.type === 'ki-launch' && event.id === 0) {
+      const mapped = CAST_CUE_MAP['ki-launch'];
+      const intensity = Math.max(0.65, Math.min(1.3, event.intensity ?? 0.8));
+      const candidate: CombatFeedbackCue = { kind: 'tag', label: mapped.label, sub: mapped.sub, intensity, duration: mapped.duration };
+      if (!bestCustom || candidate.intensity > bestCustom.intensity) bestCustom = candidate;
+      continue;
+    }
+    if (event.type === 'ability' && event.id === 0 && event.tag) {
+      const key = event.tag.trim().toLowerCase();
+      const mapped = CAST_CUE_MAP[key];
+      const intensity = Math.max(0.65, Math.min(1.3, event.intensity ?? 0.8));
+      const candidate: CombatFeedbackCue = mapped
+        ? { kind: 'tag', label: mapped.label, sub: mapped.sub, intensity, duration: mapped.duration }
+        : { kind: 'tag', label: formatTagLabel(event.tag), sub: 'ACTIVE', intensity, duration: 0.72 };
+      if (!bestCustom || candidate.intensity > bestCustom.intensity) bestCustom = candidate;
+      continue;
+    }
+    if ((event.id === 0 || event.targetId === 0) && event.tag && event.type !== 'collect' && event.type !== 'death' && event.type !== 'nuke' && event.type !== 'blast') {
+      const key = event.tag.trim().toLowerCase();
+      const mapped = CAST_CUE_MAP[key];
+      const label = mapped ? mapped.label : formatTagLabel(event.tag);
       if (!label) continue;
       const intensity = Math.max(0.65, Math.min(1.5, event.intensity ?? 0.9));
-      const sub = event.comboCount && event.comboCount >= 2
-        ? `CHAIN ×${event.comboCount}`
-        : event.knockbackStrength && event.knockbackStrength >= 1
-          ? 'KNOCKBACK'
-          : 'IMPACT';
-      const candidate: CombatFeedbackCue = { kind: 'tag', label, sub, intensity, duration: 0.8 };
+      const sub = mapped
+        ? mapped.sub
+        : event.comboCount && event.comboCount >= 2
+          ? `CHAIN ×${event.comboCount}`
+          : event.knockbackStrength && event.knockbackStrength >= 1
+            ? 'KNOCKBACK'
+            : 'ACTIVE';
+      const candidate: CombatFeedbackCue = { kind: 'tag', label, sub, intensity, duration: 0.78 };
       if (!bestCustom || candidate.intensity > bestCustom.intensity) bestCustom = candidate;
     }
   }
