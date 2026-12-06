@@ -15,7 +15,7 @@ const MUSIC_TRACK_FILE: Record<Exclude<MusicMode, "none">, string> = {
   battle: "battle-shonen-shamisen",
 };
 
-type Clip = CharacterId | "purple" | "spirit" | "fox";
+type Clip = CharacterId | "purple" | "spirit" | "fox" | "skybreaker";
 export type SfxStemId =
   | "fox-rush-cast"
   | "ki-cannon-fire"
@@ -23,6 +23,9 @@ export type SfxStemId =
   | "elastic-twist"
   | "infinity-veil"
   | "graze-surge"
+  | "combat-hit-confirm"
+  | "combat-wall-slam"
+  | "convergence-burst"
   | "ult-aftermath-fire"
   | "ult-aftermath-void"
   | "orb-collect-1"
@@ -42,6 +45,9 @@ const SFX_STEM_IDS: readonly SfxStemId[] = [
   "elastic-twist",
   "infinity-veil",
   "graze-surge",
+  "combat-hit-confirm",
+  "combat-wall-slam",
+  "convergence-burst",
   "ult-aftermath-fire",
   "ult-aftermath-void",
   "orb-collect-1",
@@ -92,6 +98,7 @@ export class AudioEngine {
   private hidden = false;
   private lastCollect = -1;
   private lastElimination = -1;
+  private lastCombatImpact = -1;
   private lastChime = 0;
 
   constructor(
@@ -136,14 +143,14 @@ export class AudioEngine {
       if (!this.ctx) {
         this.ctx = this.contextFactory();
         this.master = this.ctx.createGain();
-        // Optional soft dynamics limiter prevents clipping in crowded fights & ultimates.
+        // Soft dynamics limiter prevents clipping in crowded fights & ultimates (< -1.5 dB peak).
         if (typeof this.ctx.createDynamicsCompressor === 'function') {
           const comp = this.ctx.createDynamicsCompressor();
-          comp.threshold.setValueAtTime(-14, this.ctx.currentTime);
-          comp.knee.setValueAtTime(18, this.ctx.currentTime);
-          comp.ratio.setValueAtTime(6, this.ctx.currentTime);
-          comp.attack.setValueAtTime(0.004, this.ctx.currentTime);
-          comp.release.setValueAtTime(0.14, this.ctx.currentTime);
+          comp.threshold.setValueAtTime(-12, this.ctx.currentTime);
+          comp.knee.setValueAtTime(12, this.ctx.currentTime);
+          comp.ratio.setValueAtTime(8, this.ctx.currentTime);
+          comp.attack.setValueAtTime(0.003, this.ctx.currentTime);
+          comp.release.setValueAtTime(0.12, this.ctx.currentTime);
           this.master.connect(comp);
           comp.connect(this.ctx.destination);
           this.limiter = comp;
@@ -165,6 +172,7 @@ export class AudioEngine {
           "purple",
           "spirit",
           "fox",
+          "skybreaker",
         ] as const)
           void this.load(clip);
         this.applyVolumes();
@@ -209,7 +217,7 @@ export class AudioEngine {
     return this.buffers.get(clip)!;
   }
 
-  /** Opt-in preload of the mastered ElevenLabs v3 representative SFX stems. */
+  /** Opt-in preload of the mastered CC0-1.0 wide-stereo foley SFX stems (100% CC0 + local DSP). */
   preloadSfxPack(): Promise<void> {
     this.sfxPackEnabled = true;
     if (!this.ctx) return Promise.resolve();
@@ -418,6 +426,7 @@ export class AudioEngine {
     this.stopAmbience();
     this.stopVoices();
     this.lastElimination = -1;
+    this.lastCombatImpact = -1;
     this.lastChime = 0;
     for (const source of this.sfxBursts) {
       try { source.stop(); } catch {}
@@ -535,7 +544,7 @@ export class AudioEngine {
     }
   }
 
-  /** Combo-scaled orb pickup using ElevenLabs crystalline stems (falling back to Yo pentatonic synth). */
+  /** Combo-scaled orb pickup using CC0-1.0 crystalline foley stems (falling back to Yo pentatonic synth). */
   collect(streak = 0, isDrop = false) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     const t = this.ctx.currentTime;
@@ -563,29 +572,64 @@ export class AudioEngine {
   }
 
   private lastGraze = -1;
-  /** Crisp electric near-miss Graze Surge zip cue. */
-  graze() {
+  /** Crisp electric near-miss Graze Surge zip cue (scales brightness with intensity). */
+  graze(intensity = 1) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGraze < 0.12) return;
+    if (t - this.lastGraze < 0.1) return;
     this.lastGraze = t;
-    if (!this.playSfxStem('graze-surge', 0.54)) {
-      this.tone(920, 1840, 0.09, 0.048, 'triangle');
-      this.tone(1380, 2240, 0.11, 0.028, 'sine', 0.025);
-      this.noiseBurst(2600, 5200, 0.08, 0.032, 'highpass');
+    const clamped = Math.max(0.75, Math.min(1.6, intensity));
+    const rate = 0.98 + (clamped - 0.75) * 0.22;
+    if (this.playSfxStem('graze-surge', Math.min(0.64, 0.56 * clamped), 0, rate)) {
+      this.noiseBurst(3200, 5600, 0.055, 0.022, 'highpass');
+      return;
     }
+    this.tone(920 * clamped, 1880 * clamped, 0.085, 0.052, 'triangle');
+    this.tone(1380 * clamped, 2320 * clamped, 0.1, 0.03, 'sine', 0.02);
+    this.noiseBurst(2600, 5400, 0.075, 0.035, 'highpass');
   }
 
-  /** Resonant chime for Spirit Convergence arena events. */
+  /** Resonant chime & harmonic surge for Spirit Convergence arena events. */
   convergence(stage: 'telegraph' | 'burst') {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
     if (stage === 'telegraph') {
-      this.tone(392, 587.33, 0.42, 0.036, 'sine');
-      this.tone(784, 1174.66, 0.36, 0.02, 'triangle', 0.08);
+      this.tone(392, 587.33, 0.44, 0.042, 'sine');
+      this.tone(784, 1174.66, 0.38, 0.026, 'triangle', 0.07);
+      this.noiseBurst(1200, 2800, 0.22, 0.024, 'bandpass', 0.05);
     } else {
-      this.tone(587.33, 880, 0.34, 0.052, 'triangle');
-      this.tone(880, 1318.51, 0.42, 0.034, 'sine', 0.05);
-      this.noiseBurst(1600, 420, 0.24, 0.045, 'bandpass');
+      this.playSfxStem('convergence-burst', 0.62);
+      this.tone(587.33, 880, 0.34, 0.056, 'triangle');
+      this.tone(880, 1318.51, 0.44, 0.038, 'sine', 0.04);
+      this.noiseBurst(1800, 440, 0.24, 0.048, 'bandpass');
+    }
+  }
+
+  /** Crisp combat feel cues for hit-confirm, heavy knockback, and wall-slam events. */
+  combatImpact(kind: 'hit-confirm' | 'knockback' | 'wall-slam', intensity = 1) {
+    if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastCombatImpact < 0.065) return;
+    this.lastCombatImpact = t;
+    const power = Math.max(0.6, Math.min(1.5, intensity));
+    if (kind === 'wall-slam') {
+      if (!this.playSfxStem('combat-wall-slam', Math.min(0.76, 0.62 * power), 0, 0.96)) {
+        this.tone(165, 38, 0.26, 0.11 * power, 'triangle');
+        this.tone(420, 95, 0.14, 0.052 * power, 'sine', 0.02);
+        this.noiseBurst(1100, 140, 0.22, 0.08 * power, 'lowpass');
+      }
+      return;
+    }
+    if (kind === 'knockback') {
+      if (!this.playSfxStem('combat-wall-slam', Math.min(0.66, 0.52 * power), 0, 1.12)) {
+        this.tone(240, 62, 0.19, 0.095 * power, 'triangle');
+        this.noiseBurst(1400, 240, 0.16, 0.068 * power, 'bandpass');
+      }
+      return;
+    }
+    if (!this.playSfxStem('combat-hit-confirm', Math.min(0.66, 0.54 * power), 0, 0.98 + (power - 0.6) * 0.14)) {
+      this.tone(360, 110, 0.13, 0.078 * power, 'triangle');
+      this.tone(1180, 1560, 0.1, 0.028 * power, 'sine', 0.015);
+      this.noiseBurst(2800, 720, 0.085, 0.05 * power, 'highpass');
     }
   }
 
@@ -652,10 +696,12 @@ export class AudioEngine {
 
   skill(character: CharacterId, ultimate?: "purple" | "spirit" | "fox" | "skybreaker") {
     if (!this.ctx || !this.enabled || this.hidden) return;
-    if (ultimate !== 'skybreaker') void this.speak(ultimate ?? character);
+    void this.speak(ultimate ?? character);
     if (ultimate === "skybreaker") {
-      this.tone(190, 550, .44, .072, "triangle");
-      this.tone(360, 220, .52, .038, "sine", .08);
+      // Conqueror's-Haki thunder-crack + elastic tension swell synchronized with skybreaker.wav.
+      this.tone(190, 560, .42, .076, "triangle");
+      this.tone(360, 180, .5, .042, "sine", .06);
+      this.noiseBurst(2600, 320, 0.24, 0.068, 'bandpass', 0.02);
     } else if (ultimate === "fox") {
       this.stopAmbience();
       if (!this.playSfxStem('ult-fox-charge', 0.68, 0.12)) {
@@ -670,30 +716,31 @@ export class AudioEngine {
       this.tone(95, 360, 1.7, 0.105, "sine");
       this.tone(180, 520, 1.7, 0.068, "sine", 0.1);
     } else if (character === "ember") {
-      if (!this.playSfxStem('fox-rush-cast', 0.62)) {
+      if (!this.playSfxStem('fox-rush-cast', 0.66)) {
         for (let i = 0; i < 4; i++)
           this.tone(
             720 + i * 120,
             1040 + i * 115,
             0.16,
-            0.055,
+            0.058,
             "triangle",
-            i * 0.055,
+            i * 0.05,
           );
       }
     } else if (character === "nova") {
-      this.tone(180, 780, .3, .075, "sine");
-      this.tone(360, 1240, .3, .04, "triangle");
+      this.tone(210, 860, .28, .082, "sine");
+      this.tone(420, 1380, .28, .046, "triangle");
+      this.noiseBurst(1600, 3600, 0.16, 0.036, 'bandpass');
     } else if (character === "cloud") {
-      if (!this.playSfxStem('elastic-twist', 0.62)) {
-        this.tone(140, 820, .13, .095, "triangle");
-        this.tone(820, 190, .22, .075, "sine", .12);
-        this.tone(190, 440, .16, .055, "triangle", .3);
+      if (!this.playSfxStem('elastic-twist', 0.66)) {
+        this.tone(140, 840, .12, .098, "triangle");
+        this.tone(840, 190, .2, .078, "sine", .11);
+        this.tone(190, 460, .15, .058, "triangle", .28);
       }
     } else {
-      if (!this.playSfxStem('infinity-veil', 0.58)) {
+      if (!this.playSfxStem('infinity-veil', 0.62)) {
         [660, 880, 1320].forEach((f, i) =>
-          this.tone(f, f * 0.99, 0.8, 0.042, "sine", i * 0.08),
+          this.tone(f, f * 0.99, 0.8, 0.045, "sine", i * 0.075),
         );
       }
     }
@@ -755,19 +802,24 @@ export class AudioEngine {
     }
   }
 
-  cannon(stage: "fire" | "impact") {
+  cannon(stage: "fire" | "impact", intensity = 1) {
     if (!this.ctx || !this.enabled || this.hidden) return;
+    const power = Math.max(0.7, Math.min(1.5, intensity));
     if (stage === "fire") {
-      if (!this.playSfxStem('ki-cannon-fire', 0.62)) {
-        this.tone(1100, 180, .18, .09, "triangle");
-        this.tone(440, 90, .16, .045, "sine");
-        this.noiseBurst(2200, 480, 0.14, 0.065, 'bandpass');
+      if (!this.playSfxStem('ki-cannon-fire', 0.66)) {
+        this.tone(1140, 185, .17, .095, "triangle");
+        this.tone(440, 88, .15, .048, "sine");
+        this.noiseBurst(2400, 460, 0.13, 0.068, 'bandpass');
       }
     } else {
-      if (!this.playSfxStem('ki-cannon-impact', 0.68)) {
-        this.tone(240, 55, .22, .12, "triangle");
-        this.tone(850, 230, .12, .04, "sine");
-        this.noiseBurst(900, 140, 0.18, 0.085, 'lowpass');
+      const heavy = power >= 1.2;
+      const played = this.playSfxStem('ki-cannon-impact', Math.min(0.76, 0.7 * power));
+      if (played) {
+        this.playSfxStem(heavy ? 'combat-wall-slam' : 'combat-hit-confirm', heavy ? 0.52 : 0.36, 0.015, heavy ? 0.96 : 1.06);
+      } else {
+        this.tone(240, 50, .22, .125 * power, "triangle");
+        this.tone(880, 220, .12, .046 * power, "sine");
+        this.noiseBurst(1050, 140, 0.18, 0.09 * power, 'lowpass');
       }
     }
   }
@@ -800,16 +852,24 @@ export class AudioEngine {
     }
   }
 
-  elimination(count: number) {
+  elimination(count: number, intensity = 1) {
     if (!this.ctx || !this.enabled || this.hidden || this.prefs.effects === 0 || count < 1) return;
     const t = this.ctx.currentTime;
     if (t - this.lastElimination < .09) return;
     this.lastElimination = t;
+    const power = Math.max(0.75, Math.min(1.45, intensity + (count > 1 ? 0.15 : 0)));
+    // Layer crisp CC0 ink-slash / multi-KO slam stem when SFX pack is active.
+    this.playSfxStem(
+      count >= 2 || power >= 1.25 ? 'combat-wall-slam' : 'combat-hit-confirm',
+      Math.min(0.68, 0.52 * power),
+      0,
+      count >= 3 ? 0.92 : count === 2 ? 1.04 : 1.0,
+    );
     // Crisp anime ink-slash KO hit: punchy low thump, brush snap, bright harmonic spark.
-    this.tone(count > 3 ? 270 : 340, 88, .18, count > 3 ? .072 : .08, "triangle");
-    this.tone(780, 280, .09, .044, "triangle");
-    this.tone(1046, 1396, .15, .024, "sine", .035);
-    this.noiseBurst(2400, 560, 0.11, 0.055, 'highpass');
+    this.tone(count > 3 ? 260 : 340, 82, .18, Math.min(0.105, (count > 3 ? .076 : .084) * power), "triangle");
+    this.tone(820, 270, .09, .048 * power, "triangle");
+    this.tone(count >= 2 ? 1174 : 1046, count >= 2 ? 1568 : 1396, .16, .028 * power, "sine", .03);
+    this.noiseBurst(2600, 540, 0.11, 0.06 * power, 'highpass');
   }
 
   play(type: "collect" | "death" | "respawn" | "select" | "blast", ultimate?: "purple" | "spirit" | "fox" | "skybreaker") {

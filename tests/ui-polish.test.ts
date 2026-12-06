@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { HudLifetime, HudMotion, HUD_MODE_LABELS, MATCH_HINT_DURATION, PreviewMotion, previewBlink, UI_ACCENTS } from '../src/presentation.ts';
+import { arenaBadgeLabel, CombatMicroFeedback, combatCueFromEvents } from '../src/hud-feedback.ts';
 import { ui } from '../src/ui.ts';
 import { createHead } from '../src/models.ts';
 import { CHARACTERS } from '../src/simulation.ts';
@@ -78,4 +80,57 @@ test('selection feedback replaces handles, caps scale, and honors reduced motion
 test('each stable character ID has a distinct complete UI accent', () => {
   assert.equal(new Set(CHARACTERS.map(c => UI_ACCENTS[c.id].ink)).size, 4);
   for (const { id } of CHARACTERS) for (const color of Object.values(UI_ACCENTS[id])) assert.match(color, /^#[0-9a-f]{6}$/);
+});
+
+test('header arena badge switches dynamically and overhaul CSS protects sightlines & distinct ultimate cards', () => {
+  assert.equal(arenaBadgeLabel('shibuya'), 'NEO-SHIBUYA');
+  assert.equal(arenaBadgeLabel('shrine'), 'CRIMSON TORII');
+  assert.ok(ui.includes('id="brand-arena-tag"'));
+  assert.ok(ui.includes('class="brand-arena-shibuya">NEO-SHIBUYA'));
+  assert.ok(ui.includes('class="brand-arena-shrine">CRIMSON TORII'));
+  assert.ok(ui.includes('class="cinema-title-frame"'));
+  assert.ok(ui.includes('id="combat-feedback"'));
+
+  const css = readFileSync(new URL('../src/overhaul.css', import.meta.url), 'utf8');
+  assert.match(css, /#skill-visual\s*\{[\s\S]*left:\s*max\(20px/);
+  assert.match(css, /#cinematic\.fox\s+#cinema-stage::before/);
+  assert.match(css, /#cinematic\.spirit\s+#cinema-stage::before/);
+  assert.match(css, /#cinematic\.skybreaker\s+#cinema-stage::before/);
+  assert.match(css, /#cinematic\.purple\s+#cinema-stage::before/);
+  assert.match(css, /\.settings-sheet\s+\.settings-section\s+\.settings-reset/);
+  assert.match(css, /:root\[data-theme\]\s+\.joystick\s*\{[\s\S]*bottom:\s*calc\(52px/);
+  assert.match(css, /#menu:has\(\.arena-choice\[data-arena="shrine"\]\[aria-pressed="true"\]\)\s+\.brand-arena-shrine/);
+});
+
+test('CombatMicroFeedback consumes GameEventFeelFields cleanly and respects pause & suppression', () => {
+  const fb = new CombatMicroFeedback();
+  assert.equal(fb.active, false);
+
+  const wallSlam = combatCueFromEvents([
+    { type: 'ki-impact', id: 0, targetId: 2, x: 5, z: 5, intensity: 1.35, knockbackStrength: 1.4, tag: 'wall-slam' },
+  ]);
+  assert.equal(wallSlam?.kind, 'knockback');
+  assert.equal(wallSlam?.label, 'WALL SLAM');
+
+  const multi = fb.ingest([
+    { type: 'player-elimination', id: 1, x: 0, z: 0, sequence: 1, intensity: 1.1 },
+    { type: 'player-elimination', id: 2, x: 2, z: 0, sequence: 2, intensity: 1.2 },
+  ]);
+  assert.equal(multi?.kind, 'multi-ko');
+  assert.equal(multi?.label, 'DOUBLE KO');
+  assert.equal(fb.active, true);
+
+  // Lower-priority hit-confirm does not overwrite an active multi-KO banner.
+  assert.equal(fb.ingest([{ type: 'ki-impact', id: 0, targetId: 3, x: 0, z: 0 }]), null);
+
+  // Pausing freezes the banner timer.
+  fb.update({ dt: 0.1, paused: false });
+  const opacityActive = fb.opacity;
+  assert.ok(opacityActive > 0);
+  fb.update({ dt: 0.1, paused: true });
+  assert.equal(fb.opacity, opacityActive);
+
+  // Suppression during cinematics clears immediately.
+  fb.update({ dt: 0.05, paused: false }, true);
+  assert.equal(fb.active, false);
 });

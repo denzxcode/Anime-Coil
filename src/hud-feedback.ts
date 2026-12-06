@@ -1,4 +1,145 @@
-import { HudMotion } from './presentation';
+import { HudMotion, type PresentationFrame } from './presentation';
+import type { GameEvent } from './simulation';
+import type { MapId } from './maps';
+
+export function arenaBadgeLabel(mapId: MapId): string {
+  return mapId === 'shrine' ? 'CRIMSON TORII' : 'NEO-SHIBUYA';
+}
+
+export type CombatFeedbackKind = 'hit-confirm' | 'knockback' | 'ko' | 'multi-ko' | 'tag';
+
+export interface CombatFeedbackCue {
+  readonly kind: CombatFeedbackKind;
+  readonly label: string;
+  readonly sub: string;
+  readonly intensity: number;
+  readonly duration: number;
+}
+
+function formatTagLabel(tag: string): string {
+  return tag.trim().replace(/[-_]+/g, ' ').toUpperCase().slice(0, 22);
+}
+
+/**
+ * Extracts at most one high-priority, restrained combat HUD micro-feedback cue from a step's events.
+ * Consumes optional `GameEventFeelFields` (`intensity`, `knockbackStrength`, `comboCount`, `tag`).
+ */
+export function combatCueFromEvents(events: readonly GameEvent[]): CombatFeedbackCue | null {
+  let koCount = 0;
+  let koIntensity = 0;
+  let koTag = '';
+  let bestHit: CombatFeedbackCue | null = null;
+  let bestCustom: CombatFeedbackCue | null = null;
+
+  for (const event of events) {
+    if (event.type === 'player-elimination') {
+      koCount++;
+      koIntensity = Math.max(koIntensity, event.intensity ?? 1);
+      if (event.tag) koTag = event.tag;
+      continue;
+    }
+    if (event.type === 'ki-impact' && event.id === 0) {
+      const knock = event.knockbackStrength ?? 0;
+      const intensity = Math.max(0.7, Math.min(1.6, event.intensity ?? (knock >= 1.15 ? 1.25 : 0.95)));
+      const isWallSlam = event.tag === 'wall-slam' || knock >= 1.35;
+      const isHeavyKnock = knock >= 1.05 || event.tag === 'knockback';
+      const candidate: CombatFeedbackCue = isWallSlam
+        ? { kind: 'knockback', label: 'WALL SLAM', sub: 'HEAVY IMPACT', intensity, duration: 0.95 }
+        : isHeavyKnock
+          ? { kind: 'knockback', label: 'KNOCKBACK', sub: 'KI SHOVE', intensity, duration: 0.85 }
+          : { kind: 'hit-confirm', label: 'HIT CONFIRM', sub: 'KI LANCE', intensity, duration: 0.72 };
+      if (!bestHit || candidate.intensity > bestHit.intensity) bestHit = candidate;
+      continue;
+    }
+    if ((event.id === 0 || event.targetId === 0) && event.tag && event.type !== 'collect' && event.type !== 'death') {
+      const label = formatTagLabel(event.tag);
+      if (!label) continue;
+      const intensity = Math.max(0.65, Math.min(1.5, event.intensity ?? 0.9));
+      const sub = event.comboCount && event.comboCount >= 2
+        ? `CHAIN ×${event.comboCount}`
+        : event.knockbackStrength && event.knockbackStrength >= 1
+          ? 'KNOCKBACK'
+          : 'IMPACT';
+      const candidate: CombatFeedbackCue = { kind: 'tag', label, sub, intensity, duration: 0.8 };
+      if (!bestCustom || candidate.intensity > bestCustom.intensity) bestCustom = candidate;
+    }
+  }
+
+  if (koCount >= 2) {
+    const label = koCount === 2 ? 'DOUBLE KO' : koCount === 3 ? 'TRIPLE KO' : `MULTI KO ×${koCount}`;
+    const sub = koTag ? formatTagLabel(koTag) : `+${koCount * 3} FLOW`;
+    return {
+      kind: 'multi-ko',
+      label,
+      sub,
+      intensity: Math.min(1.6, Math.max(1.15, koIntensity + koCount * 0.12)),
+      duration: 1.15,
+    };
+  }
+  if (koCount === 1) {
+    return {
+      kind: 'ko',
+      label: 'KO CONFIRM',
+      sub: koTag ? formatTagLabel(koTag) : 'DIRECT ELIM',
+      intensity: Math.min(1.4, Math.max(0.95, koIntensity)),
+      duration: 0.88,
+    };
+  }
+  return bestHit ?? bestCustom;
+}
+
+/** Deterministic, pause-safe HUD micro-feedback state for combat hit-confirm / knockback / multi-KO. */
+export class CombatMicroFeedback {
+  private cue: CombatFeedbackCue | null = null;
+  private remaining = 0;
+  private age = 0;
+
+  get active(): boolean {
+    return this.cue !== null && this.remaining > 0;
+  }
+
+  get current(): CombatFeedbackCue | null {
+    return this.active ? this.cue : null;
+  }
+
+  get opacity(): number {
+    if (!this.cue || this.remaining <= 0) return 0;
+    const fadeOut = Math.min(1, this.remaining / 0.22);
+    const fadeIn = Math.min(1, this.age / 0.06);
+    return Number((fadeIn * fadeOut).toFixed(3));
+  }
+
+  ingest(events: readonly GameEvent[], suppress = false): CombatFeedbackCue | null {
+    if (suppress) return null;
+    const next = combatCueFromEvents(events);
+    if (!next) return null;
+    if (this.cue && this.remaining > 0 && this.cue.kind === 'multi-ko' && next.kind !== 'multi-ko') {
+      return null;
+    }
+    this.cue = next;
+    this.remaining = next.duration;
+    this.age = 0;
+    return next;
+  }
+
+  update(frame: Readonly<Pick<PresentationFrame, 'dt' | 'paused'>>, suppress = false): void {
+    if (suppress) {
+      this.reset();
+      return;
+    }
+    if (frame.paused || !this.cue) return;
+    const step = Math.max(0, Math.min(frame.dt, 0.1));
+    this.age += step;
+    this.remaining = Math.max(0, this.remaining - step);
+    if (this.remaining <= 0) this.cue = null;
+  }
+
+  reset(): void {
+    this.cue = null;
+    this.remaining = 0;
+    this.age = 0;
+  }
+}
 
 export class HudChanges {
   private score?: number;

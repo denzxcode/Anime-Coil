@@ -280,13 +280,47 @@
 
 :root[data-theme] #menu .topbar {
   border-bottom: 1px solid rgba(244, 239, 226, 0.14);
-  background: linear-gradient(180deg, rgba(9, 11, 18, 0.84) 0%, rgba(9, 11, 18, 0) 100%);
+  background: linear-gradient(180deg, rgba(9, 11, 18, 0.88) 0%, rgba(9, 11, 18, 0.12) 100%);
+}
+
+:root[data-theme] #menu .brand {
+  padding: 6px 14px 6px 10px;
+  border-radius: 5px;
+  background: rgba(9, 12, 22, 0.78);
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.36);
 }
 
 :root[data-theme] #menu .brand svg,
 :root[data-theme] #menu .brand-coil {
   color: var(--fighter-color, #ff8838);
   transition: color 0.22s ease;
+}
+
+:root[data-theme] #menu .brand small,
+:root[data-theme] #menu .brand-arena-tag {
+  color: #efe9db;
+  font: 700 10px/1.55 Inter, sans-serif;
+  letter-spacing: 0.2em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.brand-arena-shibuya {
+  color: #cddcff;
+}
+
+.brand-arena-shrine {
+  display: none;
+  color: #ffbe85;
+}
+
+#menu:has(.arena-choice[data-arena="shrine"][aria-pressed="true"]) .brand-arena-shibuya {
+  display: none;
+}
+
+#menu:has(.arena-choice[data-arena="shrine"][aria-pressed="true"]) .brand-arena-shrine {
+  display: inline;
 }
 
 :root[data-theme] #menu .icon-button {
@@ -644,36 +678,329 @@ body.in-cinematic #hud #combo-hud {
   font-size: 11px !important;
 }
 
-/* ---------------- 5. UNIFIED KINETIC ULTIMATE TITLE LOCKUP ---------------- */
+/* ---------------- 4B. SLEEK FLANK ANIME SKILL CUT-IN (SIGHTLINE SAFE) ---------------- */
+
+#skill-visual {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  left: max(20px, env(safe-area-inset-left));
+  top: auto;
+  bottom: clamp(166px, 24vh, 224px);
+  width: auto;
+  max-width: min(268px, 44vw);
+  text-align: left;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 22px 9px 14px;
+  background: linear-gradient(105deg, rgba(10, 13, 24, 0.92) 0%, rgba(16, 20, 36, 0.82) 78%, rgba(16, 20, 36, 0.12) 100%);
+  border-left: 4px solid var(--skill-color, #ff8838);
+  border-top: 1px solid rgba(244, 239, 226, 0.15);
+  border-bottom: 1px solid rgba(244, 239, 226, 0.1);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  transform: skewX(-6deg);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.48));
+}
+
+#skill-japanese {
+  display: block;
+  font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+  font-size: clamp(19px, 2.2vw, 26px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: 0.04em;
+  color: var(--skill-color, #ff8838);
+  -webkit-text-stroke: 0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+#skill-label {
+  display: inline-block;
+  background: transparent;
+  color: #f4efe2;
+  border-radius: 0;
+  padding: 0;
+  font-size: clamp(11px, 1.15vw, 13px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+#skill-visual.pop {
+  animation: skill-cutin-flank 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes skill-cutin-flank {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) skewX(-10deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(3px) skewX(-5deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) skewX(-6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #skill-visual.pop {
+    animation: none;
+  }
+}
+
+body.in-cinematic #skill-visual {
+  display: none !important;
+}
+
+/* ---------------- 5. FOUR DISTINCT ANIME ULTIMATE TITLE CARDS ---------------- */
+
+#cinematic .cinema-top,
+#cinematic .cinema-bottom {
+  background: #090b12;
+}
+
+#cinematic.fox .cinema-top { border-bottom: 2px solid rgba(255, 138, 42, 0.72); }
+#cinematic.fox .cinema-bottom { border-top: 2px solid rgba(255, 138, 42, 0.72); }
+#cinematic.spirit .cinema-top { border-bottom: 2px solid rgba(77, 224, 255, 0.72); }
+#cinematic.spirit .cinema-bottom { border-top: 2px solid rgba(77, 224, 255, 0.72); }
+#cinematic.skybreaker .cinema-top { border-bottom: 2px solid rgba(255, 34, 68, 0.85); }
+#cinematic.skybreaker .cinema-bottom { border-top: 2px solid rgba(255, 34, 68, 0.85); }
+#cinematic.purple .cinema-top { border-bottom: 2px solid rgba(196, 102, 255, 0.78); }
+#cinematic.purple .cinema-bottom { border-top: 2px solid rgba(196, 102, 255, 0.78); }
 
 #cinematic .cinema-title {
+  position: absolute;
+  bottom: clamp(70px, 11vh, 114px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: min(92vw, 760px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
+  padding: 14px 36px 16px;
+  isolation: isolate;
 }
 
-#cinematic #cinema-caption {
-  order: -1;
-  font-size: clamp(13px, 1.5vw, 17px);
+#cinematic .cinema-title-frame {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--cinema-title, 0);
+  transform: translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+}
+
+#cinematic #cinema-stage {
+  display: block;
+  min-height: 16px;
+  opacity: var(--cinema-title, 0);
+  transform: translateY(calc((1 - var(--cinema-title, 0)) * 8px));
+  font-family: Inter, "Yu Gothic", sans-serif;
+  font-size: clamp(10px, 1.15vw, 13px);
   font-weight: 800;
   letter-spacing: 0.28em;
-  color: var(--fighter-color, #ff8838);
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 #cinematic #cinema-name {
+  margin: 2px 0 0;
+  font-size: clamp(30px, 5.4vw, 66px);
+  line-height: 1.02;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#cinematic #cinema-caption {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%) scale(calc(0.92 + var(--cinema-impact, 0) * 0.12));
+  font-size: clamp(28px, 4.6vw, 54px);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.92);
+}
+
+/* 5A. FOX SPIRIT BOMB — Nine-Tail Flame Brush Seal */
+#cinematic.fox .cinema-title-frame {
+  background: linear-gradient(96deg, rgba(28, 9, 6, 0.08) 0%, rgba(30, 10, 6, 0.88) 14%, rgba(50, 16, 8, 0.9) 86%, rgba(28, 9, 6, 0.08) 100%);
+  border-top: 2px solid #ffaa44;
+  border-bottom: 3px solid #e63917;
+  transform: skewX(-12deg) translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+  box-shadow: 0 10px 34px rgba(230, 57, 23, 0.34), inset 0 0 24px rgba(255, 140, 32, 0.16);
+}
+
+#cinematic.fox #cinema-stage::before {
+  content: "「 九尾封滅 · NINE-TAIL SEAL 」";
+  color: #ffc26e;
+  font-style: italic;
+  text-shadow: 0 2px 10px rgba(34, 8, 4, 0.95);
+}
+
+#cinematic.fox #cinema-name {
   font-family: Inter, 'Segoe UI', sans-serif;
   font-style: italic;
   font-weight: 900;
   letter-spacing: -0.03em;
-  text-transform: uppercase;
-  color: #f4efe2;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, #fff6d6 0%, #ffc457 52%, #ff6b22 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 0 #3d0f06) drop-shadow(0 0 20px rgba(255, 120, 28, 0.68));
+}
+
+#cinematic.fox #cinema-caption {
+  color: #ffbe5c;
+  text-shadow: 0 3px 0 #421107, 0 0 26px rgba(255, 114, 24, 0.85);
+}
+
+/* 5B. SPIRIT BOMB — Orbital Celestial Halo Crest */
+#cinematic.spirit .cinema-title {
+  padding: 16px 46px 18px;
+}
+
+#cinematic.spirit .cinema-title-frame {
+  background: linear-gradient(180deg, rgba(6, 18, 38, 0.88) 0%, rgba(10, 30, 60, 0.86) 100%);
+  clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 22px 100%, 0 50%);
+  box-shadow: inset 0 0 0 1.5px rgba(102, 230, 255, 0.78), 0 0 32px rgba(56, 206, 255, 0.38);
+}
+
+#cinematic.spirit #cinema-stage::before {
+  content: "✦ 天界収束 · CELESTIAL GENKI ✦";
+  color: #7cecff;
+  letter-spacing: 0.32em;
+  text-shadow: 0 1px 10px rgba(4, 18, 38, 0.95);
 }
 
 #cinematic.spirit #cinema-name {
-  color: #e4f8ff;
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #eefcff;
+  text-shadow: 0 2px 14px rgba(6, 32, 68, 0.96), 0 0 26px rgba(72, 224, 255, 0.8);
+}
+
+#cinematic.spirit #cinema-caption {
+  color: #a8f4ff;
+  text-shadow: 0 2px 12px rgba(6, 28, 60, 0.96), 0 0 24px rgba(56, 212, 255, 0.85);
+}
+
+/* 5C. SKYBREAKER SLAM — Conqueror's Haki Impact Plate */
+#cinematic.skybreaker .cinema-title {
+  padding: 14px 38px 16px;
+}
+
+#cinematic.skybreaker .cinema-title-frame {
+  background: linear-gradient(135deg, rgba(14, 8, 16, 0.95) 0%, rgba(30, 8, 18, 0.92) 100%);
+  border-left: 7px solid #ff2244;
+  border-right: 7px solid #ff2244;
+  border-top: 2px solid #fff5eb;
+  border-bottom: 2px solid #ff2244;
+  transform: skewX(-7deg) translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+  box-shadow: 6px 6px 0 #ff2244, 0 12px 32px rgba(0, 0, 0, 0.72);
+}
+
+#cinematic.skybreaker #cinema-stage::before {
+  content: "⚡ 覇王天砕 · CONQUEROR'S HAKI ⚡";
+  color: #ff6078;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+}
+
+#cinematic.skybreaker #cinema-name {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #fff8f0;
+  text-shadow: 3px 3px 0 #b80f2c, 0 0 24px rgba(255, 34, 68, 0.65);
+}
+
+#cinematic.skybreaker #cinema-caption {
+  color: #fff5eb;
+  text-shadow: 3px 3px 0 #d91838, 0 0 24px rgba(255, 34, 68, 0.85);
+}
+
+/* 5D. HOLLOW PURPLE — Imaginary Void Fracture Seal */
+#cinematic.purple .cinema-title {
+  padding: 16px 42px 18px;
+}
+
+#cinematic.purple .cinema-title-frame {
+  background: radial-gradient(ellipse at center, rgba(16, 6, 34, 0.92) 0%, rgba(10, 4, 24, 0.78) 70%, transparent 100%);
+  border-top: 1px solid rgba(212, 134, 255, 0.52);
+  border-bottom: 1px solid rgba(212, 134, 255, 0.52);
+  box-shadow: 0 0 40px rgba(146, 52, 234, 0.34);
+}
+
+#cinematic.purple .cinema-title-frame::before {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -2px;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ff3878 24%, #c062ff 50%, #38b8ff 76%, transparent);
+}
+
+#cinematic.purple #cinema-stage::before {
+  content: "虚式「茈」 · IMAGINARY MASS";
+  color: #e4baff;
+  letter-spacing: 0.34em;
+  text-shadow: 0 0 14px rgba(188, 92, 255, 0.85);
+}
+
+#cinematic.purple #cinema-name {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #faf0ff;
+  text-shadow: 0 0 18px rgba(188, 92, 255, 0.92), 0 3px 16px rgba(10, 2, 22, 0.95);
+}
+
+#cinematic.purple #cinema-caption {
+  color: #e7b8ff;
+  text-shadow: 0 0 22px rgba(196, 92, 255, 0.95), 0 3px 14px rgba(10, 2, 22, 0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cinematic .cinema-title-frame,
+  #cinematic #cinema-stage,
+  #cinematic #cinema-caption {
+    transform: none !important;
+  }
+}
+
+body.reduced-motion #cinematic .cinema-title-frame,
+body.reduced-motion #cinematic #cinema-stage,
+body.reduced-motion #cinematic #cinema-caption {
+  transform: none !important;
+}
+
+@media (max-width: 760px) {
+  #cinematic .cinema-title {
+    bottom: calc(14vh + env(safe-area-inset-bottom));
+    padding: 10px 22px 12px;
+  }
+  #cinematic #cinema-name {
+    font-size: clamp(24px, 7.2vw, 38px);
+  }
+  #cinematic #cinema-stage {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+  }
 }
 
 /* ---------------- 6. UNIFIED MODALS, PAUSE, SETTINGS, RESPAWN ---------------- */
@@ -719,8 +1046,50 @@ body.in-cinematic #hud #combo-hud {
   border-color: var(--fighter-color, #ff8838);
 }
 
+.settings-sheet .sheet-header {
+  padding: 15px 22px 11px;
+}
+
+.settings-sheet .settings-tabs {
+  margin: 0 22px 8px;
+}
+
+.settings-sheet .settings-scroll {
+  padding: 0 22px 16px;
+}
+
+.settings-sheet .settings-section h3 {
+  margin: 0 0 9px;
+  font-size: 16px;
+}
+
+.settings-sheet .settings-section .volume-label {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+}
+
+.settings-sheet input[type="range"] {
+  height: 22px;
+}
+
+.settings-sheet .settings-section .secondary-button {
+  min-height: 40px;
+  padding: 8px 14px;
+  margin-top: 8px;
+}
+
+.settings-sheet .settings-section .settings-reset {
+  min-height: 38px;
+  margin-top: 12px;
+}
+
+.settings-sheet .audio-note {
+  margin: 8px 0 0 !important;
+  line-height: 1.4;
+}
+
 .settings-footer {
-  padding: 12px 22px 18px;
+  padding: 10px 22px 14px;
   margin-top: 0;
   border-top: 1px solid rgba(244, 239, 226, 0.12);
 }
@@ -795,49 +1164,208 @@ body.in-cinematic #hud #combo-hud {
     gap: 4px;
   }
 
+  /* Flank skill cut-in stays tucked below minimap on narrow mobile, clear of center & joystick */
+  #skill-visual {
+    top: calc(218px + env(safe-area-inset-top));
+    bottom: auto;
+    left: calc(12px + env(safe-area-inset-left));
+    max-width: min(192px, 50vw);
+    padding: 6px 15px 7px 11px;
+  }
+
+  #skill-japanese {
+    font-size: 17px;
+  }
+
+  #skill-label {
+    font-size: 10px;
+  }
+
   :root[data-theme] #menu .fighter-tags span {
     font-size: 9px;
     padding: 1px 7px;
   }
 }
 
+@media (pointer: coarse), (max-width: 760px) {
+  /* Keep mobile Steer label comfortably clear of the bottom viewport edge */
+  :root[data-theme] .joystick {
+    bottom: calc(52px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-theme] .joystick:after {
+    bottom: -24px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(244, 239, 226, 0.9);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  }
+}
+
 @media (orientation: landscape) and (max-height: 600px) {
+  :root[data-theme] #menu {
+    padding: 0 14px 8px;
+  }
+
+  :root[data-theme] #menu .topbar {
+    padding: 4px 0 6px;
+  }
+
+  :root[data-theme] #menu .brand {
+    padding: 4px 10px 4px 8px;
+  }
+
+  :root[data-theme] #menu .brand > span {
+    font-size: 20px;
+  }
+
+  :root[data-theme] #menu .brand svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  :root[data-theme] #menu .brand small,
+  :root[data-theme] #menu .brand-arena-tag {
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+  }
+
+  :root[data-theme] #menu .icon-button {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+
+  :root[data-theme] #menu .menu-content {
+    min-height: 0;
+    padding: 6px 0 4px;
+    gap: 12px;
+    align-items: stretch;
+  }
+
   :root[data-theme] #menu .selection-panel {
-    padding: 10px 12px;
+    padding: 8px 12px;
+    align-self: center;
+  }
+
+  :root[data-theme] #menu .roster-panel h1 {
+    font-size: 19px;
+    margin: 0 0 5px;
   }
 
   :root[data-theme] #menu .character {
-    height: 52px;
+    height: 46px;
+  }
+
+  :root[data-theme] #menu .section-label {
+    margin: 0 0 4px;
+  }
+
+  :root[data-theme] #menu .section-label h3 {
+    font-size: 0.72rem;
   }
 
   .arena-picker-wrap {
     margin-top: 6px;
-    padding-top: 6px;
+    padding-top: 5px;
   }
 
   .arena-choice {
-    padding: 5px 8px;
-    min-height: 30px;
+    padding: 4px 8px;
+    min-height: 28px;
+  }
+
+  .arena-choice strong {
+    font-size: 0.74rem;
   }
 
   .arena-choice small {
     display: none;
   }
 
-  /* Keep mobile lobby title crisp and clear below the 3D Kitsu showcase */
+  #menu .match-options {
+    margin-top: 6px;
+    padding: 6px 0;
+  }
+
+  :root[data-theme] #menu .mode-choice {
+    min-height: 30px;
+    font-size: 0.74rem;
+  }
+
+  :root[data-theme] #menu .mode-description {
+    font-size: 0.72rem;
+    margin: 4px 0 0;
+    min-height: 0;
+  }
+
+  :root[data-theme] #menu .best {
+    margin-top: 4px;
+    font-size: 0.74rem;
+  }
+
+  :root[data-theme] #menu #play {
+    min-height: 38px;
+    padding: 8px 10px;
+    font-size: 18px;
+  }
+
+  :root[data-theme] #menu .practice-link {
+    min-height: 26px;
+    margin-top: 2px;
+    padding: 2px 8px;
+    font-size: 0.76rem;
+  }
+
+  /* Compact low-profile bottom bar on showcase so 3D hero head NEVER overlaps SPEED BOOST / KITSU */
+  .venue, .model-toggle {
+    top: 8px;
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    min-height: 30px;
+  }
+
+  #menu.show-model .fighter-caption,
+  .fighter-caption {
+    bottom: 8px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+  }
+
+  #fighter-role {
+    padding: 3px 7px;
+    font-size: 0.62rem;
+    letter-spacing: 0.1em;
+  }
+
   :root[data-theme] #menu #hero-name {
-    font-size: clamp(28px, 8vw, 38px) !important;
-    line-height: 0.95 !important;
+    font-size: 24px !important;
+    line-height: 1 !important;
+    margin: 0 !important;
   }
 
   :root[data-theme] #menu .fighter-tags {
-    margin: 4px 0 4px;
+    margin: 0;
     gap: 4px;
   }
 
   :root[data-theme] #menu .fighter-tags span {
-    font-size: 9px;
-    padding: 1px 7px;
+    font-size: 8.5px;
+    padding: 1px 6px;
+  }
+
+  :root[data-theme] #menu .move-details {
+    min-height: 26px;
+    padding: 0;
+    font-size: 0.78rem;
+    margin-left: auto;
   }
 }
 
@@ -908,6 +1436,58 @@ body,
   font-weight: 800;
   letter-spacing: 0.14em;
   color: #2c3347;
+}
+
+/* Restrained Combat Hit-Confirm / Knockback / Multi-KO HUD Micro-Feedback */
+#combat-feedback {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) skewX(-8deg);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 3px;
+  background: rgba(11, 14, 24, 0.92);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 65%, rgba(244, 239, 226, 0.25));
+  border-left: 3.5px solid var(--fighter-color, #ff8838);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  font-family: Inter, 'Segoe UI', sans-serif;
+}
+
+#combat-feedback[data-kind="multi-ko"] {
+  border-color: #ffba52;
+  border-left-color: #ff5630;
+  background: linear-gradient(95deg, rgba(28, 12, 10, 0.94), rgba(14, 16, 28, 0.92));
+}
+
+#combat-feedback[data-kind="knockback"] {
+  border-color: #ff6e54;
+  border-left-color: #ff3850;
+}
+
+#combat-feedback strong {
+  font-style: italic;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #fff6e6;
+}
+
+#combat-feedback span {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--fighter-color, #ff8838);
+}
+
+body.in-cinematic #combat-feedback,
+body.player-dead #combat-feedback,
+body.in-cinematic #graze-pill {
+  display: none !important;
 }
 
 /* Never draw the active skill banner over the Respawn modal */
