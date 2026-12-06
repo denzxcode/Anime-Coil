@@ -79,4 +79,23 @@ test('character-animator drives lobby hero and gameplay head deterministically',
   assert.equal(res.still, false);
   assert.ok(res.compression < 1);
   assert.equal(visual.head.visible, true);
+
+  // Verify all sighted fighters (ember, nova, cloud) blink in gameplay; blindfolded eclipse holds 1
+  for (const ch of ['ember', 'nova', 'cloud', 'eclipse'] as const) {
+    const a = new Arena(ch, () => 0.5, 0, 0, 'endless');
+    const eye = new THREE.Object3D();
+    const vis = {
+      character: ch,
+      head: new THREE.Group(),
+      headOutline: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()),
+      eyes: [eye],
+      aura: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()),
+    };
+    let blinked = false;
+    for (let step = 0; step < 600; step++) {
+      animateGameplayHead({ visual: vis, snake: a.player, hasCinematic: false, time: step * 0.02, boostIntensity: 0, reducedMotion: false });
+      if (eye.scale.y < 0.5) { blinked = true; break; }
+    }
+    assert.equal(blinked, ch !== 'eclipse', `${ch} blink behavior mismatch`);
+  }
 });

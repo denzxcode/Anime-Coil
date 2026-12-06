@@ -98,6 +98,7 @@ interface SnakeVisual {
   colorKey: string;
   coloredCount: number;
   formKind?: 'nine-tail' | 'skybreaker';
+  frozenTint?: boolean;
 }
 type FrameSample = { ms: number; calls: number; triangles: number; snakes: number };
 type SamplePhase = "normal" | "hollow-purple" | "spirit-bomb" | "nine-tail" | "skybreaker";
@@ -279,10 +280,7 @@ export class GameRenderer {
   setCosmetics(skin: BodySkinId = 'original', trail: TrailId = 'original') {
     this.bodySkin = skin;
     this.skillEffects.setBoostTrail(trail);
-    const previewCoil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
-    if (previewCoil instanceof THREE.InstancedMesh) {
-      this.applySkin(previewCoil, previewCoil.userData.previewOutline as THREE.InstancedMesh, this.heroId, this.menuSkinPreview ?? skin);
-    }
+    this.syncHeroSkin(this.menuSkinPreview ?? skin);
     const playerVisual = this.visuals.get(0);
     if (playerVisual) {
       this.applySkin(playerVisual.body, playerVisual.outline, playerVisual.character);
@@ -292,9 +290,32 @@ export class GameRenderer {
   }
   setMenuSkinPreview(skin: BodySkinId | null) {
     this.menuSkinPreview = skin;
-    const coil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
-    if (coil instanceof THREE.InstancedMesh)
-      this.applySkin(coil, coil.userData.previewOutline as THREE.InstancedMesh, this.heroId, skin ?? this.bodySkin);
+    this.syncHeroSkin(skin ?? this.bodySkin);
+  }
+  private syncHeroSkin(skin: BodySkinId) {
+    const previewCoil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
+    if (previewCoil instanceof THREE.InstancedMesh) {
+      const previewOutline = previewCoil.userData.previewOutline as THREE.InstancedMesh;
+      const previewMarks = previewCoil.userData.previewMarks as THREE.InstancedMesh | undefined;
+      this.applySkin(previewCoil, previewOutline, this.heroId, skin);
+      if (this.heroSmoothCoil) {
+        const smoothWithSkin = this.heroSmoothCoil as SmoothCoilMesh & { setSkin?: (skin: BodySkinId, characterColor: string, texture?: THREE.Texture) => void };
+        const characterColor = CHARACTERS.find(item => item.id === this.heroId)!.color;
+        if (typeof smoothWithSkin.setSkin === 'function') {
+          smoothWithSkin.setSkin(skin, characterColor, this.spiritweaveTexture);
+          this.heroSmoothCoil.group.visible = true;
+          previewCoil.visible = false;
+          previewOutline.visible = false;
+          if (previewMarks) previewMarks.visible = false;
+        } else {
+          const useSmooth = skin === 'original';
+          this.heroSmoothCoil.group.visible = useSmooth;
+          previewCoil.visible = !useSmooth;
+          previewOutline.visible = !useSmooth;
+          if (previewMarks) previewMarks.visible = !useSmooth;
+        }
+      }
+    }
   }
   private applySkin(body: THREE.InstancedMesh, outline: THREE.InstancedMesh, character: CharacterId, skin = this.bodySkin) {
     const characterColor = CHARACTERS.find(item => item.id === character)!.color;
@@ -386,6 +407,44 @@ export class GameRenderer {
     this.setHero("ember");
     this.setMap(initialMap);
     this.resize();
+  }
+  /** Prewarms ultimate, VFX, and environment shaders/geometries during loading to avoid first-cast hitches. */
+  async prewarm(): Promise<void> {
+    type Prewarmable = { prewarm?: (renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene) => void | Promise<void> };
+    const targets: readonly (Prewarmable | undefined)[] = [
+      this.fox as unknown as Prewarmable,
+      this.spirit as unknown as Prewarmable,
+      this.skybreaker as unknown as Prewarmable,
+      this.purple as unknown as Prewarmable,
+      this.ultimateBlast as unknown as Prewarmable,
+      this.ultimateAftermath as unknown as Prewarmable,
+      this.foxUltimateVfx as unknown as Prewarmable,
+      this.abilityVfx2 as unknown as Prewarmable,
+      this.skillEffects as unknown as Prewarmable,
+      this.environment as unknown as Prewarmable,
+    ];
+    for (const target of targets) {
+      try {
+        await target?.prewarm?.(this.renderer, this.camera, this.scene);
+      } catch {
+        /* Prewarm is best-effort and never blocks startup. */
+      }
+    }
+    if (typeof this.renderer.compileAsync === 'function') {
+      const groups: THREE.Object3D[] = [
+        this.fox.group,
+        this.spirit.presentationGroup,
+        this.skybreaker.group,
+        this.purple.group,
+        this.ultimateBlast.group,
+        this.ultimateAftermath.group,
+        this.foxUltimateVfx.group,
+        this.abilityVfx2.group,
+        this.skillEffects.group,
+      ];
+      if (this.environment) groups.push(this.environment.group);
+      await Promise.allSettled(groups.map(group => this.renderer.compileAsync(group, this.camera, this.scene)));
+    }
   }
   setMap(id: MapId, preserveCinematics = false) {
     if(!preserveCinematics){this.ultimateClock.reset();this.ultimateBlast.clear();this.fox?.clear(); this.spirit?.clear(); this.skybreaker?.clear();this.purple?.clear();}
@@ -534,6 +593,7 @@ export class GameRenderer {
     );
     const marks = createPlayerMarks(Math.ceil(70 / PLAYER_MARK_INTERVAL));
     body.userData.previewOutline = bodyOutline;
+    body.userData.previewMarks = marks;
     this.applySkin(body, bodyOutline, id, this.menuSkinPreview ?? this.bodySkin);
     let markCount = 0;
     const lobbyPts: THREE.Vector3[] = [];
@@ -570,16 +630,11 @@ export class GameRenderer {
     }
     marks.count = markCount;
     marks.computeBoundingSphere();
-    if ((this.menuSkinPreview ?? this.bodySkin) === 'original') {
-      const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR, id);
-      smooth.buildLobbyCoil(lobbyPts, lobbyRads);
-      this.heroSmoothCoil = smooth;
-      body.visible = false;
-      bodyOutline.visible = false;
-      marks.visible = false;
-      this.hero.add(smooth.group);
-    }
-    this.hero.add(bodyOutline, body, marks);
+    const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR, id);
+    smooth.buildLobbyCoil(lobbyPts, lobbyRads);
+    this.heroSmoothCoil = smooth;
+    this.hero.add(smooth.group, bodyOutline, body, marks);
+    this.syncHeroSkin(this.menuSkinPreview ?? this.bodySkin);
     this.heroHead = createHead(id);
     this.heroHead.traverse(node => { if (node.userData.previewEye) this.previewEyes.push(node); });
     this.heroHead.position.set(3, 0.96, 6.6);
@@ -803,7 +858,7 @@ export class GameRenderer {
           v.formKind = formKind;
           v.colorKey = '';
         }
-        const useSmooth = !!v.smoothCoil && !s.frozen && (s.id !== 0 || this.bodySkin === 'original' || !!formKind);
+        const useSmooth = !!v.smoothCoil && (s.id !== 0 || this.bodySkin === 'original' || !!formKind);
         v.body.visible = !useSmooth;
         v.outline.visible = !useSmooth;
         v.shadow.visible = true;
@@ -811,8 +866,35 @@ export class GameRenderer {
         if (v.smoothCoil) {
           v.smoothCoil.group.visible = useSmooth;
           if (useSmooth) {
-            const oCol = formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR;
+            const oCol = s.frozen ? '#2f5372' : formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR;
             v.smoothCoil.setForm(formKind, oCol);
+            const smoothWithFreeze = v.smoothCoil as SmoothCoilMesh & { setFrozen?: (frozen: boolean) => void };
+            if (typeof smoothWithFreeze.setFrozen === 'function') {
+              smoothWithFreeze.setFrozen(s.frozen);
+            } else if (v.frozenTint !== s.frozen) {
+              v.frozenTint = s.frozen;
+              const bodyMat = v.smoothCoil.bodyMesh.material as THREE.MeshToonMaterial;
+              const outlineMat = v.smoothCoil.outlineMesh.material as THREE.MeshBasicMaterial;
+              if (s.frozen) {
+                bodyMat.color.set('#bdeeff');
+                bodyMat.emissive.set('#3d6f96');
+                bodyMat.emissiveIntensity = 0.28;
+                outlineMat.color.set('#2f5372');
+              } else {
+                bodyMat.color.set('#ffffff');
+                if (formKind === 'nine-tail') {
+                  bodyMat.emissive.set('#ff5510');
+                  bodyMat.emissiveIntensity = 0.24;
+                } else if (formKind === 'skybreaker') {
+                  bodyMat.emissive.set('#e8e4ff');
+                  bodyMat.emissiveIntensity = 0.16;
+                } else {
+                  bodyMat.emissive.set('#000000');
+                  bodyMat.emissiveIntensity = 0;
+                }
+                outlineMat.color.set(oCol);
+              }
+            }
           }
         }
         const { still, elastic, compression } = animateGameplayHead({

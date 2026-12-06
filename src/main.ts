@@ -956,9 +956,10 @@ function updatePresentation() {
     setText(el('respawn-units'), '');
   }
   hudLifetime.update(frame);
-  setStyle(el('toast'), 'opacity', String(hudLifetime.hintOpacity));
-  setClass(el('toast'), 'visible', hudLifetime.hintRemaining > 0);
-  setHidden(el('toast'), hudLifetime.hintRemaining <= 0);
+  const toastVisible = hudLifetime.hintRemaining > 0 && !arena.cinematic;
+  setStyle(el('toast'), 'opacity', toastVisible ? String(hudLifetime.hintOpacity) : '0');
+  setClass(el('toast'), 'visible', toastVisible);
+  setHidden(el('toast'), !toastVisible);
   const boost = view.boostMotion;
   const player=arena.player;
   if(arena.state==='playing'&&!arena.cinematic&&boost.intensity>.01){
@@ -1282,6 +1283,7 @@ async function initializeRenderer() {
       loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');
       const renderer = new GameRenderer(canvas, settings.graphics, selectedMap);
       view = renderer;
+      await renderer.prewarm();
 
       // Render crisp dark-studio 3D fighter portraits for roster cards (no AI illustrations).
       const renderedPortraits = renderer.portraits();
@@ -1408,7 +1410,13 @@ async function initializeRenderer() {
             const reader = new FileReader();
             reader.onloadend = () => {
               const dataUrl = String(reader.result ?? '');
-              const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+              const marker = ';base64,';
+              const b64Idx = dataUrl.indexOf(marker);
+              const base64 = b64Idx >= 0
+                ? dataUrl.slice(b64Idx + marker.length)
+                : dataUrl.includes(',')
+                  ? dataUrl.slice(dataUrl.indexOf(',') + 1)
+                  : dataUrl;
               resolve({ mimeType: rec.mimeType, bytes: blob.size, hasAudio: rec.hasAudio, base64 });
             };
             reader.readAsDataURL(blob);

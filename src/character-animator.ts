@@ -72,9 +72,7 @@ export function animateGameplayHead(params: GameplayHeadAnimParams): CharacterAn
   const c = CHARACTERS.find((entry) => entry.id === s.character)!;
 
   v.head.visible = !formKind;
-  if (s.character === 'ember') {
-    for (const eye of v.eyes) eye.scale.y = previewBlink(time + s.id * 0.37, s.character, reducedMotion || !!formKind);
-  }
+  for (const eye of v.eyes) eye.scale.y = previewBlink(time + s.id * 0.37, s.character, reducedMotion || !!formKind);
   if (v.formHead) v.formHead.visible = !!formKind;
   v.headOutline.visible = !formKind;
   if (v.formOutline) v.formOutline.visible = !!formKind;
