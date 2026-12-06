@@ -205,3 +205,355 @@ export function foxTailGeometry(): THREE.BufferGeometry {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere(); return geometry;
 }
+
+export type KuramaBeatPhase =
+  | 'summon'
+  | 'charge'
+  | 'recoil-compress'
+  | 'release-throwback'
+  | 'recovery';
+
+export interface KuramaTailBeat {
+  readonly fanAngle: number;
+  readonly whipPitch: number;
+  readonly whipYaw: number;
+  readonly flareScale: number;
+}
+
+export interface KuramaPose {
+  readonly phase: KuramaBeatPhase;
+  readonly manifest: number;
+  readonly beastYOffset: number;
+  readonly beastScaleX: number;
+  readonly beastScaleY: number;
+  readonly beastScaleZ: number;
+  readonly beastPitch: number;
+  readonly beastYaw: number;
+  readonly beastRoll: number;
+  readonly headPitch: number;
+  readonly headYaw: number;
+  readonly headRoll: number;
+  readonly leftPawPitch: number;
+  readonly rightPawPitch: number;
+  readonly leftPawRoll: number;
+  readonly rightPawRoll: number;
+  readonly leftPawYaw: number;
+  readonly rightPawYaw: number;
+  readonly tails: readonly KuramaTailBeat[];
+}
+
+const smoothBeat = (a: number, b: number, t: number) => THREE.MathUtils.smoothstep(t, a, b);
+
+/**
+ * Deterministic 5-beat 60fps anime choreography for Kurama across 0.0–5.6s:
+ * 1. Summon drop & crouch anticipation (0.0–0.8s)
+ * 2. Deep chest inhale + nine-tail rhythmic flare/whip + roaring jaw charge (0.8–2.6s)
+ * 3. Tight recoil compression & launch snap (2.6–3.35s)
+ * 4. Violent detonation release throw-back & shockwave fan (3.4–4.2s)
+ * 5. Proud settling recovery sway (4.2–5.6s)
+ */
+export function evaluateKuramaChoreography(time: number, reduced = false): KuramaPose {
+  const t = Math.max(0, Math.min(5.6, time));
+  const manifest = smoothBeat(0, 0.85, t);
+  const phase: KuramaBeatPhase =
+    t < 0.8
+      ? 'summon'
+      : t < 2.6
+        ? 'charge'
+        : t < 3.4
+          ? 'recoil-compress'
+          : t < 4.2
+            ? 'release-throwback'
+            : 'recovery';
+
+  if (reduced) {
+    const tails: KuramaTailBeat[] = [];
+    for (let i = 0; i < 9; i++) {
+      const rank = i - 4;
+      tails.push({
+        fanAngle: -rank * 0.253,
+        whipPitch: 0,
+        whipYaw: rank * 0.052,
+        flareScale: 1,
+      });
+    }
+    return {
+      phase,
+      manifest,
+      beastYOffset: 0,
+      beastScaleX: 1,
+      beastScaleY: 1,
+      beastScaleZ: 1,
+      beastPitch: 0.025,
+      beastYaw: 0,
+      beastRoll: 0,
+      headPitch: 0.06,
+      headYaw: 0,
+      headRoll: 0,
+      leftPawPitch: -0.12,
+      rightPawPitch: -0.12,
+      leftPawRoll: -0.04,
+      rightPawRoll: 0.04,
+      leftPawYaw: 0,
+      rightPawYaw: 0,
+      tails,
+    };
+  }
+
+  // Beat 1: Summon drop & crouched landing anticipation (0.0–0.8s)
+  const drop = 1 - smoothBeat(0.0, 0.52, t);
+  const crouch = smoothBeat(0.12, 0.44, t) * (1 - smoothBeat(0.68, 1.05, t));
+
+  // Beat 2: Deep chest inhale + roaring jaw charge (0.8–2.6s)
+  const chargeEnv = smoothBeat(0.75, 1.12, t) * (1 - smoothBeat(2.50, 2.75, t));
+  const chargeRamp = smoothBeat(0.82, 2.50, t) * (1 - smoothBeat(3.32, 3.55, t));
+  const inhaleWave = 0.5 + 0.5 * Math.sin((t - 0.8) * 4.2);
+
+  // Beat 3: Forward launch lunge (2.5–2.95s) -> coiled dead-silence compression (2.95–3.38s)
+  const launchLunge = smoothBeat(2.50, 2.76, t) * (1 - smoothBeat(2.88, 3.10, t));
+  const recoilCompress = smoothBeat(2.90, 3.24, t) * (1 - smoothBeat(3.38, 3.50, t));
+
+  // Beat 4: Violent detonation throw-back (3.38–4.2s)
+  const throwback = smoothBeat(3.36, 3.52, t) * (1 - smoothBeat(3.95, 4.55, t));
+  const blastFlutter = throwback * Math.sin((t - 3.4) * 24.0);
+
+  // Beat 5: Settling recovery exhalation (4.2–5.6s)
+  const recoveryEnv = smoothBeat(4.15, 4.95, t);
+  const recoverBreath = Math.sin((t - 4.2) * 2.2) * recoveryEnv;
+
+  // Preserve exact horizontal scale 1.0 at t >= 0.9 (1.8x world scale invariant)
+  const beastScaleX = 0.84 + smoothBeat(0, 0.88, t) * 0.16;
+  const beastScaleY =
+    beastScaleX *
+    (1 -
+      crouch * 0.11 +
+      chargeEnv * (0.04 + 0.055 * inhaleWave) -
+      recoilCompress * 0.095 +
+      throwback * 0.085 +
+      recoverBreath * 0.025);
+  const beastScaleZ =
+    beastScaleX *
+    (1 +
+      crouch * 0.06 +
+      chargeEnv * (0.055 + 0.06 * inhaleWave) +
+      recoilCompress * 0.075 -
+      throwback * 0.04);
+
+  const beastYOffset =
+    -4.0 * drop -
+    1.85 * crouch +
+    chargeRamp * 0.75 +
+    chargeEnv * inhaleWave * 0.34 -
+    recoilCompress * 1.45 +
+    throwback * 0.92 +
+    recoverBreath * 0.22;
+
+  const beastPitch =
+    0.025 +
+    crouch * 0.22 +
+    chargeRamp * 0.06 -
+    chargeEnv * inhaleWave * 0.05 +
+    launchLunge * 0.16 +
+    recoilCompress * 0.14 -
+    throwback * 0.26 +
+    recoverBreath * 0.03;
+
+  const beastYaw =
+    Math.sin(t * 2.6) * 0.075 * chargeEnv +
+    launchLunge * 0.06 -
+    throwback * 0.05 +
+    Math.sin(t * 1.3) * 0.03 * recoveryEnv;
+
+  const beastRoll =
+    Math.cos(t * 2.3) * 0.045 * chargeEnv + blastFlutter * 0.035;
+
+  // Head: tucked during drop/crouch -> cranes upward roaring during charge -> snaps forward on fire -> hurled back on blast
+  const headPitch =
+    0.06 -
+    crouch * 0.16 +
+    chargeRamp * 0.24 +
+    chargeEnv * Math.sin(t * 5.2) * 0.065 -
+    launchLunge * 0.22 +
+    recoilCompress * 0.10 -
+    throwback * 0.30 +
+    recoverBreath * 0.04;
+
+  const headYaw =
+    Math.sin(t * 3.1 + 0.4) * 0.10 * chargeEnv +
+    blastFlutter * 0.05 +
+    Math.sin(t * 1.6) * 0.04 * recoveryEnv;
+
+  const headRoll =
+    Math.cos(t * 2.7) * 0.08 * chargeEnv -
+    recoilCompress * 0.06 +
+    blastFlutter * 0.045;
+
+  // Paws: brace wide on crouch -> haul back & spread wide during charge -> lunge & clench -> flung skyward on detonation
+  const pawSway = Math.sin(t * 4.4) * 0.095 * chargeEnv;
+  const leftPawPitch =
+    -0.12 +
+    crouch * 0.26 -
+    chargeRamp * 0.40 +
+    pawSway +
+    launchLunge * 0.24 +
+    recoilCompress * 0.12 -
+    throwback * 0.56 +
+    recoverBreath * 0.05;
+
+  const rightPawPitch =
+    -0.12 +
+    crouch * 0.24 -
+    chargeRamp * 0.44 -
+    pawSway +
+    launchLunge * 0.28 +
+    recoilCompress * 0.14 -
+    throwback * 0.62 -
+    recoverBreath * 0.04;
+
+  const leftPawRoll =
+    -0.04 -
+    crouch * 0.10 -
+    chargeRamp * 0.20 +
+    recoilCompress * 0.18 -
+    throwback * 0.34;
+
+  const rightPawRoll =
+    0.04 +
+    crouch * 0.10 +
+    chargeRamp * 0.20 -
+    recoilCompress * 0.18 +
+    throwback * 0.34;
+
+  const leftPawYaw =
+    crouch * 0.12 - chargeRamp * 0.16 + recoilCompress * 0.22 - throwback * 0.24;
+  const rightPawYaw =
+    -crouch * 0.12 + chargeRamp * 0.16 - recoilCompress * 0.22 + throwback * 0.24;
+
+  // Nine tails: staggered unfurl -> travelling rhythmic chakra whips -> coiled cage -> radial shockwave fan -> majestic sway
+  const tails: KuramaTailBeat[] = [];
+  for (let i = 0; i < 9; i++) {
+    const rank = i - 4;
+    const absRank = Math.abs(rank);
+    const unfurl = smoothBeat(0.08 + absRank * 0.04, 0.72 + absRank * 0.045, t);
+    const fanSpread =
+      (0.46 + 0.54 * unfurl) *
+      (1 + chargeRamp * 0.14 - recoilCompress * 0.24 + throwback * 0.28);
+
+    const wavePhase = t * 4.4 - absRank * 0.52 + i * 0.38;
+    const chargeWhip =
+      (Math.sin(wavePhase) * 0.22 + Math.sin(wavePhase * 1.85 + i) * 0.075) *
+      (0.35 + 0.65 * chargeEnv);
+    const launchSweep =
+      Math.sin(Math.min(1, Math.max(0, (t - 2.5 - i * 0.032) / 0.55)) * Math.PI) *
+      (i % 2 === 0 ? 0.30 : -0.28);
+    const shockFlick =
+      throwback * (Math.sin((t - 3.4) * 20.0 + i * 0.9) * 0.18 + (rank >= 0 ? -0.14 : 0.14));
+    const settleSway = Math.sin(t * 2.1 + i * 0.65) * 0.11 * recoveryEnv;
+
+    const fanAngle =
+      -rank * 0.253 * fanSpread +
+      chargeWhip +
+      launchSweep * (1 - throwback) +
+      shockFlick +
+      settleSway;
+
+    const whipPitch =
+      -crouch * 0.18 +
+      chargeEnv * Math.cos(wavePhase * 0.9) * 0.14 +
+      launchLunge * 0.32 +
+      recoilCompress * 0.24 -
+      throwback * (0.42 + absRank * 0.03) +
+      Math.cos(t * 1.9 + i * 0.5) * 0.08 * recoveryEnv;
+
+    const whipYaw =
+      rank * 0.052 * fanSpread +
+      Math.sin(wavePhase + 0.6) * 0.16 * (0.3 + 0.7 * chargeEnv) +
+      launchSweep * 0.22 +
+      shockFlick * 0.6;
+
+    const flareScale =
+      (0.72 + 0.28 * unfurl) *
+      (1 +
+        chargeRamp * 0.08 +
+        Math.sin(wavePhase) * 0.055 * chargeEnv -
+        recoilCompress * 0.06 +
+        throwback * 0.14);
+
+    tails.push({ fanAngle, whipPitch, whipYaw, flareScale });
+  }
+
+  return {
+    phase,
+    manifest,
+    beastYOffset,
+    beastScaleX,
+    beastScaleY,
+    beastScaleZ,
+    beastPitch,
+    beastYaw,
+    beastRoll,
+    headPitch,
+    headYaw,
+    headRoll,
+    leftPawPitch,
+    rightPawPitch,
+    leftPawRoll,
+    rightPawRoll,
+    leftPawYaw,
+    rightPawYaw,
+    tails,
+  };
+}
+
+const kuramaXAxis = new THREE.Vector3(1, 0, 0);
+const kuramaZAxis = new THREE.Vector3(0, 0, 1);
+const kuramaTailTilt = new THREE.Quaternion();
+const kuramaTailDummy = new THREE.Object3D();
+
+/**
+ * Applies the 5-beat Kurama choreography directly to a FoxSummonModel and its 9 instanced tails.
+ * Zero per-frame allocations; preserves exact neutral pose when `reduced = true`.
+ */
+export function applyKuramaChoreography(
+  model: FoxSummonModel,
+  tails: THREE.InstancedMesh,
+  tailEdges: THREE.InstancedMesh,
+  time: number,
+  reduced = false,
+  worldScale = 1.8,
+  baseY = 0.45,
+): KuramaPose {
+  const pose = evaluateKuramaChoreography(time, reduced);
+  model.beast.position.y = baseY + pose.beastYOffset;
+  model.beast.scale.set(
+    pose.beastScaleX * worldScale,
+    pose.beastScaleY * worldScale,
+    pose.beastScaleZ * worldScale,
+  );
+  model.beast.rotation.set(pose.beastPitch, pose.beastYaw, pose.beastRoll);
+  model.head.rotation.set(pose.headPitch, pose.headYaw, pose.headRoll);
+  model.leftPaw.rotation.set(pose.leftPawPitch, pose.leftPawYaw, pose.leftPawRoll);
+  model.rightPaw.rotation.set(pose.rightPawPitch, pose.rightPawYaw, pose.rightPawRoll);
+
+  for (let i = 0; i < 9; i++) {
+    const rank = i - 4;
+    const tb = pose.tails[i];
+    kuramaTailTilt.setFromAxisAngle(kuramaXAxis, -Math.PI / 2 - 0.20 + tb.whipPitch);
+    kuramaTailDummy.position.set(rank * 0.34, 7.2 + Math.abs(rank) * 0.1, -2.3 - (i % 2) * 0.35);
+    kuramaTailDummy.quaternion.setFromAxisAngle(kuramaZAxis, tb.fanAngle).multiply(kuramaTailTilt);
+    kuramaTailDummy.rotateY(tb.whipYaw);
+    kuramaTailDummy.scale.set(
+      (5.0 + Math.abs(rank) * 0.10) * (0.94 + 0.06 * tb.flareScale),
+      (5.1 - (i % 3) * 0.23) * (0.94 + 0.06 * tb.flareScale),
+      (8.6 - Math.abs(rank) * 0.35 + (i % 2) * 0.28) * tb.flareScale,
+    );
+    kuramaTailDummy.updateMatrix();
+    tails.setMatrixAt(i, kuramaTailDummy.matrix);
+    kuramaTailDummy.scale.multiplyScalar(1.018);
+    kuramaTailDummy.updateMatrix();
+    tailEdges.setMatrixAt(i, kuramaTailDummy.matrix);
+  }
+  tails.instanceMatrix.needsUpdate = true;
+  tailEdges.instanceMatrix.needsUpdate = true;
+  return pose;
+}
