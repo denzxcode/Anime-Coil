@@ -6,6 +6,7 @@ import { kitsuHeads } from './kitsu-head';
 import { getAnimeToonRamp } from './smooth-coil';
 import { CHARACTERS, type CharacterId } from './simulation';
 import type { DetailProfile } from './worlds/types';
+import { fetchAssetBuffer } from './asset-fetch';
 
 type VroidAsset = {
   head: THREE.Group;
@@ -184,17 +185,8 @@ export type NormalHeadLoader = (id: CharacterId, profile: DetailProfile) => Prom
 
 async function fetchNormalHeadGLB(id: CharacterId, profile: DetailProfile): Promise<THREE.Group> {
   const name = HAIR_NAMES[id].toLowerCase();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const response = await fetch(`${import.meta.env?.BASE_URL ?? '/'}assets/heads/${name}/${name}-head-${profile}.glb`, {
-      signal: controller.signal,
-    });
-    if (!response.ok) throw Error(`Head HTTP ${response.status}`);
-    return (await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')).scene;
-  } finally {
-    clearTimeout(timer);
-  }
+  const buffer = await fetchAssetBuffer(`${import.meta.env?.BASE_URL ?? '/'}assets/heads/${name}/${name}-head-${profile}.glb`);
+  return (await new GLTFLoader().parseAsync(buffer, '')).scene;
 }
 
 /**

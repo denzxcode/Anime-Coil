@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { fetchAssetBuffer } from './asset-fetch';
 
 export type ShrineV5PartName =
   | 'Pilot_JapaneseMaple'
@@ -8,16 +9,7 @@ export type ShrineV5PartName =
   | 'Pilot_ShrineSection'
   | 'Pilot_FlagstoneStonework';
 
-export interface FoxUltV5Meshes {
-  nineTailVortex?: THREE.BufferGeometry;
-  machBellShock?: THREE.BufferGeometry;
-  yutaponDebris?: THREE.BufferGeometry;
-}
-
-export interface FoxFlipbookPack {
-  blast8x8?: THREE.Texture;
-  blast6x6?: THREE.Texture;
-  smoke6x6?: THREE.Texture;
+export interface FoxTexturePack {
   erosionNoise?: THREE.Texture;
 }
 
@@ -46,18 +38,12 @@ function loadTexture(url: string, srgb: boolean, wrapRepeat = false): Promise<TH
 
 async function loadGLB(url: string): Promise<{ scene: THREE.Group; bytes: number } | undefined> {
   if (typeof fetch === 'undefined') return undefined;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return undefined;
-    const buf = await res.arrayBuffer();
+    const buf = await fetchAssetBuffer(url);
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     return { scene: gltf.scene, bytes: buf.byteLength };
   } catch {
     return undefined;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -101,10 +87,13 @@ class PilotV5AssetCache {
   private pending?: Promise<boolean>;
   private shrineRoot?: THREE.Group;
   private shrineBytes = 0;
-  private foxMeshes: FoxUltV5Meshes = {};
-  private foxTextures: FoxFlipbookPack = {};
+  private foxTextures: FoxTexturePack = {};
   private disposed = false;
 
+  /**
+   * Loads the shrine's north gate and the fox ultimate's noise texture.
+   * The fox flipbook sheets and v5 meshes in public/ are not requested: nothing draws them.
+   */
   preload(): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false);
     if (!this.pending) {
@@ -117,29 +106,10 @@ class PilotV5AssetCache {
           this.shrineBytes = res.bytes;
           return true;
         }),
-        loadGLB(`${base}assets/pilot-v5/fox-ult-v5-meshes.glb`).then((res) => {
-          if (!res || this.disposed) return false;
-          res.scene.traverse((o) => {
-            if (!(o instanceof THREE.Mesh)) return;
-            o.geometry.userData.sharedLivingAsset = true;
-            if (o.name.includes('FoxNineTailVortex')) this.foxMeshes.nineTailVortex = o.geometry;
-            if (o.name.includes('FoxMachBellShock')) this.foxMeshes.machBellShock = o.geometry;
-            if (o.name.includes('FoxYutaponDebris')) this.foxMeshes.yutaponDebris = o.geometry;
-          });
+        loadTexture(`${base}vfx/pilot-v5/fox_erosion_noise.png`, false, true).then((noise) => {
+          if (!noise || this.disposed) return false;
+          this.foxTextures.erosionNoise = noise;
           return true;
-        }),
-        Promise.all([
-          loadTexture(`${base}vfx/pilot-v5/fox_blast_8x8_2048.png`, true, false),
-          loadTexture(`${base}vfx/pilot-v5/fox_blast_6x6_1024.png`, true, false),
-          loadTexture(`${base}vfx/pilot-v5/fox_smoke_6x6_1024.png`, true, false),
-          loadTexture(`${base}vfx/pilot-v5/fox_erosion_noise.png`, false, true),
-        ]).then(([b8, b6, s6, en]) => {
-          if (this.disposed) return false;
-          this.foxTextures.blast8x8 = b8;
-          this.foxTextures.blast6x6 = b6;
-          this.foxTextures.smoke6x6 = s6;
-          this.foxTextures.erosionNoise = en;
-          return Boolean(b8 || b6);
         }),
       ])
         .then((r) => r.some(Boolean))
@@ -156,11 +126,7 @@ class PilotV5AssetCache {
     return Boolean(this.shrineRoot);
   }
 
-  getFoxMeshes(): FoxUltV5Meshes {
-    return this.foxMeshes;
-  }
-
-  getFoxTextures(): FoxFlipbookPack {
+  getFoxTextures(): FoxTexturePack {
     return this.foxTextures;
   }
 
@@ -168,10 +134,7 @@ class PilotV5AssetCache {
     return {
       shrinePilotLoaded: Boolean(this.shrineRoot),
       shrineBytes: this.shrineBytes,
-      foxMeshesLoaded: Boolean(this.foxMeshes.nineTailVortex),
-      foxBlast8x8Loaded: Boolean(this.foxTextures.blast8x8),
-      foxBlast6x6Loaded: Boolean(this.foxTextures.blast6x6),
-      foxSmoke6x6Loaded: Boolean(this.foxTextures.smoke6x6),
+      foxNoiseLoaded: Boolean(this.foxTextures.erosionNoise),
     };
   }
 }
