@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createFoxSummon, registerFoxSummonAssetFactory } from './fox-model';
 import type { FoxSummonModel } from './fox-model';
 import type { DetailProfile } from './worlds/types';
+import { fetchAssetBuffer } from './asset-fetch';
 
 export const KURAMA_BUDGET = {desktop:20000,mobile:12000};
 export type KuramaLoader = (profile:DetailProfile)=>Promise<THREE.Group>;
@@ -79,9 +80,7 @@ export class KuramaAssetCache {
  dispose(){if(this.disposed)return;this.disposed=true;for(const a of this.assets.values())disposeSource(a.source);this.assets.clear();}
 }
 async function loadKuramaGLB(profile:DetailProfile){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try {const response=await fetch(`${import.meta.env?.BASE_URL??'/'}assets/kurama/kurama-${profile}.glb`,{signal:controller.signal});if(!response.ok)throw new Error(`Kurama HTTP ${response.status}`);return (await new GLTFLoader().parseAsync(await response.arrayBuffer(),'')).scene;}
- finally{clearTimeout(timer);}
+ return (await new GLTFLoader().parseAsync(await fetchAssetBuffer(`${import.meta.env?.BASE_URL??'/'}assets/kurama/kurama-${profile}.glb`),'')).scene;
 }
 export const kuramaAssets=new KuramaAssetCache();
 registerFoxSummonAssetFactory(profile=>kuramaAssets.create(profile));

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type {DetailProfile} from './worlds/types';
+import {fetchAssetBuffer} from './asset-fetch';
 
 export const CITY_FAMILIES=['Rounded','Glass','Shop','Terrace','Station','Arcade','Qfront','Magnet','Landmark109','StationTower','Hotel','Civic','RoofGarden','SlantTower'] as const;
 export type CityFamily=typeof CITY_FAMILIES[number];
@@ -106,9 +107,7 @@ export class PomuUltimateCache extends ProfileCache<ReturnType<typeof validatePo
   override dispose(){super.dispose();if(!this.outlineDisposed){this.outlineDisposed=true;this.outlineMaterial.dispose();this.outlines.forEach(g=>g.dispose());this.outlines.clear();}}
 }
 async function loadGLB(path:string,profile:DetailProfile){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try{const response=await fetch(`${import.meta.env?.BASE_URL??'/'}assets/${path}-${profile}.glb`,{signal:controller.signal});if(!response.ok)throw Error(`${path} HTTP ${response.status}`);return (await new GLTFLoader().parseAsync(await response.arrayBuffer(),'')).scene;}
-  finally{clearTimeout(timer);}
+  return (await new GLTFLoader().parseAsync(await fetchAssetBuffer(`${import.meta.env?.BASE_URL??'/'}assets/${path}-${profile}.glb`),'')).scene;
 }
 export const cityKitAssets=new CityKitCache(),pomuUltimateAssets=new PomuUltimateCache();
 export async function preloadLivingAssets(profile:DetailProfile){return Promise.all([cityKitAssets.preload(profile),pomuUltimateAssets.preload(profile)]);}

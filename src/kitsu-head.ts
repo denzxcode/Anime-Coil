@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DetailProfile } from './worlds/types';
+import { fetchAssetBuffer } from './asset-fetch';
 
 const PALETTE = { Skin:'#ffc09a', Hair:'#ffd04d', Fabric:'#292b3e', Metal:'#bac0d1', Details:'#515366', CheekMarks:'#b4765b', Mouth:'#994b36', EyeWhites:'#fff2ec', Pupils:'#182836', Iris:'#439dce', Highlights:'#fffaf5' };
 export const KITSU_EYE_CLEARANCE = .035;
@@ -97,9 +98,7 @@ function makeOutline(head:THREE.Group){
   const result=mergeGeometries(pieces,false);pieces.forEach(g=>g.dispose());if(!result)throw new Error('Missing silhouette');result.computeBoundingSphere();return result;
 }
 async function loadGLB(profile:DetailProfile){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try {const response=await fetch(`${import.meta.env?.BASE_URL??'/'}assets/kitsu/kitsu-head-${profile}.glb`,{signal:controller.signal});if(!response.ok)throw new Error(`Head HTTP ${response.status}`);const buffer=await response.arrayBuffer();return (await new GLTFLoader().parseAsync(buffer,'')).scene;}
-  finally {clearTimeout(timer);}
+  return (await new GLTFLoader().parseAsync(await fetchAssetBuffer(`${import.meta.env?.BASE_URL??'/'}assets/kitsu/kitsu-head-${profile}.glb`),'')).scene;
 }
 export const kitsuHeads=new KitsuHeadCache();
 let active:DetailProfile='desktop';

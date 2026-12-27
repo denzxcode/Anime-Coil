@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DetailProfile } from './worlds/types';
+import { fetchAssetBuffer } from './asset-fetch';
 import type { PilotVfxMeshes } from './ability-vfx-2';
 import { getAnimeToonRamp } from './smooth-coil';
 
@@ -292,18 +293,10 @@ function stylizePilotArchitecture(root: THREE.Group) {
 }
 
 export async function loadPilotGLB(name: string, profile: DetailProfile): Promise<{ scene: THREE.Group; bytes: number }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const base = import.meta.env?.BASE_URL ?? '/';
-    const response = await fetch(`${base}assets/pilot/${name}-${profile}.glb`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Pilot GLB ${name}-${profile} HTTP ${response.status}`);
-    const buffer = await response.arrayBuffer();
-    const gltf = await new GLTFLoader().parseAsync(buffer, '');
-    return { scene: gltf.scene, bytes: buffer.byteLength };
-  } finally {
-    clearTimeout(timer);
-  }
+  const base = import.meta.env?.BASE_URL ?? '/';
+  const buffer = await fetchAssetBuffer(`${base}assets/pilot/${name}-${profile}.glb`);
+  const gltf = await new GLTFLoader().parseAsync(buffer, '');
+  return { scene: gltf.scene, bytes: buffer.byteLength };
 }
 
 export class PilotAssetCache {

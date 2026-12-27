@@ -124,10 +124,20 @@ let matchFinalized = false;
 audio.prefs = loadAudio(mapStorage);
 audio.setMusicVolume(loadMusicVolume(mapStorage));
 let selectedMap: MapId = loadMap(mapStorage);
+// True while the shrine on screen was built before its detailed north gate finished downloading.
+let shrineAwaitsGate = false;
+function upgradeShrineGate() {
+  if (!shrineAwaitsGate || screen !== 'menu' || !pilotV5Assets.hasShrinePilot() || !(view instanceof GameRenderer)) return;
+  shrineAwaitsGate = false;
+  view.setMap('shrine', true);
+}
 function chooseMap(id: MapId, persist = true) {
   selectedMap = id;
   if (view instanceof GameRenderer) {
-    if (view.mapId !== id) view.setMap(id);
+    if (view.mapId !== id) {
+      view.setMap(id);
+      shrineAwaitsGate = id === 'shrine' && !pilotV5Assets.hasShrinePilot();
+    }
   } else {
     view?.setMap(id);
   }
@@ -695,6 +705,7 @@ function menu() {
   setHidden(el("pause-modal"), true);
   setHidden(el("results"), true);
   setHidden(el('practice-guide'), true);
+  upgradeShrineGate();
   el("play").focus();
 }
 function pause() {
@@ -1305,7 +1316,8 @@ async function initializeRenderer() {
         kuramaAssets.preload(profile).then(() => bump('SUMMON RIGS READY', 'Loaded Nine-Tail Kurama & ultimates')),
         preloadLivingAssets(profile).then(() => bump('ARENA ARCHITECTURE READY', 'Loaded Shibuya & Torii kits')),
         preloadPilotAssets(profile).then(() => bump('PILOT 2.1 ASSETS READY', 'Loaded Kitsu 2.1, VFX & Neo-Shibuya Corner')),
-        pilotV5Assets.preload(),
+        // Only the shrine draws the north gate, so Shibuya players don't wait for it.
+        ...(selectedMap === 'shrine' ? [pilotV5Assets.preload()] : []),
       ]);
 
       loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');
@@ -1460,7 +1472,7 @@ async function initializeRenderer() {
         const statusEl = document.createElement('span');
         statusEl.id = 'coil-review-status';
         const v5s = reviewApi.getV5Stats();
-        statusEl.textContent = `cam:${settings.cameraAngle} v5:shrine=${v5s.shrinePilotLoaded},mesh=${v5s.foxMeshesLoaded},b8=${v5s.foxBlast8x8Loaded},b6=${v5s.foxBlast6x6Loaded},s6=${v5s.foxSmoke6x6Loaded}`;
+        statusEl.textContent = `cam:${settings.cameraAngle} v5:shrine=${v5s.shrinePilotLoaded},noise=${v5s.foxNoiseLoaded}`;
         const addBtn = (id: string, label: string, fn: () => void | Promise<void>) => {
           const b = document.createElement('button');
           b.id = id;
@@ -1503,6 +1515,7 @@ async function initializeRenderer() {
     await installSimulationReview();
     requestAnimationFrame(frame);
     await loader.complete();
+    if (view instanceof GameRenderer) void pilotV5Assets.preload().then(upgradeShrineGate);
   } catch (error) {
     console.error("Arena initialization failed", error);
     loader.dispose();
