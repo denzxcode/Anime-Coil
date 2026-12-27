@@ -58,6 +58,26 @@
       "speed": 1.02,
       "pitch": 0.02,
       "intonation": 1.35
+    },
+    {
+      "file": "skybreaker",
+      "text": "ゴムツイスト！(Skybreaker Haki Mix)",
+      "speaker": 10007,
+      "derivedFrom": "cloud.wav (VOICEVOX Nemo speaker 10007) + CC0-1.0 Rubberduck thunder/gong/slam foley",
+      "speed": 1.04,
+      "pitch": -0.09,
+      "intonation": 1.3
     }
-  ]
+  ],
+  "foley": {
+    "license": "CC0-1.0",
+    "sources": [
+      "Rubberduck 100-CC0-SFX",
+      "Rubberduck 100-CC0-SFX-2",
+      "Rubberduck 80-CC0-RPG-SFX",
+      "Rubberduck 50-CC0-Sci-Fi-SFX",
+      "Kenney RPG Audio",
+      "Swishes Sound Pack"
+    ]
+  }
 }

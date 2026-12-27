@@ -30,8 +30,8 @@ function pressureStrokeGeometry() {
 }
 
 const PALETTES = {
-  fox: ['#b480f0','#160d2a'], spirit: ['#b5f3ff','#16385e'],
-  purple: ['#e0b5ff','#220e3c'], skybreaker: ['#fff2cf','#39263f'],
+  fox: ['#ffbc4a', '#26080d'], spirit: ['#a8f2ff', '#0b2554'],
+  purple: ['#e0b5ff', '#160828'], skybreaker: ['#ff3854', '#14060c'],
 } as const;
 
 export class UltimatePressure {

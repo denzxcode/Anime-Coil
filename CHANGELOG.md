@@ -2,6 +2,33 @@
 
 Full release history, moved from the README. Newest first.
 
+## v2.1.0 — Two arenas, combos and arena-wide ultimates
+
+Released December 6, 2026. The 2.0 and 2.1 work shipped together, so the menu still says 2.0.
+
+- **New arena:** Crimson Torii Courtyard, a sunset Kyoto shrine with torii gates, maples and mountains, next to Shibuya After Dark. The Sprint challenge can be finished in either one.
+- **Coil Flow:** collecting orbs in a row and close calls build a combo. Passing just beside a rival's body is a graze, which adds size and shortens your cooldowns.
+- **Convergence zones:** a marked spot charges for three seconds, then bursts into high-value orbs that bots also go after.
+- **Combat:** short hit stops, clearer hit effects, and bots that show what they are about to do.
+- **Characters:** new heads for all four fighters built on one shared anime face, and a smooth body mesh in place of separate spheres.
+- **Ultimates:** each blast now covers most of the arena, with its own camera moves, title card, and craters and smoke that stay for a while after.
+- **Camera:** Classic 60° or Scenic 48°, in Settings.
+- **Sound:** lobby and battle music, and sound effects remade from CC0 recordings.
+- **Loading:** an animated loading screen, with skill and ultimate shaders compiled before the menu opens.
+- **Deployment:** every push to `main` publishes the game to GitHub Pages.
+
+## v1.8.1 — Skill and Ultimate VFX
+
+Kitsu’s bomb gains jagged violet fractures and a braided wake. Kairo’s Spirit Bomb carries curved cyan plasma currents into its impact. Pomu’s sculpted fist picks up graphite shading and red pressure blades. Shiro’s cyan and red charges ignite in sequence, fuse into a dark violet core, and split into an asymmetric rupture.
+
+Fox Rush leaves swept flames along the coil. Ki Cannon gets a sharper aim line and a directional projectile trail. Elastic Twist uses ivory and coral springs that follow turns. Infinity Veil has inward-moving rings and clear boundary marks. Boost wakes, pickups, and eliminations have distinct shapes.
+
+The VFX preserve gameplay timing, collision, and reduced-motion settings. All four ultimates were checked in live browser casts. Desktop and phone-width browser captures cover charges, releases, impacts, recovery, and the four skills.
+
+## v1.8.0 — Illustrated lobby and arcade fallback
+
+The illustrated character lobby and Canvas 2D fallback from the public site are included in the GitHub source. Matches use the 3D Shibuya renderer when WebGL 2 is available. The fallback is also available with `?view=arcade`.
+
 ## v1.7.8 — Dense Shibuya and Haki Punch
 
 Shibuya now has a connected junction with paved crossing landings, road-aligned lane paint and eight populated building fronts. Fourteen Blender architecture families add balcony hotels, rooftop gardens, civic buildings, angled towers and recognizable shopping/station landmarks. Store names stay stable with fitted lettering and fewer competing signs. The original arena clearance and gameplay remain intact.

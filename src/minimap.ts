@@ -4,7 +4,8 @@ import type { PresentationFrame } from './presentation';
 
 export interface CompassTheme { readonly inner: string; readonly outer: string; readonly ring: string; readonly rival: string }
 export const COMPASS_THEMES: Readonly<Record<MapId, CompassTheme>> = {
-  shibuya: { inner: '#dedbe6', outer: '#bbb9ce', ring: '#827990', rival: '#6b637d' },
+  shibuya: { inner: '#1c2338', outer: '#111626', ring: '#9d7eff', rival: '#c4b8df' },
+  shrine: { inner: '#271a26', outer: '#16111c', ring: '#ee6b5b', rival: '#e6b8ad' },
 };
 interface CompassSnake {
   readonly id: number; readonly x: number; readonly z: number; readonly angle: number;

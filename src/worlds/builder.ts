@@ -85,7 +85,7 @@ export class WorldBuilder {
     // Ground paint uses the same shader displacement as asphalt; city lights
     // above street level are excluded by the world-height gate.
     attachRubberStreet(glow,this.cartoon);
-    this.markingGeometry=this.geo(new THREE.PlaneGeometry(1,1,2,this.profile==='mobile'?4:8));this.markingGeometry.rotateX(-Math.PI/2);
+    this.markingGeometry=this.geo(new THREE.PlaneGeometry(1,1,1,this.profile==='mobile'?2:3));this.markingGeometry.rotateX(-Math.PI/2);
     let signCanvas: HTMLCanvasElement | undefined;
     try {
       if (typeof document !== "undefined") {

@@ -41,7 +41,7 @@ export const CHALLENGES = [
   { id: 'orbs', name: 'Orb Collector', description: 'Collect 100 energy orbs', target: 100, reward: 'Neon Spirit body skin' },
   { id: 'survival', name: 'Survival Time', description: 'Survive 10 total minutes', target: 600, reward: 'Spiritweave body skin' },
   { id: 'eliminations', name: 'Eliminations', description: 'Earn 10 credited eliminations', target: 10, reward: 'Petal Drift boost trail' },
-  { id: 'sprint-maps', name: 'Shibuya Sprint', description: 'Finish a 3-minute sprint in Shibuya', target: 1, reward: 'Starlight boost trail' },
+  { id: 'sprint-maps', name: 'Arena Sprint', description: 'Finish a 3-minute sprint in any arena', target: 1, reward: 'Starlight boost trail' },
 ] as const;
 
 const mapIds = new Set<string>(MAPS.map((map) => map.id));
@@ -116,7 +116,7 @@ export class Progression {
     }
     if (id === 'original') return true;
     if (id === 'petals') return this.progress.creditedEliminations >= 10;
-    return id === 'starlight' && this.progress.completedSprintMaps.length === MAPS.length;
+    return id === 'starlight' && this.progress.completedSprintMaps.length >= 1;
   }
 
   equipSkin(id: BodySkinId): boolean {

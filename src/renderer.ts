@@ -1,4 +1,7 @@
-import { BoostMotion, boostKind, breathing, PreviewMotion, previewBlink, type PresentationFrame } from './presentation';
+import { BoostMotion, boostKind, PreviewMotion, type PresentationFrame } from './presentation';
+import { CameraRig } from './camera-rig';
+import { animateGameplayHead, animateLobbyHero } from './character-animator';
+import type { ImpactCue } from './overhaul-contract';
 import { FoodInstances } from './food-instances';
 import { LobbyLighting } from './lobby-staging';
 import { frameLobby, lobbyFitPoints, stageLobbyEnvironment, type LobbyFrame } from './lobby-framing';
@@ -10,20 +13,21 @@ import {
   Arena,
   CHARACTERS,
   RADIUS,
-  VEIL_RADIUS,
-  angleDelta,
   type GameEvent,
-  bodyRadiusAt,
   serpentScale,
   type CharacterId,
 } from "./simulation";
 import { SkillEffects } from "./skill-effects";
+import { AbilityVfx2 } from "./ability-vfx-2";
+import { UltimateAftermath } from "./ultimate-aftermath";
+import { FoxUltimateVfx, type FoxFlipbookQuality } from "./fox-ultimate-vfx";
+import { pilotV5Assets } from "./pilot-v5-assets";
 import { createHead, createHeadOutline, createTransformedHead, createTransformedHeadOutline } from "./models";
 import { selectKitsuProfile } from './kitsu-head';
 import {preloadNormalHeads} from './normal-head-assets';
 import {kuramaAssets} from './kurama-assets';
 import {preloadLivingAssets} from './living-assets';
-import {gear5Expression} from './skybreaker';
+import { pilotAssets } from './pilot-assets';
 import { UltimateVisualClock } from './ultimate-visual';
 import { UltimateBlast, UltimateCameraPunch } from './ultimate-blast';
 import { cinematicImpactAnchor } from './ultimate-presentation';
@@ -35,10 +39,30 @@ import { renderAnchor, updateRenderAnchor, type RenderAnchor } from './vfx-ancho
 import { MAPS, getMap, type MapId } from "./maps";
 import { buildEnvironment, type Environment } from "./environments";
 import { profileFor, VisualClock, reaction, type EnvironmentFrame } from "./worlds/types";
-import type { GraphicsChoice } from './game-settings';
+import type { CameraAngleChoice, GraphicsChoice } from './game-settings';
 import { bodySkinAppearance, BOT_OUTLINE_COLOR, createSpiritweavePixels, isPlayerMarkSegment, PLAYER_MARK_INTERVAL, PLAYER_OUTLINE_COLOR, SPIRITWEAVE_SIZE, transformationCoilFinish } from "./coil-skins";
+import { SmoothCoilMesh } from "./smooth-coil";
 const bodyGeo = new THREE.SphereGeometry(1, 11, 7),
   dummy = new THREE.Object3D();
+
+/** Adds crisp anime Fresnel cel-rim lighting to MeshToonMaterial coils in 1 shared shader program. */
+function createCoilMaterial(rimStrength = 0.24): THREE.MeshToonMaterial {
+  const mat = new THREE.MeshToonMaterial({ color: "white" });
+  const rimUniform = { value: rimStrength };
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.coilRimStrength = rimUniform;
+    shader.fragmentShader = 'uniform float coilRimStrength;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float coilNdv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+       float coilRim = pow(1.0 - coilNdv, 2.5) * coilRimStrength;
+       outgoingLight += mix(outgoingLight, vec3(1.0, 0.97, 0.92), 0.5) * coilRim;
+       #include <opaque_fragment>`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'coil-cel-rim-v1';
+  return mat;
+}
 const playerMarkGeo = new THREE.BufferGeometry();
 const markPoints = [[0, .25], [-.055, .065], [-.18, 0], [-.055, -.065],
   [0, -.25], [.055, -.065], [.18, 0], [.055, .065]];
@@ -65,6 +89,7 @@ interface SnakeVisual {
   eyes: THREE.Object3D[];
   formHead?: THREE.Group;
   formOutline?: THREE.Mesh;
+  smoothCoil?: SmoothCoilMesh;
   body: THREE.InstancedMesh;
   aura: THREE.Mesh;
   outline: THREE.InstancedMesh;
@@ -73,6 +98,7 @@ interface SnakeVisual {
   colorKey: string;
   coloredCount: number;
   formKind?: 'nine-tail' | 'skybreaker';
+  frozenTint?: boolean;
 }
 type FrameSample = { ms: number; calls: number; triangles: number; snakes: number };
 type SamplePhase = "normal" | "hollow-purple" | "spirit-bomb" | "nine-tail" | "skybreaker";
@@ -94,7 +120,7 @@ export class GameRenderer {
   measureDrawCalls(){
     const labels=new Map<THREE.Object3D,string>(),hooks=new Map<THREE.Object3D,THREE.Object3D['onBeforeRender']>(),calls:Record<string,number>={};
     const label=(root:THREE.Object3D|undefined,name:string)=>root?.traverse(o=>labels.set(o,name));
-    label(this.environment?.group,'environment');label(this.skillEffects.group,'skills');
+    label(this.environment?.group,'environment');label(this.skillEffects.group,'skills');label(this.abilityVfx2.group,'skills');label(this.ultimateAftermath.group,'ultimate-blast');label(this.foxUltimateVfx.group,'fox-v5-vfx');
     label(this.fox.group,'fox');label(this.purple.group,'purple');label(this.skybreaker.group,'skybreaker');label(this.spirit.presentationGroup,'spirit');label(this.food,'food');label(this.ultimateBlast.group,'ultimate-blast');
     for(const v of this.visuals.values()){
       label(v.head,'heads');label(v.headOutline,'heads');label(v.formHead,'heads');label(v.formOutline,'heads');
@@ -125,8 +151,7 @@ export class GameRenderer {
     this.reducedFlashes=reducedFlashes;this.preparedUltimate=true;
     return this.ultimateClock.update(arena?.player.alive&&arena.state!=='over'?arena.cinematic:undefined,reducedMotion,reducedFlashes,cameraEnabled,advancing);
   }
-  private readonly gameplayCameraPosition = new THREE.Vector3();
-  private readonly gameplayCameraRotation = new THREE.Quaternion();
+  readonly cameraRig = new CameraRig();
   visuals = new Map<number, SnakeVisual>();
   private effectAnchors = new Map<number, RenderAnchor>();
   food: THREE.InstancedMesh;
@@ -138,17 +163,53 @@ export class GameRenderer {
   heroId: CharacterId = "ember";
   mode: "menu" | "game" = "menu";
   private skillEffects = new SkillEffects();
-  handleEvents(events: readonly GameEvent[], arena: Arena) { this.skillEffects.ingest(events, arena.player.boosting, arena.player.angle); }
-  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.boostCamera = 0; this.camera.fov = 43; this.camera.updateProjectionMatrix(); }
+  private abilityVfx2 = new AbilityVfx2();
+  private ultimateAftermath = new UltimateAftermath();
+  private foxUltimateVfx = new FoxUltimateVfx();
+  setFoxFlipbookQuality(q: FoxFlipbookQuality) { this.foxUltimateVfx.setFlipbookQuality(q); }
+  getFoxFlipbookQuality(): FoxFlipbookQuality { return this.foxUltimateVfx.getFlipbookQuality(); }
+  triggerFoxPilotBlast(x: number, z: number) {
+    this.foxUltimateVfx.trigger(x, z);
+    this.cameraRig.triggerBlast(this.visualFrame.reducedMotion);
+  }
+  triggerImpact(cue: ImpactCue) {
+    this.cameraRig.triggerImpact(cue, this.visualFrame.reducedMotion);
+  }
+  handleEvents(events: readonly GameEvent[], arena: Arena) {
+    this.skillEffects.ingest(events, arena.player.boosting, arena.player.angle);
+    this.abilityVfx2.ingest(events);
+    for (const e of events) {
+      if (e.type === 'blast' && arena.cinematic) {
+        cinematicImpactAnchor(arena.cinematic.kind, arena.cinematic.impact, arena.player, this.ultimateAnchor);
+        if (arena.cinematic.kind === 'fox') {
+          this.foxUltimateVfx.trigger(this.ultimateAnchor.x, this.ultimateAnchor.z);
+        } else {
+          this.ultimateAftermath.trigger(arena.cinematic.kind, this.ultimateAnchor.x, this.ultimateAnchor.z, this.visualFrame.reducedMotion);
+        }
+        this.cameraRig.triggerBlast(this.visualFrame.reducedMotion);
+      } else if (e.intensity && e.intensity > 0 && (e.id === 0 || e.targetId === 0 || e.killerId === 0 || e.type === 'player-elimination' || e.type === 'convergence-burst')) {
+        this.cameraRig.triggerImpact({
+          kind: e.type === 'graze' ? 'graze' : e.type === 'ki-impact' ? 'ki-impact' : e.type === 'player-elimination' ? 'elimination' : e.type === 'convergence-burst' ? 'convergence' : 'ability',
+          intensity: e.intensity,
+          shake: Math.min(0.95, 0.25 + e.intensity * 0.45),
+          fovKick: e.type === 'player-elimination' ? Math.min(4.2, e.intensity * 3.2) : e.type === 'ki-impact' ? Math.min(2.8, e.intensity * 2.2) : undefined,
+          x: e.x,
+          z: e.z,
+        }, this.visualFrame.reducedMotion);
+      }
+    }
+  }
+  clearEffects() { this.lastEnvironmentFrame=undefined; this.ultimateClock.reset(); this.ultimateBlast.clear(); this.ultimateAftermath.clear(); this.foxUltimateVfx.clear(); this.preparedUltimate=false; this.environment?.clearPresentation(); this.fox?.clear(); this.skybreaker?.clear(); this.spirit?.clear();this.purple?.clear(); this.skillEffects.clear(); this.abilityVfx2.clear(); this.effectAnchors.clear(); this.boostMotion.reset(); this.previewMotion.reset(); this.cameraRig.reset(this.camera); }
   readonly boostMotion = new BoostMotion();
-  private focus = new THREE.Vector3();
-  private focusTarget = new THREE.Vector3();
   private skyViewDirection = new THREE.Vector3();
   private diagnosticFrustum = new THREE.Frustum();
   private diagnosticProjection = new THREE.Matrix4();
   private diagnosticSphere = new THREE.Sphere();
-  private boostCamera = 0;
   private graphicsChoice: GraphicsChoice = 'auto';
+  get cameraAngle(): CameraAngleChoice { return this.cameraRig.cameraAngle; }
+  set cameraAngle(angle: CameraAngleChoice) { this.cameraRig.setAngle(angle); }
+  setCameraAngle(angle: CameraAngleChoice) { this.cameraRig.setAngle(angle); }
+  triggerMicroShake(strength = 0.55) { this.cameraRig.triggerMicroShake(strength); }
   onHeadProfileLoad: (loading:boolean,ready:boolean)=>void = ()=>{};
   setGraphicsChoice(choice: GraphicsChoice) { this.graphicsChoice = choice; this.resize(); }
   private ray = new THREE.Raycaster();
@@ -214,16 +275,13 @@ export class GameRenderer {
   private spiritTint=new THREE.Color("#81d9ff");
   private skybreakerTint=new THREE.Color("#fff0c3");
   private lastEnvironmentFrame?:EnvironmentFrame;
-  disposeCinematics() { this.ultimateBlast.dispose(); this.gpuTimer.dispose(); this.fox.dispose(); this.skybreaker.dispose(); this.spirit.dispose();this.purple.dispose(); }
+  disposeCinematics() { this.ultimateBlast.dispose(); this.ultimateAftermath.dispose(); this.foxUltimateVfx.dispose(); this.abilityVfx2.dispose(); this.gpuTimer.dispose(); this.fox.dispose(); this.skybreaker.dispose(); this.spirit.dispose();this.purple.dispose(); }
   private purple: PurpleCinematic;
   private spirit: SpiritCinematic;
   setCosmetics(skin: BodySkinId = 'original', trail: TrailId = 'original') {
     this.bodySkin = skin;
     this.skillEffects.setBoostTrail(trail);
-    const previewCoil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
-    if (previewCoil instanceof THREE.InstancedMesh) {
-      this.applySkin(previewCoil, previewCoil.userData.previewOutline as THREE.InstancedMesh, this.heroId, this.menuSkinPreview ?? skin);
-    }
+    this.syncHeroSkin(this.menuSkinPreview ?? skin);
     const playerVisual = this.visuals.get(0);
     if (playerVisual) {
       this.applySkin(playerVisual.body, playerVisual.outline, playerVisual.character);
@@ -233,9 +291,22 @@ export class GameRenderer {
   }
   setMenuSkinPreview(skin: BodySkinId | null) {
     this.menuSkinPreview = skin;
-    const coil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
-    if (coil instanceof THREE.InstancedMesh)
-      this.applySkin(coil, coil.userData.previewOutline as THREE.InstancedMesh, this.heroId, skin ?? this.bodySkin);
+    this.syncHeroSkin(skin ?? this.bodySkin);
+  }
+  private syncHeroSkin(skin: BodySkinId) {
+    const previewCoil = this.hero.children.find(child => child instanceof THREE.InstancedMesh && child.userData.previewCoil);
+    if (previewCoil instanceof THREE.InstancedMesh) {
+      const previewOutline = previewCoil.userData.previewOutline as THREE.InstancedMesh;
+      const previewMarks = previewCoil.userData.previewMarks as THREE.InstancedMesh | undefined;
+      this.applySkin(previewCoil, previewOutline, this.heroId, skin);
+      if (this.heroSmoothCoil) {
+        this.heroSmoothCoil.setSkin(skin);
+        this.heroSmoothCoil.group.visible = true;
+        previewCoil.visible = false;
+        previewOutline.visible = false;
+        if (previewMarks) previewMarks.visible = false;
+      }
+    }
   }
   private applySkin(body: THREE.InstancedMesh, outline: THREE.InstancedMesh, character: CharacterId, skin = this.bodySkin) {
     const characterColor = CHARACTERS.find(item => item.id === character)!.color;
@@ -256,7 +327,7 @@ export class GameRenderer {
     material.needsUpdate = true;
     (v.outline.material as THREE.MeshBasicMaterial).color.set(finish.outline);
   }
-  constructor(public canvas: HTMLCanvasElement, graphicsChoice: GraphicsChoice = 'auto') {
+  constructor(public canvas: HTMLCanvasElement, graphicsChoice: GraphicsChoice = 'auto', initialMap: MapId = 'shibuya') {
     this.graphicsChoice=graphicsChoice;
     this.profile=graphicsChoice==='low'?'mobile':graphicsChoice==='high'?'desktop':profileFor(innerWidth,matchMedia('(pointer:coarse)').matches);
     selectKitsuProfile(this.profile);
@@ -275,8 +346,14 @@ export class GameRenderer {
     this.scene.fog = new THREE.FogExp2("#10121d", 0.004);
     this.sunlight.position.set(-12, 30, 20);
     this.rimLight.position.set(10, 10, -15);
-    this.scene.add(this.hemisphere, this.sunlight, this.rimLight, this.skillEffects.group);
+    this.scene.add(this.hemisphere, this.sunlight, this.rimLight, this.skillEffects.group, this.abilityVfx2.group, this.ultimateAftermath.group, this.foxUltimateVfx.group);
     this.skillEffects.setProfile(this.profile);
+    this.abilityVfx2.setProfile(this.profile);
+    const pilotVfx = pilotAssets.vfxMeshes(this.profile);
+    if (pilotVfx) this.abilityVfx2.setPilotMeshes(pilotVfx);
+    this.ultimateAftermath.setProfile(this.profile);
+    const sakugaMeshes = pilotAssets.sakugaMeshes(this.profile);
+    if (sakugaMeshes) this.ultimateAftermath.setSakugaMeshes(sakugaMeshes);
     const ringGeo = new THREE.RingGeometry(RADIUS - 0.3, RADIUS + 0.3, 180);
     this.ring = new THREE.Mesh(
       ringGeo,
@@ -303,7 +380,7 @@ export class GameRenderer {
     fence.position.y = 1;
     this.scene.add(fence);
     this.food = new THREE.InstancedMesh(
-      new THREE.OctahedronGeometry(0.29),
+      new THREE.IcosahedronGeometry(0.33, 1),
       new THREE.MeshBasicMaterial({ color: "white" }),
       1700,
     );
@@ -319,19 +396,67 @@ export class GameRenderer {
     this.spirit = new SpiritCinematic(this.scene, this.profile);
     void this.renderer.compileAsync(this.ultimateBlast.group,this.camera,this.scene).catch(()=>{});
     this.setHero("ember");
-    this.setMap("shibuya");
+    this.setMap(initialMap);
     this.resize();
   }
+  /** Prewarms ultimate, VFX, and environment shaders/geometries during loading to avoid first-cast hitches. */
+  async prewarm(): Promise<void> {
+    type Prewarmable = { prewarm?: (renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene) => void | Promise<void> };
+    const targets: readonly (Prewarmable | undefined)[] = [
+      this.fox as unknown as Prewarmable,
+      this.spirit as unknown as Prewarmable,
+      this.skybreaker as unknown as Prewarmable,
+      this.purple as unknown as Prewarmable,
+      this.ultimateBlast as unknown as Prewarmable,
+      this.ultimateAftermath as unknown as Prewarmable,
+      this.foxUltimateVfx as unknown as Prewarmable,
+      this.abilityVfx2 as unknown as Prewarmable,
+      this.skillEffects as unknown as Prewarmable,
+      this.environment as unknown as Prewarmable,
+    ];
+    for (const target of targets) {
+      try {
+        await target?.prewarm?.(this.renderer, this.camera, this.scene);
+      } catch {
+        /* Prewarm is best-effort and never blocks startup. */
+      }
+    }
+    if (typeof this.renderer.compileAsync === 'function') {
+      const groups: THREE.Object3D[] = [
+        this.fox.group,
+        this.spirit.presentationGroup,
+        this.skybreaker.group,
+        this.purple.group,
+        this.ultimateBlast.group,
+        this.ultimateAftermath.group,
+        this.foxUltimateVfx.group,
+        this.abilityVfx2.group,
+        this.skillEffects.group,
+      ];
+      if (this.environment) groups.push(this.environment.group);
+      await Promise.allSettled(groups.map(group => this.renderer.compileAsync(group, this.camera, this.scene)));
+    }
+  }
   setMap(id: MapId, preserveCinematics = false) {
-    if(!preserveCinematics){this.ultimateClock.reset();this.ultimateBlast.clear();this.fox?.clear(); this.spirit?.clear(); this.skybreaker?.clear();this.purple?.clear();}
+    const def = getMap(id);
+    const nextEnvironment = buildEnvironment(id, this.profile);
+    if (!preserveCinematics) {
+      this.ultimateClock.reset();
+      this.ultimateBlast.clear();
+      this.fox?.clear();
+      this.spirit?.clear();
+      this.skybreaker?.clear();
+      this.purple?.clear();
+    }
     if (this.environment) {
       this.scene.remove(this.environment.group);
       this.environment.dispose();
     }
     this.mapId = id;
-    const def = getMap(id);
-    this.environment = buildEnvironment(id, this.profile);
-    if(preserveCinematics&&this.lastEnvironmentFrame)this.environment.update({...this.lastEnvironmentFrame,paused:false,dt:0});
+    this.environment = nextEnvironment;
+    if (preserveCinematics && this.lastEnvironmentFrame) {
+      this.environment.update({ ...this.lastEnvironmentFrame, paused: false, dt: 0 });
+    }
     this.scene.add(this.environment.group);
     this.renderer.setClearColor(def.sky);
     this.scene.fog = new THREE.FogExp2(def.sky, def.fog);
@@ -380,18 +505,22 @@ export class GameRenderer {
   portraits() {
     const result: string[] = [];
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight("#fff4e6", "#555d90", 3));
-    const light = new THREE.DirectionalLight("#ffffff", 3);
+    scene.add(new THREE.HemisphereLight("#d8e4ff", "#1c2238", 2.4));
+    const light = new THREE.DirectionalLight("#fff5ea", 2.8);
     light.position.set(-4, 8, 7);
     scene.add(light);
+    const rim = new THREE.DirectionalLight("#ff9352", 2.6);
+    rim.position.set(6, 5, -6);
+    scene.add(rim);
     const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-    cam.position.set(0, 2.8, 7.5);
-    cam.lookAt(0, 1.3, 0);
+    cam.position.set(0, 2.5, 7.2);
+    cam.lookAt(0, 1.35, 0);
     this.renderer.setSize(256, 256, false);
-    this.renderer.setClearColor("#e5e9cf", 1);
     for (const c of CHARACTERS) {
+      rim.color.set(c.color);
+      this.renderer.setClearColor("#121521", 1);
       const h = createHead(c.id);
-      h.rotation.y = -0.2;
+      h.rotation.y = -0.24;
       scene.add(h);
       this.renderer.render(scene, cam);
       result.push(this.canvas.toDataURL());
@@ -427,6 +556,7 @@ export class GameRenderer {
     };
   }
   resetMeasurements(){this.samples = { normal: [], "hollow-purple": [], "spirit-bomb": [], "nine-tail": [], skybreaker: [] }; this.frameStamp = 0;this.profiler.reset();this.gpuTimer.reset();}
+  private heroSmoothCoil?: SmoothCoilMesh;
   setHero(id: CharacterId) {
     this.previewMotion.reset();
     this.previewEyes.length = 0;
@@ -434,6 +564,11 @@ export class GameRenderer {
     this.hero.position.set(0, 0, 0);
     this.hero.rotation.set(0, 0, 0);
     this.hero.scale.setScalar(1);
+    if (this.heroSmoothCoil) {
+      this.hero.remove(this.heroSmoothCoil.group);
+      this.heroSmoothCoil.dispose();
+      this.heroSmoothCoil = undefined;
+    }
     while (this.hero.children.length) {
       const o = this.hero.children[0];
       this.hero.remove(o);
@@ -448,7 +583,7 @@ export class GameRenderer {
     const c = CHARACTERS.find((c) => c.id === id)!;
     const body = new THREE.InstancedMesh(
       bodyGeo,
-      new THREE.MeshToonMaterial({ color: "white" }),
+      createCoilMaterial(0.32),
       70,
     );
     body.userData.previewCoil = true;
@@ -459,17 +594,26 @@ export class GameRenderer {
     );
     const marks = createPlayerMarks(Math.ceil(70 / PLAYER_MARK_INTERVAL));
     body.userData.previewOutline = bodyOutline;
+    body.userData.previewMarks = marks;
     this.applySkin(body, bodyOutline, id, this.menuSkinPreview ?? this.bodySkin);
     let markCount = 0;
+    const lobbyPts: THREE.Vector3[] = [];
+    const lobbyRads: number[] = [];
     for (let i = 0; i < 70; i++) {
       const t = i / 69;
       const a = t * Math.PI * 2.05;
-      dummy.position.set(
-        3 + Math.sin(a) * 5.7,
-        0.7 + Math.sin(t * 9) * 0.13,
-        4 - t * 8 + Math.cos(a) * 2.4,
-      );
-      const s = (1 - t * 0.6) * 1.08;
+      const px = 3 + Math.sin(a) * 5.7;
+      const py = 0.72 + Math.sin(t * 9) * 0.12;
+      const pz = 4 - t * 8 + Math.cos(a) * 2.4;
+      dummy.position.set(px, py, pz);
+      const s = (1 - t * 0.62) * 1.08;
+      if (i % 1 === 0) {
+        lobbyPts.push(new THREE.Vector3(px, py + 0.08, pz));
+        // Consistent, proportional heroic lobby coil across ALL 4 fighters (never swamps the head/face!)
+        const heroRad = (1.10 - t * 0.44);
+        const tailTaper = t > 0.88 ? Math.max(0.38, 1.0 - ((t - 0.88) / 0.12) ** 1.3 * 0.62) : 1.0;
+        lobbyRads.push(heroRad * tailTaper);
+      }
       dummy.scale.set(s, s * 0.8, s);
       dummy.updateMatrix();
       body.setMatrixAt(i, dummy.matrix);
@@ -487,16 +631,20 @@ export class GameRenderer {
     }
     marks.count = markCount;
     marks.computeBoundingSphere();
-    this.hero.add(bodyOutline, body, marks);
+    const smooth = new SmoothCoilMesh(PLAYER_OUTLINE_COLOR, id);
+    smooth.buildLobbyCoil(lobbyPts, lobbyRads);
+    this.heroSmoothCoil = smooth;
+    this.hero.add(smooth.group, bodyOutline, body, marks);
+    this.syncHeroSkin(this.menuSkinPreview ?? this.bodySkin);
     this.heroHead = createHead(id);
     this.heroHead.traverse(node => { if (node.userData.previewEye) this.previewEyes.push(node); });
-    this.heroHead.position.set(3, 1.0, 6.6);
-    this.heroHead.scale.setScalar(1.5);
-    this.heroHead.rotation.y = 0.35;
+    this.heroHead.position.set(3, 0.96, 6.6);
+    this.heroHead.scale.setScalar(1.56);
+    this.heroHead.rotation.y = 0.32;
     const headOutline = createHeadOutline(id);
     headOutline.position.copy(this.heroHead.position);
     headOutline.rotation.copy(this.heroHead.rotation);
-    headOutline.scale.setScalar(1.5 * 1.006);
+    headOutline.scale.setScalar(1.56 * 1.006);
     this.hero.add(headOutline, this.heroHead);
     this.hero.updateMatrixWorld(true);
     this.lobbyBounds.setFromObject(this.hero);
@@ -504,16 +652,17 @@ export class GameRenderer {
     this.updateLobbyViewport();
   }
   resize() {
-    const w = innerWidth,
-      h = innerHeight;
+    const w = Math.max(1, document.documentElement.clientWidth || innerWidth),
+      h = Math.max(1, document.documentElement.clientHeight || innerHeight);
     const profile = this.graphicsChoice === 'auto' ? profileFor(w, matchMedia("(pointer:coarse)").matches) : this.graphicsChoice === 'low' ? 'mobile' : 'desktop';
     selectKitsuProfile(profile);
-    if (this.profile !== profile) { this.profile = profile; this.skillEffects.setProfile(profile); this.fox.setProfile(profile); this.skybreaker.setProfile(profile); this.spirit.setProfile(profile); this.purple.setProfile(profile); this.setMap(this.mapId,true);
+    if (this.profile !== profile) { this.profile = profile; this.skillEffects.setProfile(profile); this.abilityVfx2.setProfile(profile); this.ultimateAftermath.setProfile(profile); this.fox.setProfile(profile); this.skybreaker.setProfile(profile); this.spirit.setProfile(profile); this.purple.setProfile(profile); this.setMap(this.mapId,true);
       this.onHeadProfileLoad(true,false);
-      void Promise.all([preloadNormalHeads(profile),kuramaAssets.preload(profile),preloadLivingAssets(profile).then(r=>r.every(Boolean))]).then(ready=>{if(this.profile===profile){this.refreshNormalHeads();this.skybreaker.setProfile(profile);this.setMap(this.mapId,true);this.onHeadProfileLoad(false,ready.every(Boolean));}});
+      void Promise.all([preloadNormalHeads(profile),kuramaAssets.preload(profile),preloadLivingAssets(profile).then(r=>r.every(Boolean)),pilotAssets.preload(profile)]).then(ready=>{if(this.profile===profile){const pv=pilotAssets.vfxMeshes(profile);if(pv)this.abilityVfx2.setPilotMeshes(pv);const sv=pilotAssets.sakugaMeshes(profile);if(sv)this.ultimateAftermath.setSakugaMeshes(sv);this.refreshNormalHeads();this.skybreaker.setProfile(profile);this.setMap(this.mapId,true);this.onHeadProfileLoad(false,ready.every(Boolean));}});
     }
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, w < 700 ? 1.35 : 1.5));
-    this.renderer.setSize(w, h);
+    // Never overwrite CSS layout dimensions with fixed inline px widths (prevents mobile 390px overflow).
+    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.updateLobbyViewport();
@@ -538,7 +687,7 @@ export class GameRenderer {
     const replace=(old:THREE.Object3D,next:THREE.Object3D)=>{next.position.copy(old.position);next.quaternion.copy(old.quaternion);next.scale.copy(old.scale);next.visible=old.visible;old.parent?.add(next);old.removeFromParent();};
     for(const visual of this.visuals.values()){
       const head=createHead(visual.character),outline=createHeadOutline(visual.character);replace(visual.head,head);replace(visual.headOutline,outline);visual.head=head;visual.headOutline=outline;visual.eyes=[];head.traverse(o=>{if(o.userData.previewEye)visual.eyes.push(o);});
-      if(visual.character==='cloud'&&visual.formHead&&visual.formOutline){const form=createTransformedHead('cloud'),formOutline=createTransformedHeadOutline('cloud');replace(visual.formHead,form);replace(visual.formOutline,formOutline);visual.formHead=form;visual.formOutline=formOutline;}
+      if((visual.character==='cloud'||visual.character==='ember')&&visual.formHead&&visual.formOutline){const form=createTransformedHead(visual.character),formOutline=createTransformedHeadOutline(visual.character);replace(visual.formHead,form);replace(visual.formOutline,formOutline);visual.formHead=form;visual.formOutline=formOutline;}
     }
     this.setHero(this.heroId);
   }
@@ -559,6 +708,7 @@ export class GameRenderer {
     this.skillEffects.seed(arena);
     for (const v of this.visuals.values()) {
       this.scene.remove(v.head, v.headOutline, v.body, v.aura, v.outline, v.shadow);
+      if (v.smoothCoil) { this.scene.remove(v.smoothCoil.group); v.smoothCoil.dispose(); }
       if(v.formHead)this.scene.remove(v.formHead);
       if(v.formOutline)this.scene.remove(v.formOutline);
       if (v.marks) { this.scene.remove(v.marks); v.marks.dispose(); (v.marks.material as THREE.Material).dispose(); }
@@ -571,7 +721,7 @@ export class GameRenderer {
     }
     this.visuals.clear();
     this.mode = "game";
-    this.focus.set(arena.player.x, 0, arena.player.z);
+    this.cameraRig.snapFocus(arena.player.x, arena.player.z);
   }
   render(arena: Arena | undefined, time: number, alpha: number, dt: number, reducedMotion = false, simulationStep?: number) {
     const ownsFrame = !this.profiler.inFrame;
@@ -595,14 +745,14 @@ export class GameRenderer {
     this.hero.visible = menu;
     this.food.visible = !menu;
     this.ring.visible = !menu;
-    const nextFov = menu ? 55 : this.boostMotion.fov(reducedMotion);
-    if(Math.abs(nextFov-this.camera.fov)>.005) { this.camera.fov=nextFov; this.camera.updateProjectionMatrix(); }
+    this.cameraRig.updateFov(this.camera, menu, this.boostMotion, reducedMotion, this.cinematicCameraEnabled, this.visualFrame.dt, paused);
 
     if (menu) {
       for (const v of this.visuals.values()) {
         v.head.visible = false;
         if(v.formHead)v.formHead.visible=false;
         if(v.formOutline)v.formOutline.visible=false;
+        if(v.smoothCoil)v.smoothCoil.group.visible=false;
         v.body.visible = false;
         v.aura.visible = false;
         v.outline.visible = v.headOutline.visible = v.shadow.visible = false;
@@ -614,42 +764,33 @@ export class GameRenderer {
         this.camera.position.copy(this.lobbyFrame.position);
         this.camera.lookAt(this.lobbyFrame.target);
       }
-      if (this.heroHead) {
-        this.previewMotion.update(this.visualFrame.dt, reducedMotion);
-        const reaction = this.previewMotion.reaction;
-        for (const eye of this.previewEyes) eye.scale.y = previewBlink(time + 1.2, this.heroId, reducedMotion);
-        const idle = this.heroId === "ember" ? 2.4 : this.heroId === "cloud" ? 2 : this.heroId === "nova" ? 1.4 : .9;
-        this.heroHead.position.y = 1 + (reducedMotion ? 0 : Math.sin(time * idle) * .07 + reaction * .12);
-        this.heroHead.rotation.x = reducedMotion ? 0 : reaction * (this.heroId === 'eclipse' ? .055 : this.heroId === 'nova' ? .09 : .035);
-        this.heroHead.rotation.z = reducedMotion ? 0 : Math.sin(time * idle * .5) * .025 + reaction * (this.heroId === 'cloud' ? .1 : this.heroId === 'ember' ? -.065 : 0);
-        this.heroHead.rotation.y = .35 + (reducedMotion ? 0 : Math.sin(time * idle * .4) * .05);
-      }
-      const previewOutline = this.hero.children.find(
-        (child) => child instanceof THREE.Mesh && child.userData.sharedSilhouette,
-      );
-      if (previewOutline && this.heroHead) {
-        previewOutline.position.copy(this.heroHead.position);
-        previewOutline.rotation.copy(this.heroHead.rotation);
-      }
-      this.hero.rotation.y = reducedMotion ? 0 : Math.sin(time * 0.18) * 0.1;
+      animateLobbyHero({
+        hero: this.hero,
+        heroHead: this.heroHead,
+        previewEyes: this.previewEyes,
+        heroId: this.heroId,
+        previewMotion: this.previewMotion,
+        time,
+        dt: this.visualFrame.dt,
+        reducedMotion,
+      });
     } else if (arena) {
-      const p = arena.player;
-      const zoom =
-        (42 + Math.min(17, p.mass * 0.055)) *
-        Math.max(1, 0.85 / this.camera.aspect);
-      this.focusTarget.set(p.previous.x + (p.x - p.previous.x) * alpha, 0, p.previous.z + (p.z - p.previous.z) * alpha);
-      this.focus.lerp(this.focusTarget, 1 - Math.exp(-this.visualFrame.dt * 8));
-      this.boostCamera = this.boostMotion.cameraOffset(reducedMotion);
-      this.camera.position.set(
-        this.focus.x - Math.cos(p.angle)*this.boostCamera,
-        this.focus.y + zoom,
-        this.focus.z - Math.sin(p.angle)*this.boostCamera + zoom * 0.57,
+      this.cameraRig.updateGameplayCamera(
+        this.camera,
+        arena,
+        alpha,
+        time,
+        this.visualFrame.dt,
+        paused,
+        reducedMotion,
+        this.cinematicCameraEnabled,
+        this.boostMotion,
       );
-      this.camera.lookAt(this.focus.x + Math.cos(p.angle)*this.boostCamera*.55, 0, this.focus.z + Math.sin(p.angle)*this.boostCamera*.55);
       const ids = new Set(arena.snakes.filter((s) => s.alive).map((s) => s.id));
       for (const [id, v] of this.visuals)
         if (!ids.has(id)) {
           this.scene.remove(v.head, v.headOutline, v.body, v.aura, v.outline, v.shadow);
+          if (v.smoothCoil) { this.scene.remove(v.smoothCoil.group); v.smoothCoil.dispose(); }
           if (v.formHead) this.scene.remove(v.formHead);
           if (v.formOutline) this.scene.remove(v.formOutline);
           if (v.marks) { this.scene.remove(v.marks); v.marks.dispose(); (v.marks.material as THREE.Material).dispose(); }
@@ -671,7 +812,7 @@ export class GameRenderer {
             headOutline = createHeadOutline(s.character),
             body = new THREE.InstancedMesh(
               bodyGeo,
-              new THREE.MeshToonMaterial({ color: "white" }),
+              createCoilMaterial(s.id === 0 ? 0.34 : 0.18),
               360,
             );
           body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -697,7 +838,9 @@ export class GameRenderer {
           const shadow = new THREE.InstancedMesh(new THREE.CircleGeometry(1,16),new THREE.MeshBasicMaterial({color:"#635c67",transparent:true,opacity:.14,depthWrite:false}),360);
           const marks = s.id === 0 ? createPlayerMarks(Math.ceil(360 / PLAYER_MARK_INTERVAL)) : undefined;
           const eyes:THREE.Object3D[]=[];head.traverse(o=>{if(o.userData.previewEye)eyes.push(o);});
-          v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
+          const smoothCoil = new SmoothCoilMesh(s.id === 0 ? PLAYER_OUTLINE_COLOR : BOT_OUTLINE_COLOR, s.character, s.id === 0 ? 'high' : 'medium');
+          v = { instances:new SnakeInstances(), character: s.character, head, headOutline, eyes, smoothCoil, body, aura, outline, shadow, marks, colorKey: "", coloredCount: 0 };
+          this.scene.add(smoothCoil.group);
           if (s.id === 0 && (s.character === 'ember' || s.character === 'cloud')) {
             v.formHead = createTransformedHead(s.character);
             v.formOutline = createTransformedHeadOutline(s.character);
@@ -716,60 +859,34 @@ export class GameRenderer {
           v.formKind = formKind;
           v.colorKey = '';
         }
-        v.head.visible = !formKind;
-        if(s.character==='ember')for(const eye of v.eyes)eye.scale.y=previewBlink(time+s.id*.37,s.character,reducedMotion||!!formKind);
-        if (v.formHead) v.formHead.visible = !!formKind;
-        v.body.visible = true;
-        v.outline.visible = true;
-        v.headOutline.visible = !formKind;
-        if (v.formOutline) v.formOutline.visible = !!formKind;
+        const useSmooth = !!v.smoothCoil;
+        v.body.visible = !useSmooth;
+        v.outline.visible = !useSmooth;
         v.shadow.visible = true;
-        if (v.marks) v.marks.visible = true;
-        v.aura.visible = s.id === 0 || s.active > 0 || s.frozen || s.slowed;
-        (v.aura.material as THREE.MeshBasicMaterial).color.set(
-          s.frozen ? "#547a8e" : s.slowed ? "#ad8bcf" : c.color,
-        );
-        (v.aura.material as THREE.MeshBasicMaterial).opacity = s.character === 'eclipse' && s.active > 0 ? .82 : .65;
-        // Bodies and collisions use the current fixed-step state. Rendering
-        // an older interpolated head makes a hit register ahead of its face.
-        const hx = s.x,
-          hz = s.z;
-        const size = serpentScale(s.mass);
-        v.head.scale.setScalar(size);
-        const still = reducedMotion || s.frozen || !!arena.cinematic || s.active > 0 || !!s.charge;
-        v.head.position.set(hx, (.55 + breathing(time, s.id, s.boosting, still)) * size, hz);
-        const elastic = !reducedMotion && !s.frozen && s.character === "cloud" && s.active > 0;
-        const squash = elastic ? 1 + Math.sin(time * 11) * .12 : 1;
-        const boostPose = s.id === 0 ? this.boostMotion.intensity : s.boosting ? 1 : 0;
-        const foxPose = s.character === 'ember' && s.active > 0;
-        const compression = reducedMotion ? 1 : 1 - boostPose * (foxPose ? .045 : .025);
-        v.head.scale.y = size * squash * compression;
-        v.head.rotation.set(reducedMotion ? 0 : boostPose * (foxPose ? .16 : .08), Math.PI / 2 - s.angle, elastic ? THREE.MathUtils.clamp(angleDelta(s.previousAngle,s.angle) * 2,-.16,.16) : 0);
-        v.headOutline.scale.copy(v.head.scale).multiplyScalar(1.006);
-        v.headOutline.position.copy(v.head.position);
-        v.headOutline.rotation.copy(v.head.rotation);
-        if (v.formHead && v.formOutline) {
-          v.formHead.position.copy(v.head.position); v.formHead.rotation.copy(v.head.rotation); v.formHead.scale.copy(v.head.scale);
-          v.formOutline.position.copy(v.headOutline.position); v.formOutline.rotation.copy(v.headOutline.rotation); v.formOutline.scale.copy(v.headOutline.scale);
-          if(formKind==='skybreaker'&&arena.cinematic){
-            const expression=gear5Expression(arena.cinematic.time,reducedMotion),eyes=v.formHead.userData.expressionPivot as THREE.Object3D|undefined;
-            for(const object of [v.formHead,v.formOutline]){object.scale.x*=expression.x;object.scale.y*=expression.y;object.position.y+=expression.bounce*size;}
-            if(eyes){eyes.position.z=expression.eyePop*.14;eyes.scale.set(1+expression.eyePop*.12,1+expression.eyePop*.3,1);}
+        if (v.marks) v.marks.visible = !useSmooth;
+        if (v.smoothCoil) {
+          v.smoothCoil.group.visible = useSmooth;
+          if (useSmooth) {
+            const skinForSnake: BodySkinId = s.id === 0 ? this.bodySkin : 'original';
+            const oCol = s.frozen ? '#2f5372' : formKind === 'nine-tail' ? '#5c2010' : formKind === 'skybreaker' ? '#4a3d66' : s.id === 0 ? undefined : BOT_OUTLINE_COLOR;
+            v.smoothCoil.setSkin(skinForSnake, s.id === 0 ? undefined : BOT_OUTLINE_COLOR);
+            v.smoothCoil.setForm(formKind, oCol);
+            v.smoothCoil.setFrozen(s.frozen);
           }
         }
+        const { still, elastic, compression } = animateGameplayHead({
+          visual: v,
+          snake: s,
+          hasCinematic: !!arena.cinematic,
+          cinematicTime: arena.cinematic?.time,
+          formKind,
+          time,
+          boostIntensity: this.boostMotion.intensity,
+          reducedMotion,
+        });
+        const size = serpentScale(s.mass);
         const cachedAnchor=this.effectAnchors.get(s.id);
         this.effectAnchors.set(s.id,cachedAnchor?updateRenderAnchor(cachedAnchor,s.character,v.head.position.x,v.head.position.y,v.head.position.z,s.angle,size):renderAnchor(s.character,v.head.position.x,v.head.position.y,v.head.position.z,s.angle,size));
-        v.aura.position.set(hx, -0.35, hz);
-        v.aura.rotation.z = s.frozen || reducedMotion ? 0 : time * 0.8;
-        const a =
-          s.active > 0
-            ? s.character === "eclipse"
-              ? VEIL_RADIUS / 1.68
-              : s.character === "nova"
-                ? size
-                : 1.4 * size
-            : size;
-        v.aura.scale.setScalar(a);
         v.body.count = s.body.length - 1;
         v.outline.count = v.body.count;
         v.shadow.count = s.body.length;
@@ -778,6 +895,9 @@ export class GameRenderer {
         const firstUncolored = repaint ? 0 : v.coloredCount;
         const colors = formKind === 'nine-tail' ? this.foxFormColors : formKind === 'skybreaker' ? this.cloudFormColors : this.coilColors.get(s.character)!;
         v.instances.update(v,s,time,still,elastic,compression,this.profiler,simulationStep);
+        if (v.smoothCoil && v.smoothCoil.group.visible) {
+          v.smoothCoil.updateFromSerpent(s, time, still, compression);
+        }
         for(let i=firstUncolored;i<v.body.count;i++)v.body.setColorAt(i,s.frozen?this.frozenColor:colors[(i+1)%5===0?1:0]);
         v.colorKey = colorKey;
         v.coloredCount = repaint ? v.body.count : Math.max(v.coloredCount, v.body.count);
@@ -794,8 +914,10 @@ export class GameRenderer {
     }
     const effectsStamp=this.profiler.stamp();
     this.skillEffects.update(menu ? undefined : arena, time, this.visualFrame.dt, reducedMotion, this.boostMotion, this.mapId, this.effectAnchors);
-    this.gameplayCameraPosition.copy(this.camera.position);
-    this.gameplayCameraRotation.copy(this.camera.quaternion);
+    this.abilityVfx2.update(menu ? undefined : arena, time, this.visualFrame.dt, reducedMotion, this.effectAnchors);
+    this.ultimateAftermath.update(time, this.visualFrame.dt, paused, reducedMotion);
+    this.foxUltimateVfx.update(paused ? 0 : this.visualFrame.dt, reducedMotion);
+    this.cameraRig.captureGameplayPose(this.camera);
     if(!this.preparedUltimate)this.prepareUltimateFrame(menu?undefined:arena,reducedMotion,this.reducedFlashes,this.cinematicCameraEnabled,!paused);
     this.preparedUltimate=false;
     const ultimateVisual=this.ultimateBlastEnabled?this.ultimateClock.frame:undefined;
@@ -813,17 +935,14 @@ export class GameRenderer {
       this.ultimateBlast.update(ultimateVisual,this.ultimateAnchor.x,this.ultimateAnchor.z,this.ultimateGather,this.profile);
       this.ultimatePunch.apply(this.camera,ultimateVisual,this.ultimateAnchor,shot.kind==='fox'?this.fox.staging.cameraFocus:undefined);
     }else this.ultimateBlast.clear();
-    if (!this.cinematicCameraEnabled && arena?.cinematic) {
-      this.camera.position.copy(this.gameplayCameraPosition);
-      this.camera.quaternion.copy(this.gameplayCameraRotation);
-      this.camera.updateMatrixWorld();
-    }
+    this.cameraRig.restoreIfCinematicDisabled(this.camera, this.cinematicCameraEnabled, !!arena?.cinematic);
+    this.cameraRig.applyPostBlastTrauma(this.camera, menu, time, reducedMotion, this.cinematicCameraEnabled);
     this.profiler.finish('effects',effectsStamp);
     const environmentStamp=this.profiler.stamp();
     const shot = menu ? undefined : arena?.cinematic;
     // Skip the procedural backdrop when the entire view points down at opaque ground.
     const skyVisible=this.camera.getWorldDirection(this.skyViewDirection).y>-Math.sin(THREE.MathUtils.degToRad(this.camera.fov*.5))-.025;
-    const frame: EnvironmentFrame = {time:menu?time*.45:time,dt,paused,reducedMotion,mode:menu?"menu":"game",camera:this.camera.position,focus:this.focus,skyVisible,
+    const frame: EnvironmentFrame = {time:menu?time*.45:time,dt,paused,reducedMotion,mode:menu?"menu":"game",camera:this.camera.position,focus:this.cameraRig.focus,skyVisible,
       summonClearance:this.fox.staging.active?this.fox.staging.summonBounds:undefined,
       ultimate:shot&&arena?{kind:shot.kind,time:shot.time,origin:{x:arena.player.x,z:arena.player.z},impact:shot.impact}:undefined};
     this.environment?.update(frame);

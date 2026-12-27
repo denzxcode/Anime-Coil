@@ -54,7 +54,7 @@ test('Fox Rush keeps its original three-second free boost and cooldown',()=>{
 });
 test('fox timeline cues deduplicate, reset, and reduced motion removes flashes and tracking',()=>{
   const tracker=new UltimateCueTracker();
-  for(const [time,stage,cue] of [[0,'summon',undefined],[.9,'charge','gather'],[2.5,'launch','launch'],[3.4,'impact',undefined],[4.3,'recovery','release']] as const){
+  for(const [time,stage,cue] of [[0,'summon',undefined],[.9,'charge','gather'],[2.5,'launch','launch'],[3.15,'launch','silence'],[3.4,'impact',undefined],[4.3,'recovery','release']] as const){
     assert.equal(ultimateFrame('fox',time).stage,stage);
     assert.deepEqual(tracker.consume('fox',time),cue?[cue]:[]);assert.deepEqual(tracker.consume('fox',time),[]);
     assert.equal(ultimateFrame('fox',time,true).flash,0);assert.equal(ultimateFrame('fox',time,true).cameraWeight,0);

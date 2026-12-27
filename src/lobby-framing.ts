@@ -48,9 +48,24 @@ function vertices(geometry: THREE.BufferGeometry) {
   const cached = geometryPoints.get(geometry);
   if (cached) return cached;
   const positions = geometry.getAttribute('position'), points: THREE.Vector3[] = [], unique = new Set<string>();
-  if (positions) for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i), key = `${x},${y},${z}`;
-    if (!unique.has(key)) { unique.add(key); points.push(new THREE.Vector3(x,y,z)); }
+  if (positions) {
+    const index = geometry.index;
+    const drawStart = Math.max(0, geometry.drawRange.start);
+    const drawCount = geometry.drawRange.count;
+    if (index && Number.isFinite(drawCount) && drawCount >= 0 && drawCount < index.count) {
+      const end = Math.min(index.count, drawStart + drawCount);
+      for (let k = drawStart; k < end; k++) {
+        const i = index.getX(k);
+        const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i), key = `${x},${y},${z}`;
+        if (!unique.has(key)) { unique.add(key); points.push(new THREE.Vector3(x,y,z)); }
+      }
+    } else {
+      const end = Number.isFinite(drawCount) && drawCount >= 0 ? Math.min(positions.count, drawStart + drawCount) : positions.count;
+      for (let i = drawStart; i < end; i++) {
+        const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i), key = `${x},${y},${z}`;
+        if (!unique.has(key)) { unique.add(key); points.push(new THREE.Vector3(x,y,z)); }
+      }
+    }
   }
   geometryPoints.set(geometry, points);
   return points;
@@ -60,7 +75,8 @@ function vertices(geometry: THREE.BufferGeometry) {
 export function lobbyFitPoints(root: THREE.Group) {
   const points: THREE.Vector3[] = [], instance = new THREE.Matrix4(), transform = new THREE.Matrix4();
   root.traverse(object => {
-    if (!(object instanceof THREE.Mesh)) return;
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (object.parent && !object.parent.visible) return;
     const corners = vertices(object.geometry);
     if (object instanceof THREE.InstancedMesh) {
       for (let i = 0; i < object.count; i++) {

@@ -1,0 +1,1513 @@
+/* ============================================================================
+   ANIME COIL 2.0 — NEO-SHIBUYA INK & KINETIC TYPOGRAPHY DESIGN SYSTEM
+   Cohesive visual identity spanning Loading -> Lobby -> HUD -> Cinematics -> Modals
+   ============================================================================ */
+
+:root[data-theme] {
+  --coil-bg: #090b12;
+  --coil-surface: #111521ee;
+  --coil-surface-solid: #121623;
+  --coil-raised: #1a2033;
+  --coil-ink: #f4efe2;
+  --coil-muted: #9da6bd;
+  --coil-line: rgba(244, 239, 226, 0.14);
+  --coil-line-strong: rgba(244, 239, 226, 0.28);
+  --coil-accent: var(--fighter-color, #ff8838);
+  --arena-bg: var(--coil-bg);
+  --arena-panel: var(--coil-surface-solid);
+  --arena-glass: var(--coil-surface);
+  --arena-raised: var(--coil-raised);
+  --arena-text: var(--coil-ink);
+  --arena-muted: var(--coil-muted);
+  --arena-line: var(--coil-line);
+  --arena-accent: var(--coil-accent);
+}
+
+/* ---------------- 1. KINETIC TYPOGRAPHY LOADING EXPERIENCE ---------------- */
+
+#coil-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #090b12;
+  color: #f4efe2;
+  overflow: hidden;
+  display: grid;
+  place-items: stretch;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.coil-loader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.coil-loader-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(244, 239, 226, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(244, 239, 226, 0.03) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.9), transparent 82%);
+}
+
+.coil-loader-frame {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(20px, 3.5vw, 44px);
+  height: 100%;
+}
+
+.coil-loader-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(244, 239, 226, 0.14);
+  padding-bottom: 12px;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #b4bccf;
+}
+
+.coil-loader-kicker {
+  font-weight: 800;
+  color: #ff8838;
+}
+
+.coil-loader-jp {
+  font-weight: 600;
+  letter-spacing: 0.22em;
+}
+
+.coil-loader-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.coil-loader-emblem {
+  width: clamp(54px, 7vw, 76px);
+  height: clamp(54px, 7vw, 76px);
+  color: #ff8838;
+  animation: coil-emblem-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.coil-loader-emblem svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.coil-loader-wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(10px, 2vw, 22px);
+  line-height: 0.88;
+}
+
+.coil-loader-wordmark .word-row {
+  display: inline-flex;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(46px, 10.5vw, 132px);
+  letter-spacing: -0.055em;
+  text-transform: uppercase;
+  overflow: hidden;
+  padding: 0 4px;
+}
+
+.coil-loader-wordmark .word-anime {
+  color: #f4efe2;
+}
+
+.coil-loader-wordmark .word-coil {
+  color: #ff8838;
+}
+
+.coil-loader-wordmark .glyph {
+  display: inline-block;
+  animation: coil-glyph-snap 0.48s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--g) * 34ms) both;
+}
+
+.coil-loader-wordmark .word-slash {
+  width: clamp(4px, 0.65vw, 9px);
+  height: clamp(38px, 8vw, 98px);
+  background: #f4efe2;
+  transform: skewX(-16deg);
+  animation: coil-slash-cut 0.42s cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.coil-loader-tagline {
+  margin: 4px 0 0;
+  font-size: clamp(10px, 1.2vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.38em;
+  color: rgba(244, 239, 226, 0.72);
+  text-transform: uppercase;
+}
+
+.coil-loader-telemetry {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid rgba(244, 239, 226, 0.14);
+  padding-top: 14px;
+}
+
+.coil-loader-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.coil-loader-status strong {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f4efe2;
+}
+
+.coil-loader-status span {
+  font-size: 12px;
+  color: #9da6bd;
+}
+
+.coil-loader-meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.coil-loader-track {
+  position: relative;
+  height: 4px;
+  background: rgba(244, 239, 226, 0.14);
+  overflow: hidden;
+}
+
+.coil-loader-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0.04);
+  background: linear-gradient(90deg, #ff8838, #ffd088);
+}
+
+.coil-loader-pct {
+  font-family: Rajdhani, Inter, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ff8838;
+  min-width: 44px;
+  text-align: right;
+}
+
+.coil-loader-shutter {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 52%;
+  z-index: 3;
+  background: #090b12;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.7, 0, 0.2, 1), opacity 0.25s ease;
+}
+
+.coil-loader-shutter.top { top: 0; transform: translateY(-100%); }
+.coil-loader-shutter.bottom { bottom: 0; transform: translateY(100%); }
+
+#coil-loader.exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#coil-loader.exiting .coil-loader-frame {
+  transform: scale(1.03);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#coil-loader.reduced .coil-loader-emblem,
+#coil-loader.reduced .glyph,
+#coil-loader.reduced .word-slash {
+  animation: none;
+}
+
+@keyframes coil-glyph-snap {
+  from { opacity: 0; transform: translateY(34%) skewX(-10deg); }
+  to { opacity: 1; transform: translateY(0) skewX(0); }
+}
+
+@keyframes coil-slash-cut {
+  from { opacity: 0; transform: skewX(-16deg) scaleY(0); }
+  to { opacity: 1; transform: skewX(-16deg) scaleY(1); }
+}
+
+@keyframes coil-emblem-in {
+  from { opacity: 0; transform: scale(0.76) rotate(-18deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* ---------------- 2. LOBBY 2.0 — LIVE 3D HERO STAGE & EDITORIAL DESK ---------------- */
+
+:root[data-theme] #menu {
+  --paper: #f4efe2;
+  background: radial-gradient(circle at 30% 45%, transparent 25%, rgba(9, 11, 18, 0.72) 100%);
+  color: var(--paper);
+}
+
+:root[data-theme] #menu:not(.show-model):not(.previewing-skin) {
+  background: #0b0e17;
+}
+
+:root[data-theme] #menu .topbar {
+  border-bottom: 1px solid rgba(244, 239, 226, 0.14);
+  background: linear-gradient(180deg, rgba(9, 11, 18, 0.88) 0%, rgba(9, 11, 18, 0.12) 100%);
+}
+
+:root[data-theme] #menu .brand {
+  padding: 6px 14px 6px 10px;
+  border-radius: 5px;
+  background: rgba(9, 12, 22, 0.78);
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme] #menu .brand svg,
+:root[data-theme] #menu .brand-coil {
+  color: var(--fighter-color, #ff8838);
+  transition: color 0.22s ease;
+}
+
+:root[data-theme] #menu .brand small,
+:root[data-theme] #menu .brand-arena-tag {
+  color: #efe9db;
+  font: 700 10px/1.55 Inter, sans-serif;
+  letter-spacing: 0.2em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.brand-arena-shibuya {
+  color: #cddcff;
+}
+
+.brand-arena-shrine {
+  display: none;
+  color: #ffbe85;
+}
+
+#menu:has(.arena-choice[data-arena="shrine"][aria-pressed="true"]) .brand-arena-shibuya {
+  display: none;
+}
+
+#menu:has(.arena-choice[data-arena="shrine"][aria-pressed="true"]) .brand-arena-shrine {
+  display: inline;
+}
+
+:root[data-theme] #menu .icon-button {
+  background: rgba(16, 20, 34, 0.86);
+  border: 1px solid rgba(244, 239, 226, 0.2);
+  color: #f4efe2;
+}
+
+:root[data-theme] #menu .icon-button:hover:not(:disabled) {
+  border-color: var(--fighter-color, #ff8838);
+}
+
+:root[data-theme] #menu .lobby-showcase {
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+/* Dynamic editorial scrim guarantees crisp contrast over live 3D Shibuya / Torii */
+:root[data-theme] #menu .lobby-showcase::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(0deg, rgba(9, 11, 18, 0.92) 0%, rgba(9, 11, 18, 0.36) 28%, transparent 56%),
+    linear-gradient(180deg, rgba(9, 11, 18, 0.62) 0%, transparent 22%);
+}
+
+/* Subtle fighter kanji watermark in live showcase */
+.fighter-kanji-bg {
+  position: absolute;
+  top: 12%;
+  right: 5%;
+  z-index: 0;
+  font-family: Inter, 'Yu Gothic', sans-serif;
+  font-weight: 900;
+  font-size: clamp(110px, 18vw, 240px);
+  line-height: 1;
+  color: var(--fighter-color, #ff8838);
+  opacity: 0.11;
+  pointer-events: none;
+  user-select: none;
+  transition: color 0.25s ease;
+}
+
+/* Pure graphic procedural poster fallback when 2D artwork/arcade view is active (NO AI .webp) */
+.fighter-art {
+  background:
+    radial-gradient(circle at 66% 42%, color-mix(in srgb, var(--fighter-color, #ff8838) 32%, transparent), transparent 58%),
+    repeating-linear-gradient(-22deg, rgba(244, 239, 226, 0.025) 0 2px, transparent 2px 18px),
+    linear-gradient(135deg, #101525 0%, #0b0e17 65%, #161425 100%) !important;
+}
+
+.fighter-caption {
+  z-index: 2;
+}
+
+:root[data-theme] #hero-name {
+  text-shadow: 0 6px 26px rgba(0, 0, 0, 0.72);
+  transition: transform 0.2s ease;
+}
+
+.venue, .model-toggle {
+  z-index: 2;
+  background: rgba(11, 14, 23, 0.88);
+  border: 1px solid rgba(244, 239, 226, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+:root[data-theme] #menu .menu-content {
+  padding: clamp(12px, 2vh, 24px) 0 clamp(10px, 1.5vh, 18px);
+  min-height: 0;
+}
+
+:root[data-theme] #menu .selection-panel {
+  background: rgba(14, 17, 28, 0.92);
+  border: 1px solid rgba(244, 239, 226, 0.15);
+  border-radius: 4px;
+  padding: clamp(14px, 1.8vw, 20px);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-theme] #menu .roster-panel h1 {
+  font-size: clamp(24px, 2.5vw, 40px);
+  margin: 0 0 clamp(10px, 1.4vh, 16px);
+}
+
+/* Roster cards with crisp 3D rendered headshots & emblem badge */
+:root[data-theme] #menu .character {
+  background: #141928;
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 3px;
+  height: clamp(66px, 9.6vh, 112px);
+}
+
+:root[data-theme] #menu .character img {
+  object-position: center 32%;
+  filter: saturate(0.88) brightness(0.92);
+  transition: transform 0.22s ease, filter 0.22s ease;
+}
+
+:root[data-theme] #menu .character:hover img,
+:root[data-theme] #menu .character[aria-pressed='true'] img {
+  filter: saturate(1.06) brightness(1.05);
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] #menu .character:hover img,
+  :root[data-theme] #menu .character[aria-pressed='true'] img {
+    transform: none;
+  }
+}
+:root[data-theme] body.reduced-motion #menu .character:hover img,
+:root[data-theme] body.reduced-motion #menu .character[aria-pressed='true'] img {
+  transform: none;
+}
+
+:root[data-theme] #menu .character-symbol {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  z-index: 2;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--tile);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.fighter-caption {
+  bottom: clamp(16px, 2.8vh, 36px);
+  left: clamp(18px, 3vw, 48px);
+}
+
+:root[data-theme] #hero-name {
+  font-size: clamp(54px, 8.2vw, 132px);
+}
+
+/* Arena Picker */
+.arena-picker-wrap {
+  margin-top: clamp(10px, 1.4vh, 16px);
+  padding-top: clamp(8px, 1.2vh, 12px);
+  border-top: 1px solid rgba(244, 239, 226, 0.12);
+}
+
+.arena-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.arena-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(244, 239, 226, 0.14);
+  background: #171c2b;
+  color: #c5cde0;
+  text-align: left;
+  min-height: 42px;
+}
+
+.arena-choice strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f4efe2;
+  letter-spacing: 0.01em;
+}
+
+.arena-choice small {
+  font-size: 0.65rem;
+  color: #8f99b3;
+}
+
+.arena-choice[aria-pressed='true'] {
+  border-color: var(--fighter-color, #ff8838);
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 14%, #171c2b);
+  box-shadow: inset 3px 0 0 var(--fighter-color, #ff8838);
+}
+
+#menu .match-options {
+  margin: clamp(10px, 1.4vh, 16px) 0 0;
+  padding: clamp(10px, 1.4vh, 14px) 0;
+}
+
+:root[data-theme] #menu .best {
+  margin: 8px 0 0;
+}
+
+:root[data-theme] #menu #play {
+  margin-top: 2px;
+  padding: 12px 12px;
+  min-height: 48px;
+  font-size: clamp(20px, 1.8vw, 28px);
+  background: var(--fighter-color, #ff8838);
+  color: #0b0e17;
+  font-weight: 900;
+  transition: transform 0.16s ease, filter 0.16s ease, background 0.2s ease;
+}
+
+#menu .practice-link {
+  min-height: 32px;
+}
+
+:root[data-theme] #menu #play:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* ---------------- 3. IN-GAME HUD & COMBO FLOW METER ---------------- */
+
+:root[data-theme] .hud-score,
+:root[data-theme] .leaderboard,
+:root[data-theme] .ability-button {
+  background: rgba(12, 16, 28, 0.86);
+  border: 1px solid rgba(244, 239, 226, 0.16);
+  border-radius: 6px;
+}
+
+:root[data-theme] .mini-wrap {
+  background: rgba(12, 16, 28, 0.88);
+  border: 1px solid rgba(244, 239, 226, 0.22);
+  border-radius: 50%;
+}
+
+/* Smoothly hide HUD edges during 5.6s ultimate letterbox cinematics so nothing is clipped! */
+body.in-cinematic #hud .hud-top,
+body.in-cinematic #hud .hud-bottom,
+body.in-cinematic #hud .joystick,
+body.in-cinematic #hud #combo-hud {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+#hud .hud-top,
+#hud .hud-bottom,
+#hud .joystick,
+#hud #combo-hud {
+  transition: opacity 0.28s ease;
+}
+
+/* Coil Flow / Combo Streak HUD Pill */
+#combo-hud {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 18px 8px;
+  border-radius: 4px;
+  background: rgba(12, 16, 28, 0.88);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 55%, rgba(244, 239, 226, 0.2));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+#combo-hud .combo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#combo-count {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: italic;
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--fighter-color, #ff8838);
+}
+
+#combo-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: #f4efe2;
+}
+
+#combo-bar-track {
+  width: 112px;
+  height: 3px;
+  background: rgba(244, 239, 226, 0.14);
+  overflow: hidden;
+}
+
+#combo-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--fighter-color, #ff8838);
+  transform-origin: left center;
+}
+
+/* Fighter-accented active ability buttons & touch joystick */
+:root[data-theme] .ability-button[data-state='ready'] {
+  border-color: color-mix(in srgb, var(--fighter-color, #ff8838) 65%, rgba(244, 239, 226, 0.2));
+}
+
+:root[data-theme] .ability-button[data-state='active'],
+:root[data-theme] #boost[data-state='boosting'] {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 24%, #131826);
+  border-color: var(--fighter-color, #ff8838);
+}
+
+:root[data-theme] .ability-button .cool-fill {
+  background: var(--fighter-color, #ff8838);
+  opacity: 0.2;
+}
+
+:root[data-theme] .joystick span {
+  background: var(--fighter-color, #ff8838);
+  border-color: rgba(244, 239, 226, 0.35);
+}
+
+/* ---------------- 4. SLEEK ANGULAR KO STAMPS (REPLACING BULKY PILLS) ---------------- */
+
+.ko-stamp .ko-paper {
+  background: #0b0e17 !important;
+  color: #f4efe2 !important;
+  border: 1.5px solid var(--ko-accent, #ff8838) !important;
+  border-radius: 2px !important;
+  padding: 4px 10px !important;
+  transform: skewX(-10deg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+.ko-stamp .ko-paper strong {
+  color: #f4efe2 !important;
+  font-size: 13px !important;
+  letter-spacing: 0.04em;
+}
+
+.ko-stamp .ko-paper small {
+  color: var(--ko-accent, #ff8838) !important;
+  font-weight: 900 !important;
+  font-size: 9px !important;
+  letter-spacing: 0.14em;
+}
+
+.ko-stamp.compact .ko-paper {
+  padding: 2px 7px !important;
+}
+
+.ko-stamp.compact .ko-paper strong {
+  font-size: 11px !important;
+}
+
+/* ---------------- 4B. SLEEK FLANK ANIME SKILL CUT-IN (SIGHTLINE SAFE) ---------------- */
+
+#skill-visual {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  left: max(20px, env(safe-area-inset-left));
+  top: auto;
+  bottom: clamp(166px, 24vh, 224px);
+  width: auto;
+  max-width: min(268px, 44vw);
+  text-align: left;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 22px 9px 14px;
+  background: linear-gradient(105deg, rgba(10, 13, 24, 0.92) 0%, rgba(16, 20, 36, 0.82) 78%, rgba(16, 20, 36, 0.12) 100%);
+  border-left: 4px solid var(--skill-color, #ff8838);
+  border-top: 1px solid rgba(244, 239, 226, 0.15);
+  border-bottom: 1px solid rgba(244, 239, 226, 0.1);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  transform: skewX(-6deg);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.48));
+}
+
+#skill-japanese {
+  display: block;
+  font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+  font-size: clamp(19px, 2.2vw, 26px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: 0.04em;
+  color: var(--skill-color, #ff8838);
+  -webkit-text-stroke: 0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+#skill-label {
+  display: inline-block;
+  background: transparent;
+  color: #f4efe2;
+  border-radius: 0;
+  padding: 0;
+  font-size: clamp(11px, 1.15vw, 13px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+#skill-visual.pop {
+  animation: skill-cutin-flank 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes skill-cutin-flank {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) skewX(-10deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(3px) skewX(-5deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) skewX(-6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #skill-visual.pop {
+    animation: none;
+  }
+}
+
+body.in-cinematic #skill-visual {
+  display: none !important;
+}
+
+/* ---------------- 5. FOUR DISTINCT ANIME ULTIMATE TITLE CARDS ---------------- */
+
+#cinematic .cinema-top,
+#cinematic .cinema-bottom {
+  background: #090b12;
+}
+
+#cinematic.fox .cinema-top { border-bottom: 2px solid rgba(255, 138, 42, 0.72); }
+#cinematic.fox .cinema-bottom { border-top: 2px solid rgba(255, 138, 42, 0.72); }
+#cinematic.spirit .cinema-top { border-bottom: 2px solid rgba(77, 224, 255, 0.72); }
+#cinematic.spirit .cinema-bottom { border-top: 2px solid rgba(77, 224, 255, 0.72); }
+#cinematic.skybreaker .cinema-top { border-bottom: 2px solid rgba(255, 34, 68, 0.85); }
+#cinematic.skybreaker .cinema-bottom { border-top: 2px solid rgba(255, 34, 68, 0.85); }
+#cinematic.purple .cinema-top { border-bottom: 2px solid rgba(196, 102, 255, 0.78); }
+#cinematic.purple .cinema-bottom { border-top: 2px solid rgba(196, 102, 255, 0.78); }
+
+#cinematic .cinema-title {
+  position: absolute;
+  bottom: clamp(70px, 11vh, 114px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: min(92vw, 760px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 14px 36px 16px;
+  isolation: isolate;
+}
+
+#cinematic .cinema-title-frame {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--cinema-title, 0);
+  transform: translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+}
+
+#cinematic #cinema-stage {
+  display: block;
+  min-height: 16px;
+  opacity: var(--cinema-title, 0);
+  transform: translateY(calc((1 - var(--cinema-title, 0)) * 8px));
+  font-family: Inter, "Yu Gothic", sans-serif;
+  font-size: clamp(10px, 1.15vw, 13px);
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#cinematic #cinema-name {
+  margin: 2px 0 0;
+  font-size: clamp(30px, 5.4vw, 66px);
+  line-height: 1.02;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#cinematic #cinema-caption {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%) scale(calc(0.92 + var(--cinema-impact, 0) * 0.12));
+  font-size: clamp(28px, 4.6vw, 54px);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.92);
+}
+
+/* 5A. FOX SPIRIT BOMB — Nine-Tail Flame Brush Seal */
+#cinematic.fox .cinema-title-frame {
+  background: linear-gradient(96deg, rgba(28, 9, 6, 0.14) 0%, rgba(30, 10, 6, 0.92) 14%, rgba(52, 16, 8, 0.94) 86%, rgba(28, 9, 6, 0.14) 100%);
+  border-top: 2px solid #ffbe5c;
+  border-bottom: 3px solid #ff5622;
+  transform: skewX(-12deg) translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+  box-shadow: 0 10px 36px rgba(255, 86, 24, 0.42), inset 0 0 26px rgba(255, 168, 52, 0.22);
+}
+
+#cinematic.fox #cinema-stage::before {
+  content: "「 九尾封滅 · NINE-TAIL SEAL 」";
+  color: #ffe29e;
+  font-style: italic;
+  text-shadow: 0 2px 10px rgba(34, 8, 4, 0.96), 0 0 14px rgba(255, 152, 42, 0.65);
+}
+
+#cinematic.fox #cinema-name {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #fff3c9;
+  filter: none;
+  text-shadow: 0 3px 0 #5a1608, 0 0 18px rgba(255, 168, 46, 0.95), 0 0 38px rgba(255, 82, 18, 0.75);
+}
+
+#cinematic.fox #cinema-caption {
+  color: #ffbe5c;
+  text-shadow: 0 3px 0 #421107, 0 0 26px rgba(255, 114, 24, 0.85);
+}
+
+/* 5B. SPIRIT BOMB — Orbital Celestial Halo Crest */
+#cinematic.spirit .cinema-title {
+  padding: 16px 46px 18px;
+}
+
+#cinematic.spirit .cinema-title-frame {
+  background: linear-gradient(180deg, rgba(6, 18, 38, 0.88) 0%, rgba(10, 30, 60, 0.86) 100%);
+  clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 22px 100%, 0 50%);
+  box-shadow: inset 0 0 0 1.5px rgba(102, 230, 255, 0.78), 0 0 32px rgba(56, 206, 255, 0.38);
+}
+
+#cinematic.spirit #cinema-stage::before {
+  content: "✦ 天界収束 · CELESTIAL GENKI ✦";
+  color: #7cecff;
+  letter-spacing: 0.32em;
+  text-shadow: 0 1px 10px rgba(4, 18, 38, 0.95);
+}
+
+#cinematic.spirit #cinema-name {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #eefcff;
+  text-shadow: 0 2px 14px rgba(6, 32, 68, 0.96), 0 0 26px rgba(72, 224, 255, 0.8);
+}
+
+#cinematic.spirit #cinema-caption {
+  color: #a8f4ff;
+  text-shadow: 0 2px 12px rgba(6, 28, 60, 0.96), 0 0 24px rgba(56, 212, 255, 0.85);
+}
+
+/* 5C. SKYBREAKER SLAM — Conqueror's Haki Impact Plate */
+#cinematic.skybreaker .cinema-title {
+  padding: 14px 38px 16px;
+}
+
+#cinematic.skybreaker .cinema-title-frame {
+  background: linear-gradient(135deg, rgba(14, 8, 16, 0.95) 0%, rgba(30, 8, 18, 0.92) 100%);
+  border-left: 7px solid #ff2244;
+  border-right: 7px solid #ff2244;
+  border-top: 2px solid #fff5eb;
+  border-bottom: 2px solid #ff2244;
+  transform: skewX(-7deg) translateY(calc((1 - var(--cinema-title, 0)) * 12px));
+  box-shadow: 6px 6px 0 #ff2244, 0 12px 32px rgba(0, 0, 0, 0.72);
+}
+
+#cinematic.skybreaker #cinema-stage::before {
+  content: "⚡ 覇王天砕 · CONQUEROR'S HAKI ⚡";
+  color: #ff6078;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+}
+
+#cinematic.skybreaker #cinema-name {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #fff8f0;
+  text-shadow: 3px 3px 0 #b80f2c, 0 0 24px rgba(255, 34, 68, 0.65);
+}
+
+#cinematic.skybreaker #cinema-caption {
+  color: #fff5eb;
+  text-shadow: 3px 3px 0 #d91838, 0 0 24px rgba(255, 34, 68, 0.85);
+}
+
+/* 5D. HOLLOW PURPLE — Imaginary Void Fracture Seal */
+#cinematic.purple .cinema-title {
+  padding: 16px 42px 18px;
+}
+
+#cinematic.purple .cinema-title-frame {
+  background: radial-gradient(ellipse at center, rgba(16, 6, 34, 0.92) 0%, rgba(10, 4, 24, 0.78) 70%, transparent 100%);
+  border-top: 1px solid rgba(212, 134, 255, 0.52);
+  border-bottom: 1px solid rgba(212, 134, 255, 0.52);
+  box-shadow: 0 0 40px rgba(146, 52, 234, 0.34);
+}
+
+#cinematic.purple .cinema-title-frame::before {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -2px;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ff3878 24%, #c062ff 50%, #38b8ff 76%, transparent);
+}
+
+#cinematic.purple #cinema-stage::before {
+  content: "虚式「茈」 · IMAGINARY MASS";
+  color: #e4baff;
+  letter-spacing: 0.34em;
+  text-shadow: 0 0 14px rgba(188, 92, 255, 0.85);
+}
+
+#cinematic.purple #cinema-name {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #faf0ff;
+  text-shadow: 0 0 18px rgba(188, 92, 255, 0.92), 0 3px 16px rgba(10, 2, 22, 0.95);
+}
+
+#cinematic.purple #cinema-caption {
+  color: #e7b8ff;
+  text-shadow: 0 0 22px rgba(196, 92, 255, 0.95), 0 3px 14px rgba(10, 2, 22, 0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cinematic .cinema-title-frame,
+  #cinematic #cinema-stage,
+  #cinematic #cinema-caption {
+    transform: none !important;
+  }
+}
+
+body.reduced-motion #cinematic .cinema-title-frame,
+body.reduced-motion #cinematic #cinema-stage,
+body.reduced-motion #cinematic #cinema-caption {
+  transform: none !important;
+}
+
+@media (max-width: 760px) {
+  #cinematic .cinema-title {
+    bottom: calc(14vh + env(safe-area-inset-bottom));
+    padding: 10px 22px 12px;
+  }
+  #cinematic #cinema-name {
+    font-size: clamp(24px, 7.2vw, 38px);
+  }
+  #cinematic #cinema-stage {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+  }
+}
+
+/* ---------------- 6. UNIFIED MODALS, PAUSE, SETTINGS, RESPAWN ---------------- */
+
+:root[data-theme] .results-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+:root[data-theme] .modal-card,
+:root[data-theme] .respawn-notice,
+:root[data-theme] .sheet {
+  background: #111522f2;
+  border: 1px solid rgba(244, 239, 226, 0.18);
+  border-radius: 6px;
+}
+
+:root[data-theme] .modal-card .play-button,
+:root[data-theme] .sheet .play-button {
+  background: var(--fighter-color, #ff8838);
+  color: #0b0e17;
+  border-radius: 3px;
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme] .modal-card .play-button:hover {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 88%, white);
+}
+
+:root[data-theme] :is(.modal-flower, .sheet-icon, .resting-flower) {
+  color: var(--fighter-color, #ff8838);
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 14%, #181d2e);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 38%, transparent);
+  border-radius: 4px;
+}
+
+:root[data-theme] .settings-tabs button[aria-selected='true'],
+:root[data-theme] .settings-sheet :is(.key-binding, .setting-choices button)[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--fighter-color, #ff8838) 20%, #1a2033);
+  border-color: var(--fighter-color, #ff8838);
+}
+
+.settings-sheet .sheet-header {
+  padding: 15px 22px 11px;
+}
+
+.settings-sheet .settings-tabs {
+  margin: 0 22px 8px;
+}
+
+.settings-sheet .settings-scroll {
+  padding: 0 22px 16px;
+}
+
+.settings-sheet .settings-section h3 {
+  margin: 0 0 9px;
+  font-size: 16px;
+}
+
+.settings-sheet .settings-section .volume-label {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+}
+
+.settings-sheet input[type="range"] {
+  height: 22px;
+}
+
+.settings-sheet .settings-section .secondary-button {
+  min-height: 40px;
+  padding: 8px 14px;
+  margin-top: 8px;
+}
+
+.settings-sheet .settings-section .settings-reset {
+  min-height: 38px;
+  margin-top: 12px;
+}
+
+.settings-sheet .audio-note {
+  margin: 8px 0 0 !important;
+  line-height: 1.4;
+}
+
+.settings-footer {
+  padding: 10px 22px 14px;
+  margin-top: 0;
+  border-top: 1px solid rgba(244, 239, 226, 0.12);
+}
+
+.settings-footer .settings-credits {
+  margin-top: 0 !important;
+}
+
+/* ---------------- 7. MOBILE PORTRAIT & LANDSCAPE LAYOUT FIXES ---------------- */
+
+@media (max-width: 760px) and (orientation: portrait) {
+  :root[data-theme] #menu .selection-panel {
+    padding: 12px;
+  }
+
+  :root[data-theme] #menu .character {
+    height: clamp(54px, 8.2dvh, 84px);
+  }
+
+  /* Fix toast overlapping minimap and overflowing right edge on portrait mobile */
+  :root[data-theme] #toast {
+    top: auto !important;
+    bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    transform: none !important;
+    max-width: none !important;
+    text-align: center;
+    font-size: 12px;
+    padding: 9px 14px;
+  }
+
+  /* Anchor Coil Flow cleanly below Energy/Leaderboard row so it never clips Leaderboard */
+  #combo-hud {
+    top: calc(136px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 12px 6px;
+  }
+
+  #combo-bar-track {
+    width: 76px;
+  }
+
+  #combo-count {
+    font-size: 18px;
+  }
+
+  .arena-picker-wrap {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .arena-choice {
+    padding: 6px 8px;
+    min-height: 36px;
+  }
+
+  .arena-choice small {
+    display: none;
+  }
+
+  /* Keep mobile lobby title crisp and clear below the 3D Kitsu showcase */
+  :root[data-theme] #menu #hero-name {
+    font-size: clamp(28px, 8vw, 38px) !important;
+    line-height: 0.95 !important;
+  }
+
+  :root[data-theme] #menu .fighter-tags {
+    margin: 4px 0 4px;
+    gap: 4px;
+  }
+
+  /* Flank skill cut-in stays tucked below minimap on narrow mobile, clear of center & joystick */
+  #skill-visual {
+    top: calc(218px + env(safe-area-inset-top));
+    bottom: auto;
+    left: calc(12px + env(safe-area-inset-left));
+    max-width: min(192px, 50vw);
+    padding: 6px 15px 7px 11px;
+  }
+
+  #skill-japanese {
+    font-size: 17px;
+  }
+
+  #skill-label {
+    font-size: 10px;
+  }
+
+  :root[data-theme] #menu .fighter-tags span {
+    font-size: 9px;
+    padding: 1px 7px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  /* Keep mobile Steer label comfortably clear of the bottom viewport edge */
+  :root[data-theme] .joystick {
+    bottom: calc(52px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-theme] .joystick:after {
+    bottom: -24px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(244, 239, 226, 0.9);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  :root[data-theme] #menu {
+    padding: 0 14px 8px;
+  }
+
+  :root[data-theme] #menu .topbar {
+    padding: 4px 0 6px;
+  }
+
+  :root[data-theme] #menu .brand {
+    padding: 4px 10px 4px 8px;
+  }
+
+  :root[data-theme] #menu .brand > span {
+    font-size: 20px;
+  }
+
+  :root[data-theme] #menu .brand svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  :root[data-theme] #menu .brand small,
+  :root[data-theme] #menu .brand-arena-tag {
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+  }
+
+  :root[data-theme] #menu .icon-button {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+
+  :root[data-theme] #menu .menu-content {
+    min-height: 0;
+    padding: 6px 0 4px;
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  :root[data-theme] #menu .selection-panel {
+    padding: 8px 12px;
+    align-self: center;
+  }
+
+  :root[data-theme] #menu .roster-panel h1 {
+    font-size: 19px;
+    margin: 0 0 5px;
+  }
+
+  :root[data-theme] #menu .character {
+    height: 46px;
+  }
+
+  :root[data-theme] #menu .section-label {
+    margin: 0 0 4px;
+  }
+
+  :root[data-theme] #menu .section-label h3 {
+    font-size: 0.72rem;
+  }
+
+  .arena-picker-wrap {
+    margin-top: 6px;
+    padding-top: 5px;
+  }
+
+  .arena-choice {
+    padding: 4px 8px;
+    min-height: 28px;
+  }
+
+  .arena-choice strong {
+    font-size: 0.74rem;
+  }
+
+  .arena-choice small {
+    display: none;
+  }
+
+  #menu .match-options {
+    margin-top: 6px;
+    padding: 6px 0;
+  }
+
+  :root[data-theme] #menu .mode-choice {
+    min-height: 30px;
+    font-size: 0.74rem;
+  }
+
+  :root[data-theme] #menu .mode-description {
+    font-size: 0.72rem;
+    margin: 4px 0 0;
+    min-height: 0;
+  }
+
+  :root[data-theme] #menu .best {
+    margin-top: 4px;
+    font-size: 0.74rem;
+  }
+
+  :root[data-theme] #menu #play {
+    min-height: 38px;
+    padding: 8px 10px;
+    font-size: 18px;
+  }
+
+  :root[data-theme] #menu .practice-link {
+    min-height: 26px;
+    margin-top: 2px;
+    padding: 2px 8px;
+    font-size: 0.76rem;
+  }
+
+  /* Compact low-profile bottom bar on showcase so 3D hero head NEVER overlaps SPEED BOOST / KITSU */
+  .venue, .model-toggle {
+    top: 8px;
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    min-height: 30px;
+  }
+
+  #menu.show-model .fighter-caption,
+  .fighter-caption {
+    bottom: 8px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+  }
+
+  #fighter-role {
+    padding: 3px 7px;
+    font-size: 0.62rem;
+    letter-spacing: 0.1em;
+  }
+
+  :root[data-theme] #menu #hero-name {
+    font-size: 24px !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+  }
+
+  :root[data-theme] #menu .fighter-tags {
+    margin: 0;
+    gap: 4px;
+  }
+
+  :root[data-theme] #menu .fighter-tags span {
+    font-size: 8.5px;
+    padding: 1px 6px;
+  }
+
+  :root[data-theme] #menu .move-details {
+    min-height: 26px;
+    padding: 0;
+    font-size: 0.78rem;
+    margin-left: auto;
+  }
+}
+
+/* ---------------- 8. MILESTONE B NINTENDO-CLARITY UI & MOBILE VIEWPORT LOCK ---------------- */
+
+html,
+body,
+#app,
+#hud {
+  width: 100%;
+  height: 100%;
+  max-width: 100vw;
+  overflow: hidden;
+}
+
+#world {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.fighter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.fighter-tags span {
+  font-family: Rajdhani, Inter, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #f4efe2;
+  background: rgba(16, 20, 34, 0.85);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 52%, rgba(244, 239, 226, 0.2));
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+#graze-pill {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #f4efe2;
+  color: #10131e;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+  font-family: Inter, 'Segoe UI', sans-serif;
+}
+
+#graze-pill strong {
+  font-style: italic;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #d9442c;
+}
+
+#graze-pill span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #2c3347;
+}
+
+/* Restrained Combat Hit-Confirm / Knockback / Multi-KO HUD Micro-Feedback */
+#combat-feedback {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) skewX(-8deg);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 3px;
+  background: rgba(11, 14, 24, 0.92);
+  border: 1px solid color-mix(in srgb, var(--fighter-color, #ff8838) 65%, rgba(244, 239, 226, 0.25));
+  border-left: 3.5px solid var(--fighter-color, #ff8838);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  font-family: Inter, 'Segoe UI', sans-serif;
+}
+
+#combat-feedback[data-kind="multi-ko"] {
+  border-color: #ffba52;
+  border-left-color: #ff5630;
+  background: linear-gradient(95deg, rgba(28, 12, 10, 0.94), rgba(14, 16, 28, 0.92));
+}
+
+#combat-feedback[data-kind="knockback"] {
+  border-color: #ff6e54;
+  border-left-color: #ff3850;
+}
+
+#combat-feedback strong {
+  font-style: italic;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #fff6e6;
+}
+
+#combat-feedback span {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--fighter-color, #ff8838);
+}
+
+body.in-cinematic #combat-feedback,
+body.player-dead #combat-feedback,
+body.in-cinematic #graze-pill {
+  display: none !important;
+}
+
+/* Never draw the active skill banner over the Respawn modal */
+body.player-dead #skill-visual {
+  display: none !important;
+}
+
+/* Keep ?perfDebug pill cleanly above the bottom action bar so it never clips Ultimate [V] */
+#world-diagnostics {
+  bottom: 96px !important;
+}
+
+@media (max-height: 560px) and (max-width: 760px) {
+  #combo-hud {
+    top: 84px;
+    padding: 4px 10px 5px;
+  }
+
+  #combo-bar-track {
+    width: 72px;
+  }
+}

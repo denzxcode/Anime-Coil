@@ -37,7 +37,7 @@ export function attachRubberStreet(material:THREE.Material,field:RubberField,wor
 }
 /** Tessellated once at world creation. Radius and collision data are unchanged. */
 export function rubberDisk(radius:number,mobile:boolean){
-  const sides=mobile?72:96,rings=mobile?28:40,p:number[]=[0,0,0],uv:number[]=[.5,.5],idx:number[]=[];
+  const sides=mobile?48:64,rings=mobile?18:24,p:number[]=[0,0,0],uv:number[]=[.5,.5],idx:number[]=[];
   for(let j=1;j<=rings;j++)for(let i=0;i<sides;i++){const a=i/sides*Math.PI*2,r=j/rings*radius;p.push(Math.cos(a)*r,Math.sin(a)*r,0);uv.push(.5+Math.cos(a)*r/radius*.5,.5+Math.sin(a)*r/radius*.5);}
   for(let i=0;i<sides;i++)idx.push(0,1+i,1+(i+1)%sides);
   for(let j=1;j<rings;j++)for(let i=0;i<sides;i++){const a=1+(j-1)*sides+i,b=1+(j-1)*sides+(i+1)%sides,c=a+sides,d=b+sides;idx.push(a,c,b,b,c,d);}

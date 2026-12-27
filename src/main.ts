@@ -2,12 +2,17 @@ import { deathDescription, MODE_HINTS } from './game-copy';
 import { removeClasses, setStyle, setClass, setAttribute, setHidden, setDisabled } from './dom-presentation';
 import { SpiritCompass } from './minimap';
 import { MotionPreference, HudMotion, HudLifetime, HUD_MODE_LABELS, UI_ACCENTS, boostKind, boostStatus } from './presentation';
-import { HudChanges, Leaderboard, setText } from './hud-feedback';
+import { CombatMicroFeedback, HudChanges, Leaderboard, setText } from './hud-feedback';
 import { abilityFeedback } from "./ability-feedback";
 import { EliminationStampView } from './elimination-stamps';
 import { SpeedWindView } from './speed-wind';
 import "./style.css";
 import "./moonlit.css";
+import "./arcade-lobby.css";
+import "./overhaul.css";
+import { KineticLoadingScreen } from "./loading-screen";
+import { ComboTracker } from "./combo-tracker";
+import { ArcadeRenderer } from "./arcade-renderer";
 import {
   Arena,
   CHARACTERS,
@@ -25,11 +30,13 @@ import { selectKitsuProfile } from './kitsu-head';
 import {preloadNormalHeads} from './normal-head-assets';
 import {kuramaAssets} from './kurama-assets';
 import {preloadLivingAssets} from './living-assets';
+import { preloadPilotAssets } from './pilot-assets';
+import { pilotV5Assets } from './pilot-v5-assets';
+import type { FoxFlipbookQuality } from './fox-ultimate-vfx';
 import { profileFor } from './worlds/types';
 import { AudioEngine } from "./audio";
-import { DEFAULT_AUDIO, loadAudio, saveAudio, type AudioChannel } from "./audio-settings";
+import { DEFAULT_AUDIO, DEFAULT_MUSIC_VOLUME, loadAudio, loadMusicVolume, saveAudio, saveMusicVolume, type AudioChannel } from "./audio-settings";
 import {
-  MAPS,
   getMap,
   loadMap,
   saveMap,
@@ -43,12 +50,13 @@ import { Progression, CHALLENGES, BODY_SKINS, TRAILS, type BodySkinId, type Trai
 import { PracticeGuide } from './practice';
 import { loadSprintBest, recordSprint } from './sprint-record';
 import { loadBountyBest, recordBounty } from './bounty-record';
-import { defaultSettings, loadGameSettings, saveGameSettings, updateBinding, visualComfort, keyLabel, type Action } from './game-settings';
+import { defaultSettings, loadGameSettings, saveGameSettings, updateBinding, visualComfort, keyLabel, type Action, type CameraAngleChoice } from './game-settings';
 import { DeathPresentation } from './death-presentation';
 import { SkinPreviewSelection } from './coil-skins';
 import { progressSnapshot, sessionSummary, UnlockNotices, type SessionProgress, type SessionSummary } from './session-summary';
 import { cinematicImpactAnchor, UltimateCueTracker, ultimateFrame } from './ultimate-presentation';
 import { ultimateFor } from './ultimates';
+import { HitstopController } from './overhaul-contract';
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = ui;
 const nodes = new Map<string, HTMLElement>();
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -63,11 +71,14 @@ let refreshDiagnostics: (now:number)=>void = ()=>{};
 let renderSimulationStep=0;
 let simulationConstructor= Arena, simulationRandom:()=>number=Math.random;
 let simulationBenchmark:ReturnType<typeof import('../tests/simulation-benchmark').installSimulationBenchmark>|undefined;
-async function installSimulationReview(){if(import.meta.env.DEV && new URLSearchParams(location.search).has('simBench')) { const {installSimulationBenchmark}=await import('../tests/simulation-benchmark');
+async function installSimulationReview(){if(view instanceof GameRenderer && import.meta.env.DEV && new URLSearchParams(location.search).has('simBench')) { const {installSimulationBenchmark}=await import('../tests/simulation-benchmark');
  simulationBenchmark=installSimulationBenchmark({start:()=>start(),choose,arena:()=>arena,view,constructor:ctor=>simulationConstructor=ctor,random:rng=>simulationRandom=rng,clock:()=>{last=performance.now();}});
 }}
 const deathPresentation = new DeathPresentation();
+const comboTracker = new ComboTracker();
+const combatFeedback = new CombatMicroFeedback();
 const ultimateCues = new UltimateCueTracker();
+const hitstop = new HitstopController();
 const impactWorld = {x:0,y:0,z:0};
 const compass = new SpiritCompass(el<HTMLCanvasElement>('minimap'));
 const eliminationStamps = new EliminationStampView(el('kill-stamps'));
@@ -75,7 +86,8 @@ const speedWind = new SpeedWindView(el<HTMLCanvasElement>('boost-speed-lines'));
 const windFrom={x:0,y:0},windTo={x:0,y:0};
 const leaderboard = new Leaderboard(el('leaders'), hudMotion);
 const canvas = el<HTMLCanvasElement>("world");
-let view: GameRenderer;
+let view: GameRenderer | ArcadeRenderer;
+let modelVisible = false;
 const audio = new AudioEngine();
 let selected: CharacterId = "ember",
   arena: Arena | undefined,
@@ -91,6 +103,8 @@ let sprintBest: SprintResult | undefined = loadSprintBest(mapStorage);
 let bountyBest: BountyResult | undefined = loadBountyBest(mapStorage);
 let selectedMode: 'endless' | 'sprint' | 'bounty' = 'endless';
 const settings = loadGameSettings(mapStorage);
+const cameraQuery = new URLSearchParams(location.search).get('camera');
+if (cameraQuery === 'shallow' || cameraQuery === 'classic') settings.cameraAngle = cameraQuery;
 function applyTouchSettings() {
   setAttribute(document.documentElement, 'data-touch-hand', settings.touchHand);
   setAttribute(document.documentElement, 'data-touch-size', settings.touchSize);
@@ -108,13 +122,29 @@ let rebinding: Action | undefined;
 let practiceGuide: PracticeGuide | undefined;
 let matchFinalized = false;
 audio.prefs = loadAudio(mapStorage);
+audio.setMusicVolume(loadMusicVolume(mapStorage));
 let selectedMap: MapId = loadMap(mapStorage);
 function chooseMap(id: MapId, persist = true) {
   selectedMap = id;
-  view.setMap(id);
+  if (view instanceof GameRenderer) {
+    if (view.mapId !== id) view.setMap(id);
+  } else {
+    view?.setMap(id);
+  }
   compass.setMap(id);
+  const def = getMap(id);
+  setText(el('venue-name'), def.name);
+  setAttribute(el('map-shibuya'), 'aria-label', `Arena: ${def.shortName}`);
+  document.querySelectorAll<HTMLButtonElement>('.arena-choice').forEach(button =>
+    setAttribute(button, 'aria-pressed', String(button.dataset.arena === id)));
   if (persist) saveMap(id, mapStorage);
 }
+document.querySelectorAll<HTMLButtonElement>('.arena-choice').forEach(button =>
+  button.addEventListener('click', () => {
+    chooseMap(button.dataset.arena as MapId);
+    audio.unlock();
+    audio.play('select');
+  }));
 try {
   best = Math.max(0, Number(localStorage.getItem("anime-coil-best")) || 0);
 } catch {
@@ -145,7 +175,7 @@ function clearSkinPreview() {
   view?.setMenuSkinPreview(null);
   setHidden(el('skin-preview-controls'), true);
   removeClasses(el('menu'), 'previewing-skin');
-  view?.updateLobbyViewport();
+  if (view instanceof GameRenderer) view.updateLobbyViewport();
 }
 function showSkinPreview(id: BodySkinId) {
   const skin = BODY_SKINS.find(item => item.id === id);
@@ -162,7 +192,7 @@ function showSkinPreview(id: BodySkinId) {
   setHidden(el('skin-preview-equip'), !unlocked);
   setHidden(el('skin-preview-controls'), false);
   el('menu').classList.add('previewing-skin');
-  view.updateLobbyViewport();
+  if (view instanceof GameRenderer) view.updateLobbyViewport();
   el<HTMLDialogElement>('challenges-dialog').close();
 }
 function renderChallenges() {
@@ -231,7 +261,18 @@ let accumulator = 0,
 let deathContactRemaining = 0;
 const deathContactPoint = { x: 0, z: 0 };
 const projectedCue = { x: 0, y: 0 };
+const steeringKeys = new Set<string>();
+let keyHeading: number | undefined;
+let keyboardSteering = false;
+function updateKeyHeading() {
+  const dx = Number(steeringKeys.has('ArrowRight')) - Number(steeringKeys.has('ArrowLeft'));
+  const dz = Number(steeringKeys.has('ArrowDown')) - Number(steeringKeys.has('ArrowUp'));
+  if (dx || dz) keyHeading = Math.atan2(dz, dx);
+}
 function clearInput() {
+  keyboardSteering = false;
+  steeringKeys.clear();
+  keyHeading = undefined;
   clearSkillVisual();
   boostKey = false;
   boostPointer = false;
@@ -297,6 +338,15 @@ document.querySelectorAll(".sound-toggle").forEach((b) =>
   }),
 );
 updateSound();
+const musicSlider = el<HTMLInputElement>("volume-music");
+musicSlider.value = String(Math.round(audio.musicVolume * 100));
+setText(el("value-music"), `${musicSlider.value}%`);
+musicSlider.addEventListener("input", () => {
+  audio.unlock();
+  audio.setMusicVolume(Number(musicSlider.value) / 100);
+  setText(el("value-music"), `${musicSlider.value}%`);
+  saveMusicVolume(audio.musicVolume, mapStorage);
+});
 for (const channel of ["effects", "voices"] as AudioChannel[]) {
   const slider = el<HTMLInputElement>(`volume-${channel}`);
   slider.value = String(Math.round(audio.prefs[channel] * 100));
@@ -316,6 +366,8 @@ function refreshSettings() {
   });
   document.querySelectorAll<HTMLButtonElement>('.quality-choice').forEach(button =>
     setAttribute(button, 'aria-pressed', String(button.dataset.quality === settings.graphics)));
+  document.querySelectorAll<HTMLButtonElement>('.camera-angle-choice').forEach(button =>
+    setAttribute(button, 'aria-pressed', String(button.dataset.camera === settings.cameraAngle)));
   document.querySelectorAll<HTMLButtonElement>('.motion-choice').forEach(button =>
     setAttribute(button, 'aria-pressed', String(button.dataset.motion === settings.motion)));
   document.querySelectorAll<HTMLButtonElement>('.touch-hand-choice').forEach(button =>
@@ -347,15 +399,17 @@ document.querySelectorAll<HTMLButtonElement>('.key-binding').forEach(button => b
 document.querySelectorAll<HTMLButtonElement>('.quality-choice').forEach(button => button.addEventListener('click', () => {
   settings.graphics = button.dataset.quality as typeof settings.graphics;
   view?.setGraphicsChoice(settings.graphics);
-  if (view && screen === 'menu') {
-    const postcards = view.mapThumbnails();
-    MAPS.forEach((map, index) => (el<HTMLImageElement>(`map-${map.id}`).src = postcards[index]));
-  }
+  saveGameSettings(settings, mapStorage); refreshSettings();
+}));
+document.querySelectorAll<HTMLButtonElement>('.camera-angle-choice').forEach(button => button.addEventListener('click', () => {
+  settings.cameraAngle = button.dataset.camera as CameraAngleChoice;
+  if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
 document.querySelectorAll<HTMLButtonElement>('.motion-choice').forEach(button => button.addEventListener('click', () => {
   settings.motion = button.dataset.motion as typeof settings.motion;
   motionPreference.userReduced = settings.motion === 'reduced';
+  setClass(document.body, 'reduced-motion', motionPreference.reduced);
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
 for (const selector of ['.touch-hand-choice', '.touch-size-choice'])
@@ -378,9 +432,14 @@ document.querySelectorAll<HTMLButtonElement>('.settings-reset').forEach(button =
   const defaults = defaultSettings();
   clearInput();
   if (button.dataset.section === 'controls') { settings.keys = defaults.keys; settings.touchHand = defaults.touchHand; settings.touchSize = defaults.touchSize; applyTouchSettings(); }
-  if (button.dataset.section === 'appearance') { settings.graphics = defaults.graphics; view.setGraphicsChoice(settings.graphics); }
+  if (button.dataset.section === 'appearance') {
+    settings.graphics = defaults.graphics;
+    settings.cameraAngle = defaults.cameraAngle;
+    view.setGraphicsChoice(settings.graphics);
+    if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
+  }
   if (button.dataset.section === 'accessibility') { settings.motion = defaults.motion; settings.reducedFlashes = defaults.reducedFlashes; settings.cinematicCamera = defaults.cinematicCamera; motionPreference.userReduced = false; view.cinematicCameraEnabled = true; }
-  if (button.dataset.section === 'audio') { audio.enabled = DEFAULT_AUDIO.enabled; for (const channel of ['effects', 'voices'] as const) { audio.setVolume(channel, DEFAULT_AUDIO[channel]); el<HTMLInputElement>(`volume-${channel}`).value = String(Math.round(DEFAULT_AUDIO[channel] * 100)); setText(el(`value-${channel}`), `${Math.round(DEFAULT_AUDIO[channel] * 100)}%`); } saveAudio(audio.prefs, mapStorage); updateSound(); }
+  if (button.dataset.section === 'audio') { audio.enabled = DEFAULT_AUDIO.enabled; audio.setMusicVolume(DEFAULT_MUSIC_VOLUME); el<HTMLInputElement>('volume-music').value = String(Math.round(DEFAULT_MUSIC_VOLUME * 100)); setText(el('value-music'), `${Math.round(DEFAULT_MUSIC_VOLUME * 100)}%`); saveMusicVolume(DEFAULT_MUSIC_VOLUME, mapStorage); for (const channel of ['effects', 'voices'] as const) { audio.setVolume(channel, DEFAULT_AUDIO[channel]); el<HTMLInputElement>(`volume-${channel}`).value = String(Math.round(DEFAULT_AUDIO[channel] * 100)); setText(el(`value-${channel}`), `${Math.round(DEFAULT_AUDIO[channel] * 100)}%`); } saveAudio(audio.prefs, mapStorage); updateSound(); }
   saveGameSettings(settings, mapStorage); refreshSettings();
 }));
 installSettingsTabs(el<HTMLDialogElement>('settings-dialog'), () => {
@@ -405,7 +464,7 @@ for (const name of ["help", "settings", "credits", "challenges", "character"]) {
         if (name === "settings")
           setText(el("audio-note"), audio.missingClips.size
             ? "Some callouts could not load. The game is still ready to play."
-            : "Sound effects and Japanese skill voices. No background music.");
+            : "Layered effects, procedural arena ambience, and Japanese skill voices.");
       }),
   );
   dialog.querySelector<HTMLButtonElement>(".close-button")!.onclick = () =>
@@ -421,18 +480,32 @@ el("voice-preview").onclick = () => {
   audio.unlock();
   audio.skill(selected);
 };
-window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
-window.addEventListener("keydown", () => audio.unlock(), { once: true });
+window.addEventListener("pointerdown", () => { audio.unlock(); if (screen === "menu") audio.setMusicMode("lobby"); }, { once: true });
+window.addEventListener("keydown", () => { audio.unlock(); if (screen === "menu") audio.setMusicMode("lobby"); }, { once: true });
+const FIGHTER_TAGS: Record<CharacterId, readonly [string, string, string]> = {
+  ember: ['AGILE', 'SPIRIT', 'RUSH'],
+  nova: ['ZONING', 'LANCE', 'KNOCK'],
+  cloud: ['DRIFT', 'SNAP', 'COIL'],
+  eclipse: ['DOMAIN', 'SLOW', 'PULL'],
+};
+let grazeBannerRemaining = 0;
 function choose(id: CharacterId) {
   const changed = selected !== id;
   selected = id;
   const c = CHARACTERS.find((c) => c.id === id)!;
-  if (changed) { view.setHero(id); view.reactToSelection(); }
+  if (changed) { view.setHero(id); if (view instanceof GameRenderer) view.reactToSelection(); }
   document
     .querySelectorAll<HTMLButtonElement>(".character")
     .forEach((b) =>
       setAttribute(b, "aria-pressed", String(b.dataset.character === id)),
     );
+  document.documentElement.style.setProperty('--fighter-color', c.color);
+  el('menu').style.setProperty('--fighter-color', c.color);
+  setText(el('fighter-kanji'), c.symbol);
+  setText(el('fighter-role'), c.title);
+  const tagsEl = document.getElementById('fighter-tags');
+  if (tagsEl) tagsEl.innerHTML = FIGHTER_TAGS[id].map(t => `<span>${t}</span>`).join('');
+  setText(el('signature-move'), c.power);
   setText(el("power-name"), c.power);
   setText(el("hero-name"), c.name);
   setText(el("hero-description"), c.description);
@@ -443,7 +516,7 @@ function choose(id: CharacterId) {
   setText(el("ultimate-description"), ultimate.description);
   setHidden(el("purple-badge"), false);
   setText(el("ultimate-badge-name"), ultimateFor(id).name);
-  view.updateLobbyViewport();
+  if (view instanceof GameRenderer) view.updateLobbyViewport();
   applyAccent();
   if (changed) {
     hudMotion.reduced = motionPreference.reduced;
@@ -489,6 +562,13 @@ function start(mode: MatchMode = selectedMode) {
   progression.beginMatch(mode);
   practiceGuide = mode === 'practice' ? new PracticeGuide(selected) : undefined;
   deathPresentation.reset();
+  comboTracker.reset();
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
+  hitstop.reset();
+  setHidden(el('combo-hud'), true);
+  grazeBannerRemaining = 0;
+  setHidden(el('graze-pill'), true);
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
   setHidden(el('respawn-notice'), true);
@@ -530,12 +610,17 @@ function start(mode: MatchMode = selectedMode) {
     (c) => c.id === selected,
   )!.power);
   audio.unlock();
+  void audio.preloadSfxPack();
   audio.resetTransient();
   audio.play("select");
+  audio.setAmbience(true, selectedMap);
+  audio.setMusicDucked(false);
+  audio.setMusicMode("battle");
   if (mode === 'practice') { hudLifetime.dismissHint(); setText(el('toast'), ''); removeClasses(el('toast'), 'visible'); setHidden(el('toast'), true); }
   else showToast("Collect orbs. Avoid other snakes and the arena boundary.");
+  if (view instanceof GameRenderer) view.resize();
   updateHUD();
-  canvas.focus();
+  canvas.focus({ preventScroll: true });
 }
 function saveBest(): boolean {
   if (!arena || arena.mode === 'practice') return false;
@@ -574,6 +659,8 @@ function menu() {
   clearSkinPreview();
   finalizeMatch();
   audio.resetTransient();
+  audio.setMusicDucked(false);
+  audio.setMusicMode("lobby");
   screen = "menu";
   view.profiler.simulation.detach();
   arena = undefined;
@@ -585,6 +672,13 @@ function menu() {
   setHidden(el('death-contact'), true);
   setHidden(el('bounty-world-marker'), true);
   practiceGuide = undefined;
+  comboTracker.reset();
+  setHidden(el('combo-hud'), true);
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
+  hitstop.reset();
+  grazeBannerRemaining = 0;
+  setHidden(el('graze-pill'), true);
   view.mode = "menu";
   view.clearEffects();
   eliminationStamps.clear();
@@ -607,6 +701,7 @@ function pause() {
   if (!arena || arena.state !== "playing") return;
   arena.state = "paused";
   audio.resetTransient();
+  audio.setMusicMode("none");
   speedWind.clear();
   clearInput();
   setHidden(el("pause-modal"), false);
@@ -619,9 +714,19 @@ function resume() {
   accumulator = 0;
   last = performance.now();
   setHidden(el("pause-modal"), true);
+  if (!arena.cinematic) audio.setAmbience(true, selectedMap);
+  audio.setMusicMode("battle");
 
-  canvas.focus();
+  canvas.focus({ preventScroll: true });
 }
+el('model-toggle').onclick = () => {
+  modelVisible = !modelVisible;
+  setClass(el('menu'), 'show-model', modelVisible);
+  setAttribute(el('model-toggle'), 'aria-pressed', String(modelVisible));
+  setText(el('model-toggle'), '3D stage');
+  if (view instanceof GameRenderer) view.updateLobbyViewport();
+};
+el('lobby-practice').onclick = () => start('practice');
 el("play").onclick = () => start();
 el("restart").onclick = () => start(arena?.mode ?? selectedMode);
 el("change").onclick = menu;
@@ -660,7 +765,7 @@ window.addEventListener("keydown", (e) => {
     const modal = document.querySelector<HTMLElement>(".modal:not([hidden])");
     if (modal) {
       const buttons = Array.from(
-        modal.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+        modal.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([hidden])"),
       );
       const first = buttons[0],
         last = buttons[buttons.length - 1];
@@ -685,6 +790,9 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (screen !== "game" || arena?.state !== "playing") return;
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code)) {
+    e.preventDefault(); keyboardSteering = true; steeringKeys.add(e.code); updateKeyHeading(); return;
+  }
   if (e.code === settings.keys.boost) {
     e.preventDefault();
     if (arena.player.alive) boostKey = true;
@@ -696,10 +804,11 @@ window.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("keyup", (e) => {
+  if (steeringKeys.delete(e.code)) updateKeyHeading();
   if (e.code === settings.keys.boost) boostKey = false;
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (e.pointerType === "mouse") mouse = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === "mouse") { keyboardSteering = false; mouse = { x: e.clientX, y: e.clientY }; }
 });
 canvas.addEventListener("pointerdown", (e) => {
   if (screen !== "game") return;
@@ -757,7 +866,7 @@ document.addEventListener("visibilitychange", () => {
   audio.setHidden(document.hidden);
 });
 window.addEventListener("blur", pause);
-window.addEventListener("resize", () => view?.resize());
+window.addEventListener("resize", () => { if (view instanceof GameRenderer) view.resize(); });
 const timeLabel = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 function updateHUD() {
@@ -795,12 +904,13 @@ function updateHUD() {
       : arena.nukeCooldown > 0 ? `${arena.nukeCooldown.toFixed(1)}s` : arena.mode === 'bounty' && arena.bountyCharge < 100 ? `Charge ${arena.bountyCharge}/100` : "Ready");
   setAttribute(el('nuke'), 'aria-label', `${ultimate.name}: ${el('nuke-status').textContent}`);
 
+  const coarse = matchMedia('(pointer: coarse)').matches || innerWidth <= 760;
   const status = p.alive ? boostStatus(p, false) : 'respawning';
   const unavailable = status === 'unavailable';
   const boostButton = el<HTMLButtonElement>('boost');
   setAttribute(boostButton, 'data-state', status);
   setAttribute(boostButton, 'aria-disabled', String(unavailable || !p.alive));
-  setAttribute(boostButton, 'aria-label', status === 'respawning' ? 'Boost: respawning' : p.boosting ? 'Boosting' : unavailable ? 'Boost unavailable: need energy' : `Boost: hold ${keyLabel(settings.keys.boost)}`);
+  setAttribute(boostButton, 'aria-label', status === 'respawning' ? 'Boost: respawning' : p.boosting ? 'Boosting' : unavailable ? 'Boost unavailable: need energy' : coarse ? 'Boost: hold' : `Boost: hold ${keyLabel(settings.keys.boost)}`);
   setText(el('boost-status'), !p.alive ? 'Respawning…' : p.boosting ? 'Boosting' : unavailable ? 'Need energy' : 'Hold');
 }
 function updatePresentation() {
@@ -852,9 +962,20 @@ function updatePresentation() {
     setText(el('respawn-units'), '');
   }
   hudLifetime.update(frame);
-  setStyle(el('toast'), 'opacity', String(hudLifetime.hintOpacity));
-  setClass(el('toast'), 'visible', hudLifetime.hintRemaining > 0);
-  setHidden(el('toast'), hudLifetime.hintRemaining <= 0);
+  const toastVisible = hudLifetime.hintRemaining > 0 && !arena.cinematic;
+  setStyle(el('toast'), 'opacity', toastVisible ? String(hudLifetime.hintOpacity) : '0');
+  setClass(el('toast'), 'visible', toastVisible);
+  setHidden(el('toast'), !toastVisible);
+  combatFeedback.update(frame, !!arena.cinematic || !arena.player.alive || arena.state !== 'playing');
+  const feedbackCue = combatFeedback.current;
+  const feedbackEl = el('combat-feedback');
+  setHidden(feedbackEl, !feedbackCue);
+  if (feedbackCue) {
+    setAttribute(feedbackEl, 'data-kind', feedbackCue.kind);
+    setText(el('combat-feedback-tag'), feedbackCue.label);
+    setText(el('combat-feedback-sub'), feedbackCue.sub);
+    setStyle(feedbackEl, 'opacity', String(combatFeedback.opacity));
+  }
   const boost = view.boostMotion;
   const player=arena.player;
   if(arena.state==='playing'&&!arena.cinematic&&boost.intensity>.01){
@@ -888,6 +1009,9 @@ function gameOver() {
   const record = finalizeMatch();
   audio.resetTransient();
   deathPresentation.reset();
+  combatFeedback.reset();
+  setHidden(el('combat-feedback'), true);
+  hitstop.reset();
   removeClasses(document.body, 'player-dead');
   setStyle(el('death-wash'), '--death-flash', '0');
   setHidden(el('respawn-notice'), true);
@@ -906,6 +1030,8 @@ function gameOver() {
   setText(el("result-score"), String(arena.mode === 'bounty' ? arena.bountyPoints : Math.floor(arena.player.peak * 10)));
   setText(el("result-time"), timeLabel(arena.elapsed));
   setText(el("result-kills"), String(arena.player.kills));
+  setText(el("result-combo"), String(comboTracker.snapshot().peak));
+  setHidden(el('combo-hud'), true);
   setHidden(el('bounty-results'), arena.mode !== 'bounty');
   if (arena.mode === 'bounty') setText(el('bounty-results'), `${arena.bountiesClaimed} bounties · ${arena.directEliminations} direct KOs · ${arena.ultimateEliminations} ultimate KOs · ${Math.floor(arena.player.peak * 10)} peak energy`);
   setText(el('session-progress'), finalSummary?.progress.length ? `This run: ${finalSummary.progress.join(' · ')}` : arena.mode === 'practice' ? 'Practice does not change challenge progress.' : 'No challenge progress this run.');
@@ -920,11 +1046,12 @@ function frame(now: number) {
   const simulationStamp=view.profiler.stamp();
   const dt = simulationBenchmark?.delta(Math.min((now - last) / 1000, 0.1)) ?? Math.min((now - last) / 1000, 0.1);
   last = now;
-  accumulator += dt;
-  if (arena?.state === "playing") {
+  const hitstopHolding = arena?.state === "playing" && !simulationBenchmark?.running && hitstop.consume(dt, document.hidden);
+  if (!hitstopHolding) accumulator += dt;
+  if (arena?.state === "playing" && !hitstopHolding) {
     while (accumulator >= STEP) {
       const angle =
-        touchAngle ??
+        touchAngle ?? (keyboardSteering ? keyHeading ?? arena.player.angle : undefined) ??
         (matchMedia("(pointer:coarse)").matches
           ? arena.player.angle
           : view.steering(mouse.x, mouse.y, arena));
@@ -958,18 +1085,56 @@ function frame(now: number) {
       if (practiceGuide) { practiceGuide.update(STEP, arena.player, arena.events); updatePracticeGuide(); }
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-effects');
-      view.handleEvents(arena.events, arena);
+      if (view instanceof GameRenderer) view.handleEvents(arena.events, arena);
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-stamps');
       const eliminations = eliminationStamps.ingest(arena.events);
-      if (eliminations && !arena.cinematic) audio.elimination(eliminations);
+      const comboStep = comboTracker.ingest(arena.events);
+      combatFeedback.ingest(arena.events, !!arena.cinematic || !arena.player.alive);
+      if (comboStep.tierUp) audio.comboTierUp(comboStep.tierUp);
+      if (eliminations && !arena.cinematic) {
+        audio.elimination(eliminations);
+        if (view instanceof GameRenderer) view.triggerMicroShake(Math.min(0.85, 0.42 + eliminations * 0.14));
+      }
       view.profiler.simulation.leave();
       if(view.profiler.enabled)view.profiler.simulation.enter('events-audio');
       for (const event of arena.events) {
-        if (event.type === 'player-elimination') continue;
+        if (event.hitstop && event.hitstop > 0 && (event.id === 0 || event.targetId === 0 || event.killerId === 0 || event.type === 'player-elimination' || event.type === 'convergence-burst')) {
+          hitstop.trigger(event.hitstop, motionPreference.reduced);
+        }
+        if (event.type === 'player-elimination') {
+          if (!arena.cinematic && (event.tag === 'wall-slam' || event.tag === 'coil-slam')) {
+            audio.combatImpact('wall-slam', event.intensity ?? 1.1);
+          }
+          continue;
+        }
         if (event.type === 'player-respawn') { audio.play('respawn'); continue; }
+        if (event.type === 'convergence-telegraph') {
+          audio.convergence('telegraph');
+          showToast('Spirit Convergence forming — contest the glowing sigil!');
+          continue;
+        }
+        if (event.type === 'convergence-burst') {
+          audio.convergence('burst');
+          if (view instanceof GameRenderer) view.triggerMicroShake(0.32);
+          continue;
+        }
+        if (event.type === 'graze') {
+          audio.graze(event.intensity);
+          if (event.tag === 'whip-snap') audio.combatImpact('knockback', event.intensity ?? 0.9);
+          grazeBannerRemaining = 1.05;
+          setHidden(el('graze-pill'), false);
+          if (view instanceof GameRenderer) view.triggerMicroShake(0.24);
+          continue;
+        }
         if (event.type === "ki-launch" || event.type === "ki-impact") {
-          if (event.id === 0 || event.targetId === 0) audio.cannon(event.type === "ki-launch" ? "fire" : "impact");
+          if (event.id === 0 || event.targetId === 0) {
+            audio.cannon(event.type === "ki-launch" ? "fire" : "impact", event.intensity);
+            if (event.type === "ki-impact") {
+              audio.combatImpact('hit-confirm', event.intensity ?? 1);
+              if (view instanceof GameRenderer) view.triggerMicroShake(0.45);
+            }
+          }
           continue;
         }
         if (event.id === 0) {
@@ -982,14 +1147,20 @@ function frame(now: number) {
             deathContactRemaining = .7;
           }
           if (event.type === "ability" || event.type === "nuke") {
-            if (event.type === 'nuke') audio.stopBoost(true);
+            if (event.type === 'nuke') { audio.stopBoost(true); clearSkillVisual(); }
             const ultimate = event.type === "nuke" ? arena.cinematic?.kind : undefined;
             audio.skill(selected, ultimate);
-            if (event.type === "ability") hudMotion.pulse(el("ability"));
-            showSkillVisual(ultimate ?? selected);
+            if (event.type === "ability") {
+              hudMotion.pulse(el("ability"));
+              showSkillVisual(selected);
+            }
+          } else if (event.type === "collect") {
+            audio.collect(comboStep.streak, event.source === "drop" || event.source === "convergence");
           } else {
             audio.play(event.type, arena.cinematic?.kind);
-            if (event.type === "blast") showSkillVisual("blast");
+            if (event.type === "blast" && arena.cinematic) {
+              audio.aftermath(arena.cinematic.kind);
+            }
           }
         }
       }
@@ -1053,7 +1224,7 @@ function frame(now: number) {
   }
   view.cinematicCameraEnabled = comfort.cameraEnabled;
   view.profiler.finish('dom',beforeRenderDomStamp);
-  view.render(arena, now / 1000, accumulator / STEP, dt, motionPreference.reduced, renderSimulationStep);
+  if (screen === 'game' || modelVisible || skinPreview.skin) view.render(arena, now / 1000, accumulator / STEP, dt, motionPreference.reduced, renderSimulationStep);
   const afterRenderDomStamp=view.profiler.stamp();
   if (shot && arena) cinematicImpactAnchor(shot.kind, shot.impact, arena.player, impactWorld);
   const impactAnchorVisible = !!shot && view.projectPoint(impactWorld.x, impactWorld.z, projectedCue, impactWorld.y, true);
@@ -1080,6 +1251,22 @@ function frame(now: number) {
   if (arena && screen === 'game') eliminationStamps.draw(view, view.presentation);
   const currentBoost = arena && screen === 'game' ? boostKind(arena.player, arena.state === 'playing', !!arena.cinematic, false) : 'none';
   audio.setBoost(currentBoost === 'fox' || (currentBoost === 'normal' && (boostKey || boostPointer)), currentBoost === 'fox', view.boostMotion.intensity);
+  audio.setAmbience(screen === 'game' && arena?.state === 'playing' && !arena.cinematic, selectedMap);
+  audio.setMusicDucked(screen === 'game' && !!arena?.cinematic);
+  comboTracker.update(view.presentation.dt, view.presentation.paused || !!arena?.cinematic);
+  if (grazeBannerRemaining > 0 && !view.presentation.paused) {
+    grazeBannerRemaining = Math.max(0, grazeBannerRemaining - view.presentation.dt);
+    if (grazeBannerRemaining <= 0) setHidden(el('graze-pill'), true);
+  }
+  if (!arena?.player.alive || arena?.cinematic) setHidden(el('graze-pill'), true);
+  const combo = comboTracker.snapshot();
+  const showCombo = screen === 'game' && arena?.state === 'playing' && !arena.cinematic && combo.count >= 2;
+  setHidden(el('combo-hud'), !showCombo);
+  if (showCombo) {
+    setText(el('combo-count'), `×${combo.count}`);
+    setText(el('combo-label'), combo.label || 'FLOW');
+    setStyle(el('combo-bar-fill'), 'transform', `scaleX(${combo.ratio.toFixed(3)})`);
+  }
   updatePresentation();
   hudClock += dt;
   if (hudClock > 0.12) {
@@ -1093,41 +1280,237 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 async function initializeRenderer() {
- const feedback=document.createElement('div');feedback.id='head-loading';feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');feedback.textContent='Loading Shibuya and character models…';
+  const loader = new KineticLoadingScreen(document.body, {
+    reducedMotion: motionPreference.reduced,
+    onCue: stage => audio.loadingCue(stage),
+  });
+  const feedback = document.createElement('div');
+  feedback.id = 'head-loading';
+  feedback.setAttribute('role', 'status');
+  feedback.setAttribute('aria-live', 'polite');
+  el('menu').inert = true;
+  try {
+    loader.setProgress(0.12, 'INITIALIZING ENGINE', 'Detecting graphics profile & fonts');
+    if (new URLSearchParams(location.search).get('view') !== 'arcade' && canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })) {
+      const profile = settings.graphics === 'auto' ? profileFor(innerWidth, matchMedia('(pointer:coarse)').matches) : settings.graphics === 'low' ? 'mobile' : 'desktop';
+      selectKitsuProfile(profile);
 
- document.body.append(feedback);el('menu').inert=true;
- const profile=settings.graphics==='auto'?profileFor(innerWidth,matchMedia('(pointer:coarse)').matches):settings.graphics==='low'?'mobile':'desktop';
- selectKitsuProfile(profile);
- const ready=(await Promise.all([preloadNormalHeads(profile),kuramaAssets.preload(profile),preloadLivingAssets(profile).then(r=>r.every(Boolean))])).every(Boolean);
- feedback.textContent=ready?'Shibuya and character models ready.':'A visual model is unavailable. Using the original model.';
- if(ready)feedback.remove();else setTimeout(()=>feedback.remove(),6000);
- el('menu').inert=false;
- try {
-  applyAccent();
-  view = new GameRenderer(canvas, settings.graphics);
-  view.onHeadProfileLoad=(loading,ready)=>{
-    feedback.textContent=loading?'Loading Shibuya and character models…':ready?'Shibuya and character models ready.':'A visual model is unavailable. Using the original model.';
-    if(loading||!ready){if(!feedback.isConnected)document.body.append(feedback);}else feedback.remove();
-    if(!loading){const images=view.portraits();CHARACTERS.forEach((c,i)=>(el<HTMLImageElement>(`portrait-${c.id}`).src=images[i]));if(!ready)setTimeout(()=>feedback.remove(),6000);}
-  };
-  view.cinematicCameraEnabled = settings.cinematicCamera;
-  view.setGraphicsChoice(settings.graphics);
-  applyCosmetics();
-  choose(selected);
-  const maps = view.mapThumbnails();
-  MAPS.forEach((m, i) => (el<HTMLImageElement>(`map-${m.id}`).src = maps[i]));
-  chooseMap(selectedMap, false);
-  const portraits = view.portraits();
-  CHARACTERS.forEach(
-    (c, i) => (el<HTMLImageElement>(`portrait-${c.id}`).src = portraits[i]),
-  );
-  refreshDiagnostics=installWorldDiagnostics(view,()=>screen, id=>chooseMap(id,false), reduced => { motionPreference.previewReduced = reduced; });
-  await installSimulationReview();
-  requestAnimationFrame(frame);
-} catch (error) {
-  console.error("WebGL initialization failed", error);
-  setHidden(el("fatal"), false);
-}
+      let completed = 0;
+      const bump = (label: string, detail: string) => {
+        completed++;
+        loader.setProgress(0.16 + (completed / 4) * 0.66, label, detail);
+      };
+      await Promise.all([
+        preloadNormalHeads(profile).then(() => bump('FIGHTER SCULPTS READY', 'Loaded 3D fighter heads')),
+        kuramaAssets.preload(profile).then(() => bump('SUMMON RIGS READY', 'Loaded Nine-Tail Kurama & ultimates')),
+        preloadLivingAssets(profile).then(() => bump('ARENA ARCHITECTURE READY', 'Loaded Shibuya & Torii kits')),
+        preloadPilotAssets(profile).then(() => bump('PILOT 2.1 ASSETS READY', 'Loaded Kitsu 2.1, VFX & Neo-Shibuya Corner')),
+        pilotV5Assets.preload(),
+      ]);
+
+      loader.setProgress(0.88, 'COMPILING SHADERS', 'Building 3D arena & studio lighting');
+      const renderer = new GameRenderer(canvas, settings.graphics, selectedMap);
+      view = renderer;
+      await renderer.prewarm();
+
+      // Render crisp dark-studio 3D fighter portraits for roster cards (no AI illustrations).
+      const renderedPortraits = renderer.portraits();
+      CHARACTERS.forEach((c, idx) => {
+        const img = document.getElementById(`portrait-${c.id}`) as HTMLImageElement | null;
+        if (img && renderedPortraits[idx]) img.src = renderedPortraits[idx];
+      });
+
+      renderer.onHeadProfileLoad = (loading, ready) => {
+        if (loading || !ready) {
+          feedback.textContent = loading ? 'Loading character models…' : 'Using the original character models.';
+          document.body.append(feedback);
+          if (!loading) setTimeout(() => feedback.remove(), 6000);
+        } else feedback.remove();
+      };
+
+      // Default to live 3D Hero Stage in the 2.0 lobby.
+      modelVisible = true;
+      setClass(el('menu'), 'show-model', true);
+      setAttribute(el('model-toggle'), 'aria-pressed', 'true');
+      setText(el('model-toggle'), '3D stage');
+      setHidden(el('model-toggle'), false);
+      refreshDiagnostics = installWorldDiagnostics(renderer, () => screen, id => chooseMap(id, false), reduced => { motionPreference.previewReduced = reduced; });
+    } else {
+      loader.setProgress(0.76, 'PREPARING 2D ARCADE', 'Initializing top-down canvas renderer');
+      view = new ArcadeRenderer(canvas);
+      canvas.setAttribute('aria-label', 'Top-down arcade snake arena');
+    }
+    applyAccent();
+    view.cinematicCameraEnabled = settings.cinematicCamera;
+    view.setGraphicsChoice(settings.graphics);
+    if (view instanceof GameRenderer) view.setCameraAngle(settings.cameraAngle);
+    applyCosmetics();
+    choose(selected);
+    chooseMap(selectedMap, false);
+    if (import.meta.env.DEV) {
+      let activeRec: { recorder: MediaRecorder; chunks: Blob[]; mimeType: string; hasAudio: boolean } | undefined;
+      (window as unknown as Record<string, unknown>).__coilReview = {
+        setCamera: (angle: CameraAngleChoice) => {
+          settings.cameraAngle = angle;
+          if (view instanceof GameRenderer) view.setCameraAngle(angle);
+          refreshSettings();
+          return settings.cameraAngle;
+        },
+        getCamera: () => settings.cameraAngle,
+        setFoxFlipbookQuality: (q: FoxFlipbookQuality) => {
+          if (view instanceof GameRenderer) view.setFoxFlipbookQuality(q);
+          return view instanceof GameRenderer ? view.getFoxFlipbookQuality() : q;
+        },
+        getFoxFlipbookQuality: () => (view instanceof GameRenderer ? view.getFoxFlipbookQuality() : '8x8-2048'),
+        triggerFoxPilotBlast: (x?: number, z?: number) => {
+          if (!(view instanceof GameRenderer)) return false;
+          const bx = typeof x === 'number' ? x : (arena?.player.x ?? 0);
+          const bz = typeof z === 'number' ? z : (arena?.player.z ?? 0);
+          view.triggerFoxPilotBlast(bx, bz);
+          return true;
+        },
+        getV5Stats: () => ({
+          ...pilotV5Assets.stats(),
+          foxFlipbookQuality: view instanceof GameRenderer ? view.getFoxFlipbookQuality() : '8x8-2048',
+        }),
+        teleportPlayer: (x: number, z: number, heading?: number) => {
+          if (!arena) return false;
+          const p = arena.player;
+          const dx = x - p.x;
+          const dz = z - p.z;
+          p.x = x;
+          p.z = z;
+          if (typeof heading === 'number') p.angle = heading;
+          for (const seg of p.body) {
+            seg.x += dx;
+            seg.z += dz;
+          }
+          arena.reindex();
+          return true;
+        },
+        getStatus: () => ({
+          screen,
+          mapId: selectedMap,
+          cameraAngle: settings.cameraAngle,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          clientWidth: document.documentElement.clientWidth,
+          clientHeight: document.documentElement.clientHeight,
+          canvasRect: canvas.getBoundingClientRect().toJSON(),
+          bodyRect: document.body.getBoundingClientRect().toJSON(),
+        }),
+        startRecording: async (fps = 30) => {
+          audio.unlock();
+          await audio.preloadSfxPack();
+          const videoStream = canvas.captureStream(fps);
+          const audioStream = audio.captureStream();
+          const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+          const audioTracks = audioStream ? audioStream.getAudioTracks() : [];
+          for (const t of audioTracks) tracks.push(t);
+          const combined = new MediaStream(tracks);
+          const candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+          const mimeType = candidates.find(m => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+          const recorder = new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 3_500_000, audioBitsPerSecond: 128_000 });
+          const chunks: Blob[] = [];
+          recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+          recorder.start(200);
+          activeRec = { recorder, chunks, mimeType, hasAudio: audioTracks.length > 0 };
+          return { started: true, mimeType, hasVideoTrack: videoStream.getVideoTracks().length > 0, hasAudioTrack: audioTracks.length > 0 };
+        },
+        stopRecording: (downloadName?: string) => new Promise<{ mimeType: string; bytes: number; hasAudio: boolean; base64?: string }>((resolve, reject) => {
+          if (!activeRec) { reject(new Error('No active recording')); return; }
+          const rec = activeRec;
+          activeRec = undefined;
+          rec.recorder.onstop = () => {
+            const blob = new Blob(rec.chunks, { type: rec.mimeType });
+            if (downloadName) {
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = downloadName;
+              document.body.append(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 5000);
+              resolve({ mimeType: rec.mimeType, bytes: blob.size, hasAudio: rec.hasAudio });
+              return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const dataUrl = String(reader.result ?? '');
+              const marker = ';base64,';
+              const b64Idx = dataUrl.indexOf(marker);
+              const base64 = b64Idx >= 0
+                ? dataUrl.slice(b64Idx + marker.length)
+                : dataUrl.includes(',')
+                  ? dataUrl.slice(dataUrl.indexOf(',') + 1)
+                  : dataUrl;
+              resolve({ mimeType: rec.mimeType, bytes: blob.size, hasAudio: rec.hasAudio, base64 });
+            };
+            reader.readAsDataURL(blob);
+          };
+          rec.recorder.stop();
+        }),
+      };
+      if (new URLSearchParams(location.search).has('review')) {
+        const bar = document.createElement('div');
+        bar.id = 'coil-review-bar';
+        bar.style.cssText = 'position:fixed;bottom:10px;left:10px;z-index:9999;display:flex;gap:6px;flex-wrap:wrap;background:rgba(12,14,22,0.86);padding:6px 8px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;font:12px/1.2 system-ui;color:#fff;';
+        const reviewApi = (window as unknown as Record<string, any>).__coilReview;
+        const statusEl = document.createElement('span');
+        statusEl.id = 'coil-review-status';
+        const v5s = reviewApi.getV5Stats();
+        statusEl.textContent = `cam:${settings.cameraAngle} v5:shrine=${v5s.shrinePilotLoaded},mesh=${v5s.foxMeshesLoaded},b8=${v5s.foxBlast8x8Loaded},b6=${v5s.foxBlast6x6Loaded},s6=${v5s.foxSmoke6x6Loaded}`;
+        const addBtn = (id: string, label: string, fn: () => void | Promise<void>) => {
+          const b = document.createElement('button');
+          b.id = id;
+          b.type = 'button';
+          b.textContent = label;
+          b.style.cssText = 'padding:4px 8px;border-radius:5px;border:1px solid rgba(255,255,255,0.25);background:#1f2436;color:#fff;cursor:pointer;font:11px system-ui;';
+          b.onclick = async () => { await fn(); };
+          bar.append(b);
+        };
+        addBtn('rev-cam-classic', 'Classic 60°', () => { reviewApi.setCamera('classic'); statusEl.textContent = 'cam:classic'; });
+        addBtn('rev-cam-shallow', 'Scenic 48°', () => { reviewApi.setCamera('shallow'); statusEl.textContent = 'cam:shallow'; });
+        addBtn('rev-tp-north', 'North Torii', () => { reviewApi.teleportPlayer(0, -84, -Math.PI / 2); statusEl.textContent = `tp:north cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-north-close', 'North Close', () => { reviewApi.teleportPlayer(0, -96, -Math.PI / 2); statusEl.textContent = `tp:north-close cam:${settings.cameraAngle}`; });
+        addBtn('rev-tp-center', 'Center', () => { reviewApi.teleportPlayer(0, -18, -Math.PI / 2); statusEl.textContent = `tp:center cam:${settings.cameraAngle}`; });
+        addBtn('rev-vfx-8x8', 'VFX 8x8 2048', () => {
+          reviewApi.teleportPlayer(0, -18, -Math.PI / 2);
+          reviewApi.setFoxFlipbookQuality('8x8-2048');
+          reviewApi.triggerFoxPilotBlast(0, -30);
+          statusEl.textContent = 'vfx:8x8-2048';
+        });
+        addBtn('rev-vfx-6x6', 'VFX 6x6 1024', () => {
+          reviewApi.teleportPlayer(0, -18, -Math.PI / 2);
+          reviewApi.setFoxFlipbookQuality('6x6-1024');
+          reviewApi.triggerFoxPilotBlast(0, -30);
+          statusEl.textContent = 'vfx:6x6-1024';
+        });
+        addBtn('rev-rec-start', 'Start Rec', async () => {
+          const r = await reviewApi.startRecording(30);
+          statusEl.textContent = `rec:on audio:${r.hasAudioTrack} mime:${r.mimeType}`;
+        });
+        addBtn('rev-rec-stop', 'Stop Rec', async () => {
+          const r = await reviewApi.stopRecording('ultimate_fox_torii_with_sound.webm');
+          statusEl.textContent = `rec:saved bytes:${r.bytes} audio:${r.hasAudio}`;
+        });
+        addBtn('rev-hide', 'Hide Bar', () => { bar.style.display = 'none'; });
+        bar.append(statusEl);
+        document.body.append(bar);
+      }
+    }
+    await installSimulationReview();
+    requestAnimationFrame(frame);
+    await loader.complete();
+  } catch (error) {
+    console.error("Arena initialization failed", error);
+    loader.dispose();
+    setHidden(el("fatal"), false);
+  } finally {
+    feedback.remove();
+    el("menu").inert = false;
+  }
 }
 void initializeRenderer();
 canvas.addEventListener("webglcontextlost", (e) => {
@@ -1137,12 +1520,12 @@ canvas.addEventListener("webglcontextlost", (e) => {
 });
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
-  view?.disposeCinematics();
+  if (view instanceof GameRenderer) view.disposeCinematics();
   motionPreference.dispose(); hudMotion.clear(); compass.dispose(); leaderboard.clear(); eliminationStamps.dispose();
 });
 
 // Read lobby geometry only on scrolling and resizing.
-const updateLobbyViewport = () => view?.updateLobbyViewport();
+const updateLobbyViewport = () => { if (view instanceof GameRenderer) view.updateLobbyViewport(); };
 void document.fonts.ready.then(updateLobbyViewport);
 el("menu").addEventListener("scroll", updateLobbyViewport, { passive: true });
 if (import.meta.hot) import.meta.hot.dispose(() => el("menu").removeEventListener("scroll", updateLobbyViewport));

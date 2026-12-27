@@ -1,0 +1,20 @@
+# Anime Coil only; preserve global models, permissions and plugins.
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+
+[agents.performance_engineering]
+description = "Measured CPU/GPU, allocation, rendering and spatial-query investigations."
+config_file = "agents/performance_engineering.toml"
+
+[agents.simulation_qa]
+description = "Independent simulation correctness, replay parity, collision and lifecycle review."
+config_file = "agents/simulation_qa.toml"
+
+[agents.visual_environment]
+description = "Shibuya composition, materials, animation, shaders and readable combat VFX."
+config_file = "agents/visual_environment.toml"
+
+[agents.gameplay_combat]
+description = "Scoped character abilities, AI, projectile mechanics and reversible balance work."
+config_file = "agents/gameplay_combat.toml"

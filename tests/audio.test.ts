@@ -352,3 +352,75 @@ test('fox voice and staged effects respect volume, hidden-tab cleanup, and missi
   fallback.a.unlock();await flush();fallback.a.skill('ember','fox');await flush();
   assert.ok(fallback.a.missingClips.has('fox'));assert.equal(fallback.ctx.oscillators.length,3);
 });
+
+test('skybreaker vocal cue plays dedicated clip, obeys audio lifecycle, and bundles cleanly under -1.5 dBFS', async () => {
+  const urls: string[] = [];
+  const { a, ctx } = engine((async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  }) as unknown as typeof fetch);
+  a.unlock();
+  await flush();
+  assert.ok(urls.some((u) => u.endsWith('/audio/skybreaker.wav')), 'unlock preloads skybreaker.wav');
+  a.skill('cloud', 'skybreaker');
+  await flush();
+  const voiceSources = ctx.sources.filter((s) => s.started && !s.stopped);
+  assert.equal(voiceSources.length, 1, 'skybreaker triggers a vocal source');
+  a.enabled = false;
+  assert.equal(voiceSources[0].stopped, true, 'mute stops skybreaker voice');
+
+  for (const rel of [
+    '../public/audio/skybreaker.wav',
+    '../public/audio/sfx-v21/combat-hit-confirm.wav',
+    '../public/audio/sfx-v21/combat-wall-slam.wav',
+    '../public/audio/sfx-v21/convergence-burst.wav',
+  ]) {
+    const wav = readFileSync(new URL(rel, import.meta.url));
+    assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+    let offset = 12, data: Buffer | undefined;
+    while (offset + 8 <= wav.length) {
+      const size = wav.readUInt32LE(offset + 4);
+      if (wav.toString('ascii', offset, offset + 4) === 'data') {
+        data = wav.subarray(offset + 8, offset + 8 + size);
+        break;
+      }
+      offset += 8 + size + (size % 2);
+    }
+    assert.ok(data && data.length > 0, `${rel} has PCM data`);
+    let peak = 0;
+    for (let i = 0; i < data.length; i += 2) peak = Math.max(peak, Math.abs(data.readInt16LE(i)));
+    const peakDbfs = 20 * Math.log10(peak / 32768);
+    assert.ok(peak > 1000 && peak < 32767, `${rel} audible without clipping`);
+    assert.ok(peakDbfs <= -1.5, `${rel} peak ${peakDbfs.toFixed(2)} dBFS <= -1.5 dBFS`);
+  }
+});
+
+test('combatImpact coalesces hits, respects mute/hidden/effects controls, and audio provenance is clean', async () => {
+  const { a, ctx } = engine();
+  a.unlock();
+  a.combatImpact('hit-confirm', 1.1);
+  const afterHit = ctx.oscillators.length;
+  assert.ok(afterHit >= 2);
+  a.combatImpact('wall-slam', 1.4);
+  assert.equal(ctx.oscillators.length, afterHit, 'rapid duplicate impacts coalesce cleanly');
+  ctx.currentTime += 0.08;
+  a.combatImpact('wall-slam', 1.3);
+  assert.ok(ctx.oscillators.length > afterHit);
+  const beforeMute = ctx.oscillators.length;
+  a.setVolume('effects', 0);
+  ctx.currentTime += 0.1;
+  a.combatImpact('knockback', 1.2);
+  assert.equal(ctx.oscillators.length, beforeMute);
+  a.setVolume('effects', 0.65);
+  a.setHidden(true);
+  ctx.currentTime += 0.1;
+  a.combatImpact('hit-confirm', 1);
+  assert.equal(ctx.oscillators.length, beforeMute);
+
+  const audioSrc = readFileSync(new URL('../src/audio.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(audioSrc, /ElevenLabs/i, 'stale ElevenLabs comments removed');
+  const credits = JSON.parse(readFileSync(new URL('../public/audio/credits.json', import.meta.url), 'utf8'));
+  assert.equal(credits.speech, 'VOICEVOX Nemo');
+  assert.ok(credits.voices.some((v: { file: string }) => v.file === 'skybreaker'));
+});

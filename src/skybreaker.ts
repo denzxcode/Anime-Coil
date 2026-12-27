@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CastSnapshot, CinematicCamera, CinematicFit } from './cinematic-staging';
+import { CastSnapshot, CinematicCamera, CinematicFit, evaluateUltimateCameraBeat } from './cinematic-staging';
 import type { RenderAnchor } from './vfx-anchors';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -39,6 +39,92 @@ function giantFistGeometry() {
   return merged;
 }
 
+/** Curved pressure blades hug the knuckles and peel back along the wrist. */
+function punchPressureGeometry() {
+  const geometry = new THREE.BufferGeometry();
+  const positions: number[] = [], uvs: number[] = [], accents: number[] = [], indices: number[] = [];
+  const lanes = [
+    { angle: -.55, sweep: 1.82, width: .18, length: 1.63, accent: 1 },
+    { angle: 2.62, sweep: 1.44, width: .17, length: 1.58, accent: .85 },
+    { angle: .34, sweep: .91, width: .085, length: 1.75, accent: .35 },
+    { angle: 3.45, sweep: .97, width: .095, length: 1.68, accent: .45 },
+    { angle: 1.55, sweep: .65, width: .07, length: 1.15, accent: .15 },
+  ];
+  const segments = 16;
+  for (const lane of lanes) {
+    const base = positions.length / 3;
+    for (let i = 0; i <= segments; i++) {
+      const q = i / segments;
+      const taper = .03 + .97 * Math.sin(q * Math.PI) ** .62;
+      const angle = lane.angle + lane.sweep * q;
+      const radius = .94 + q * .31;
+      for (const edge of [0, 1]) {
+        const a = angle + (edge - .5) * lane.width * taper * 2;
+        positions.push(Math.cos(a) * radius, Math.sin(a) * radius * .65,
+          .69 - lane.length * q + (edge - .5) * lane.width * taper);
+        uvs.push(q, edge);
+        accents.push(lane.accent);
+      }
+      if (i === 0) continue;
+      const a = base + (i - 1) * 2, b = a + 2;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('accent', new THREE.Float32BufferAttribute(accents, 1));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+function hakiSurface() {
+  return new THREE.ShaderMaterial({
+    vertexColors: true,
+    uniforms: { force: { value: 0 } },
+    vertexShader: `
+      varying vec3 handNormal, pigment;
+      varying float knuckle;
+      void main() {
+        handNormal = normalMatrix * normal;
+        pigment = color.rgb;
+        knuckle = position.z;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 handNormal, pigment;
+      varying float knuckle;
+      uniform float force;
+      void main() {
+        vec3 normal = normalize(handNormal);
+        // Glossy metallic obsidian-black Armament Haki in true linear space (zero muddy matte-brown gamma lift!)
+        float light = dot(normal, normalize(vec3(-.38, .54, .75)));
+        float celBand = .24 * smoothstep(.04, .12, light) + .76 * smoothstep(.52, .62, light);
+        float specSharp = pow(max(0., dot(normal, normalize(vec3(-.26, .66, .70)))), 36.0);
+        float specAniso = pow(max(0., dot(normal, normalize(vec3(.22, .42, .88)))), 18.0);
+        float iron = dot(pigment, vec3(.21, .72, .07));
+
+        vec3 jetBlack = vec3(.003, .002, .006);
+        vec3 obsidianSheen = vec3(.028, .022, .042);
+        vec3 obsidian = mix(jetBlack, obsidianSheen, celBand) * (.78 + .32 * iron);
+        // Razor-sharp silver-crimson metallic highlight across knuckles & fingers
+        vec3 metallicSpec = mix(vec3(.92, .72, .82), vec3(1.0, .28, .40), force * .65);
+        obsidian += metallicSpec * (specSharp * 1.35 + specAniso * .28);
+
+        // Intense Conqueror's Haki crimson-black Fresnel rim concentrated on striking knuckles
+        float edge = pow(1. - max(0., normal.z), 2.5);
+        float front = smoothstep(-.30, .60, knuckle);
+        float crimsonRim = smoothstep(.18, .72, edge) * (.45 + .55 * front);
+        vec3 hakiGlow = mix(vec3(.88, .03, .10), vec3(1.25, .14, .22), force * front);
+        vec3 color = obsidian + hakiGlow * crimsonRim * (.72 + force * .85);
+        gl_FragColor = vec4(color, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
 /** Pomu's one-shot cartoon slam. Every object is cached and all motion follows cinematic time. */
 export class SkybreakerCinematic {
   readonly group = new THREE.Group();
@@ -62,7 +148,9 @@ export class SkybreakerCinematic {
   private cast = new CastSnapshot();
   private creases: THREE.LineSegments;
   private curls: THREE.InstancedMesh;
-  private wind: THREE.LineSegments;
+  private pressure: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private handMaterial = hakiSurface();
+  private seamMaterial = new THREE.MeshBasicMaterial({ color: '#14060d' });
   private lightning:THREE.LineSegments;
   private sculpted=false;
   private wrist=new THREE.Vector3();
@@ -86,7 +174,11 @@ export class SkybreakerCinematic {
   constructor(scene: THREE.Scene, private profile: DetailProfile = 'desktop') {
     const mat = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({color, transparent: opacity < 1, opacity, depthWrite: opacity === 1, side: THREE.DoubleSide, forceSinglePass:true});
     this.fistGeometry = giantFistGeometry();
-    this.fist = new THREE.Group();this.fallbackFist=new THREE.Mesh(this.fistGeometry,new THREE.MeshToonMaterial({color:'#281820'}));this.fist.add(this.fallbackFist);
+    const fallbackColor = new Float32Array(this.fistGeometry.getAttribute('position').count * 3).fill(.11);
+    this.fistGeometry.setAttribute('color', new THREE.BufferAttribute(fallbackColor, 3));
+    this.fist = new THREE.Group();
+    this.fallbackFist = new THREE.Mesh(this.fistGeometry, this.handMaterial);
+    this.fist.add(this.fallbackFist);
     this.ink = new THREE.Mesh(this.fistGeometry, new THREE.MeshBasicMaterial({color:HAKI.ink, side:THREE.BackSide}));
     this.ink.scale.setScalar(1.045);
     this.cuff = new THREE.Mesh(new THREE.TorusGeometry(1, .19, 6, 24), mat('#fff6ee'));
@@ -119,15 +211,41 @@ export class SkybreakerCinematic {
     const curlPoints=[];for(let i=0;i<25;i++){const a=i/24*Math.PI*2.8,r=.35+i/24*.65;curlPoints.push(new THREE.Vector3(Math.cos(a)*r,Math.sin(a)*r,0));}
     this.curls=new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curlPoints),24,.12,5,false),mat('#fffaf3',.8),12);
     this.curls.frustumCulled=false;this.curls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const windGeo=new THREE.BufferGeometry();windGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(12*6),3));
-    const windPosition=windGeo.attributes.position as THREE.BufferAttribute;
-    for(let i=0;i<12;i++){const a=i*Math.PI/6;windPosition.setXYZ(i*2,Math.cos(a),0,Math.sin(a));windPosition.setXYZ(i*2+1,Math.cos(a)*1.3,1,Math.sin(a)*1.3);}
-    const windMat=new THREE.LineBasicMaterial({color:'#fff2dd',transparent:true,opacity:.7});windMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.armUniforms);shader.vertexShader='uniform vec3 armEnd;uniform float armRadius;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed=armEnd+vec3(position.x*armRadius*6.,3.+position.y*12.,position.z*armRadius*6.);');};windMat.customProgramCacheKey=()=> 'gear5-speed-lines';
-    this.wind=new THREE.LineSegments(windGeo,windMat);this.wind.frustumCulled=false;
+    this.pressure = new THREE.Mesh(punchPressureGeometry(), new THREE.ShaderMaterial({
+      uniforms: { force: { value: 0 } },
+      transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false,
+      vertexShader: `
+        attribute float accent;
+        varying vec2 blade;
+        varying float brightness;
+        void main() {
+          blade = uv;
+          brightness = accent;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 blade;
+        varying float brightness;
+        uniform float force;
+        void main() {
+          float tips = smoothstep(0., .16, blade.x) * (1. - smoothstep(.63, 1., blade.x));
+          float edge = smoothstep(.0, .09, blade.y) * (1. - smoothstep(.84, 1., blade.y));
+          float ivory = (1. - smoothstep(.11, .46, blade.x)) * brightness;
+          float lip = 1. - smoothstep(.10, .58, blade.y);
+          vec3 red = mix(vec3(.26, .008, .025), vec3(.90, .032, .11), brightness);
+          vec3 colour = mix(red, vec3(1., .81, .72), ivory * (.52 + .48 * lip));
+          gl_FragColor = vec4(colour, force * tips * edge * (.63 + .37 * brightness));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    }));
+    this.pressure.name = 'skybreaker-strike-pressure';
     const boltGeo=new THREE.BufferGeometry(),bolts:number[]=[];
-    for(let i=0;i<10;i++)for(let j=0;j<4;j++)for(const q of [j/4,(j+1)/4]){const a=i*Math.PI/5,r=.7+q*.6;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q);}
+    for(let i=0;i<28;i++)for(let j=0;j<6;j++)for(const q of [j/6,(j+1)/6]){const a=i*Math.PI/14 + (j%2?.15:-.15),r=.64+q*2.35;bolts.push(Math.cos(a)*r,Math.sin(a)*r,q*1.35);}
     boltGeo.setAttribute('position',new THREE.Float32BufferAttribute(bolts,3));
-    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.75});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.5)*.45;transformed.xy*=1.+.06*sin(boltTime*8.+position.z*19.);transformed.x+=sin(position.z*37.+position.y*7.)*.055;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning';
+    const boltMat=new THREE.LineBasicMaterial({color:HAKI.rim,transparent:true,opacity:.96});boltMat.onBeforeCompile=shader=>{Object.assign(shader.uniforms,this.boltUniforms);shader.vertexShader='uniform float boltTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z=(position.z-.42)*.95;transformed.xy*=1.+.22*sin(boltTime*18.+position.z*21.);transformed.x+=sin(position.z*43.+position.y*11.+boltTime*22.)*.20;transformed.y+=cos(position.z*37.-position.x*13.+boltTime*19.)*.18;');};boltMat.customProgramCacheKey=()=> 'gear5-haki-lightning-v3';
     this.lightning=new THREE.LineSegments(boltGeo,boltMat);this.lightning.frustumCulled=false;this.lightning.name='gear5-haki-lightning';
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 48), mat(HAKI.ink, .24));
     this.dent = new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.ShaderMaterial({
@@ -156,7 +274,7 @@ export class SkybreakerCinematic {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     }
-    this.group.add(this.ink, this.fist, this.cuff, this.arm, this.shadow, this.dent, this.smoke, this.stars, this.creases, this.curls, this.wind,this.lightning);
+    this.group.add(this.ink, this.fist, this.cuff, this.arm, this.shadow, this.dent, this.smoke, this.stars, this.creases, this.curls, this.pressure,this.lightning);
     this.group.visible = false;
     scene.add(this.group);
     this.fistGeometry.computeBoundingBox();this.localFistBounds.copy(this.fistGeometry.boundingBox!);
@@ -164,10 +282,25 @@ export class SkybreakerCinematic {
   }
   setProfile(profile: DetailProfile) {
     this.profile=profile;const sculpt=pomuUltimateAssets.fist(profile);
+    this.pressure.geometry.setDrawRange(0, (profile === 'mobile' ? 3 : 5) * 16 * 6);
     if(sculpt){
+      const hand = sculpt.getObjectByName('PomuHaki_Hand_' + profile) as THREE.Mesh;
+      hand.material = this.handMaterial;
+      const seams = sculpt.getObjectByName('PomuHaki_Seams_' + profile) as THREE.Mesh | undefined;
+      if (seams) seams.material = this.seamMaterial;
       this.wristAnchor.copy(sculpt.getObjectByName('PomuFistWrist_'+profile)!.position);this.contactAnchor.copy(sculpt.getObjectByName('PomuFistContact_'+profile)!.position);
       this.localFistBounds.setFromObject(sculpt);this.fist.clear();this.fist.add(...sculpt.children);this.sculpted=true;}
     else if(this.sculpted){this.fist.clear();this.fist.add(this.fallbackFist);this.sculpted=false;this.wristAnchor.set(0,-.015,-.82);this.contactAnchor.set(0,.12,.81);this.fistGeometry.computeBoundingBox();this.localFistBounds.copy(this.fistGeometry.boundingBox!);}
+  }
+  prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene?: THREE.Scene) {
+    if (this.disposed) return;
+    const prev = this.group.visible;
+    const saved = this.group.children.map((c) => ({ o: c, v: c.visible }));
+    this.group.visible = true;
+    for (const c of this.group.children) c.visible = true;
+    try { void renderer.compileAsync(this.group, camera, scene).catch(() => {}); } catch {}
+    this.group.visible = prev;
+    for (const s of saved) s.o.visible = s.v;
   }
   clear() {
 
@@ -176,6 +309,7 @@ export class SkybreakerCinematic {
     this.staged.fistBounds.makeEmpty();this.staged.expression=gear5Expression(5.6);
     for(const child of this.group.children){child.visible=false;child.position.set(0,0,0);child.rotation.set(0,0,0);if(child instanceof THREE.InstancedMesh)child.count=0;}
     const material=this.dent.material as THREE.ShaderMaterial;material.uniforms.age.value=material.uniforms.alpha.value=0;
+    this.pressure.material.uniforms.force.value = this.handMaterial.uniforms.force.value = 0;
   }
   dispose() {
     if (this.disposed) return;
@@ -183,7 +317,9 @@ export class SkybreakerCinematic {
 
     this.group.parent?.remove(this.group);
     const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
-    geometries.add(this.fistGeometry);materials.add(this.fallbackFist.material as THREE.Material);
+    geometries.add(this.fistGeometry);
+    materials.add(this.handMaterial);
+    materials.add(this.seamMaterial);
     this.group.traverse(object => {
       if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
         if(!object.geometry.userData.sharedLivingAsset){geometries.add(object.geometry);materials.add(object.material as THREE.Material);}
@@ -208,17 +344,18 @@ export class SkybreakerCinematic {
     this.staged.impact.set(target.x,0,target.z);
     const shoulderX = (anchor?.x ?? this.cast.position.x)-target.x, shoulderZ = (anchor?.z ?? this.cast.position.z)-target.z;
     const shoulderY=anchor?.y ?? 1;
-    const bend=reduced?0:Math.sin(Math.PI*strike)*9;
-    const sideOffset=reduced?5:10+windup*8;
+    const bend=reduced?0:Math.sin(Math.PI*strike)*13;
+    const sideOffset=reduced?5:13+windup*12;
     const headX = shoulderX * (1 - strike)-Math.sin(this.cast.angle)*(bend+sideOffset*(1-strike))+(shoulderX-Math.sin(this.cast.angle)*5)*retract;
     const headZ = shoulderZ * (1 - strike)+Math.cos(this.cast.angle)*(bend+sideOffset*(1-strike))+(shoulderZ+Math.cos(this.cast.angle)*5)*retract;
-    const baseSize=reduced?1.5+summon*4+windup*2:2+summon*4+smooth(1.65,2.5,t)*12;
+    // Colossal kaiju-titan Armament Haki fist dominating the sky (~1.65x bigger!)
+    const baseSize=reduced?1.5+summon*4+windup*2:3.2+summon*6.8+smooth(1.65,2.5,t)*18.5;
     const fistSize=baseSize*(1-retract*.94);
     // Animate the knuckle contact, then offset the root by its authored anchor.
     // The final cubic tangent is vertical for every captured snake heading.
-    const high=reduced?5+windup*4:10+windup*25;
+    const high=reduced?5+windup*4:14+windup*34;
     const [p0,p1,p2,p3]=this.path;
-    p0.set(headX,high,headZ);p1.set(headX*.72,high-3,headZ*.72);p2.set(0,14,0);p3.set(0,-.46,0);
+    p0.set(headX,high,headZ);p1.set(headX*.72,high-4,headZ*.72);p2.set(0,22,0);p3.set(0,-.46,0);
     const u=1-strike;
     this.contact.copy(p0).multiplyScalar(u*u*u).addScaledVector(p1,3*u*u*strike).addScaledVector(p2,3*u*strike*strike).addScaledVector(p3,strike*strike*strike);
     this.direction.copy(p1).sub(p0).multiplyScalar(3*u*u).addScaledVector(this.corner.copy(p2).sub(p1),6*u*strike).addScaledVector(this.corner.copy(p3).sub(p2),3*strike*strike).normalize();
@@ -245,16 +382,16 @@ export class SkybreakerCinematic {
     this.wrist.copy(this.wristAnchor).applyMatrix4(this.fist.matrix);this.staged.wristPosition.copy(this.wrist).add(this.group.position);
     this.cuff.position.copy(this.wrist);this.cuff.quaternion.copy(this.fist.quaternion);this.cuff.scale.setScalar(fistSize*.27);
     this.arm.position.set(0,0,0);this.arm.scale.setScalar(1);
-    this.armUniforms.armStart.value.set(shoulderX,shoulderY,shoulderZ);this.armUniforms.armEnd.value.copy(this.wrist);this.armUniforms.armRadius.value=fistSize*.255;
+    this.armUniforms.armStart.value.set(shoulderX,shoulderY,shoulderZ);this.armUniforms.armEnd.value.copy(this.wrist);this.armUniforms.armRadius.value=fistSize*.27;
     const reach=this.armUniforms.armStart.value.distanceTo(this.wrist),curve=Math.max(2,reach*.34);
-    this.armUniforms.armControlA.value.copy(this.armUniforms.armStart.value).lerp(this.wrist,.24);this.armUniforms.armControlA.value.y+=reduced?2:8;
+    this.armUniforms.armControlA.value.copy(this.armUniforms.armStart.value).lerp(this.wrist,.24);this.armUniforms.armControlA.value.y+=reduced?3:12;
     this.armUniforms.armControlB.value.copy(this.wrist).addScaledVector(this.direction,-curve);
     this.staged.armEndTangent.copy(this.wrist).sub(this.armUniforms.armControlB.value).normalize();
-    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>1.7&&t<2.5;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale);this.boltUniforms.boltTime.value=t;
+    this.lightning.visible=!reduced&&!visual?.reducedFlashes&&t>0.65&&t<3.65;this.lightning.position.copy(this.fist.position);this.lightning.rotation.copy(this.fist.rotation);this.lightning.scale.copy(this.fist.scale).multiplyScalar(1.25 + strike * 0.45);this.boltUniforms.boltTime.value=t;
     this.shadow.visible = t < NUKE_BLAST;
     this.shadow.position.set(0,-.3,0);
-    this.shadow.rotation.x=-Math.PI/2;this.shadow.scale.setScalar(5+windup*14-strike*7);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = .1 + strike * .23;
+    this.shadow.rotation.x=-Math.PI/2;this.shadow.scale.setScalar(8+windup*26-strike*10);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = .14 + strike * .28;
     this.dent.visible = blast > 0&&!(visual?.managed&&shot.detonated);
     this.dent.position.set(0,-.31,0);
     this.dent.rotation.x=-Math.PI/2;this.dent.scale.setScalar(reduced?20:20+Math.sin(Math.min(1,blast/.7)*Math.PI)*12+blast*9);
@@ -299,21 +436,28 @@ export class SkybreakerCinematic {
       this.dummy.position.set((blast>0?0:shoulderX)+Math.cos(a)*r,blast>0?4+age*7:shoulderY+1.6+i%2,(blast>0?0:shoulderZ)+Math.sin(a)*r);
       this.dummy.rotation.set(0,-this.cast.angle,a*.2+(reduced?0:t*.25));this.dummy.scale.setScalar((blast>0?3.5:.6)*linger);this.dummy.updateMatrix();this.curls.setMatrixAt(i,this.dummy.matrix);
     }this.curls.instanceMatrix.needsUpdate=true;
-    this.wind.visible=!reduced && t>2.5 && t<3.4;
+    const softened = reduced || visual?.reducedFlashes;
+    const pressure = smooth(2.52, 2.83, t) * (1 - smooth(3.36, 3.46, t));
+    this.pressure.visible = !reduced && pressure > .015;
+    this.pressure.position.copy(this.fist.position);
+    this.pressure.quaternion.copy(this.fist.quaternion);
+    this.pressure.scale.copy(this.fist.scale).multiplyScalar(1 + pressure * .065);
+    this.pressure.material.uniforms.force.value = pressure * (softened ? .48 : .91);
+    this.handMaterial.uniforms.force.value = softened ? .12 : .26 + Math.max(pressure, .62 * windup * (1 - retract)) * .74;
     const frame = ultimateFrame('skybreaker', t, reduced);
     if(visual?.managed && blast>=0 && shot.detonated){
       for(const ring of this.rings)ring.visible=false;this.smoke.visible=false;this.stars.visible=false;this.curls.visible=false;
     }
     if (frame.cameraWeight > 0 && cinematicCamera) {
-      const recovery=smooth(3.4,4.1,t);
+      const beat = evaluateUltimateCameraBeat('skybreaker', t, reduced);
       this.cameraBounds.min.set(shoulderX+target.x-3,0,shoulderZ+target.z-3);this.cameraBounds.max.set(shoulderX+target.x+3,5,shoulderZ+target.z+3);
       this.cameraBounds.union(this.staged.fistBounds);
       this.cameraBounds.expandByPoint(this.corner.copy(this.armUniforms.armControlA.value).add(this.group.position));
       this.cameraBounds.expandByPoint(this.corner.copy(this.armUniforms.armControlB.value).add(this.group.position));
-      this.cameraBounds.getCenter(this.cameraFocus);this.corner.set(target.x,7,target.z);this.cameraFocus.lerp(this.corner,recovery*.65);
-      const settle=smooth(4.05,4.5,t);
-      this.fit.fit(this.targetPosition,camera,this.cameraBounds,this.cameraFocus,this.cast.angle+.85,.48+recovery*.4,18+windup*37+recovery*(32-24*settle));
-      this.cameraBlend.blend(camera,this.targetPosition,this.cameraFocus,frame.cameraWeight);
+      this.cameraBounds.getCenter(this.cameraFocus);this.corner.set(target.x,beat.focusLift,target.z);this.cameraFocus.lerp(this.corner,beat.impactFocusWeight);
+      this.fit.fit(this.targetPosition,camera,this.cameraBounds,this.cameraFocus,this.cast.angle+beat.azimuthOffset,beat.elevation,beat.minDistance,beat.minHeight);
+      this.targetPosition.y += beat.punchY;
+      this.cameraBlend.blend(camera,this.targetPosition,this.cameraFocus,frame.cameraWeight,beat.rollRad);
     }
   }
 }

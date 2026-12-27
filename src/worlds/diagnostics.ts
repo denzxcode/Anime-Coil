@@ -5,7 +5,8 @@ import { MAPS, type MapId } from "../maps";
 export function installWorldDiagnostics(view: GameRenderer, mode:()=>string, select:(id:MapId)=>void, previewMotion?:(reduced:boolean)=>void) {
   if (!new URLSearchParams(location.search).has("worldDebug")&&!new URLSearchParams(location.search).has('perfDebug')) return ()=>{};
   const panel=document.createElement("details");
-  panel.style.cssText="position:fixed;z-index:500;right:8px;bottom:8px;background:#fff8e8;color:#493e38;padding:8px;border-radius:12px;max-width:92vw;max-height:42vh;overflow:auto;font:11px monospace";
+  panel.id="world-diagnostics";
+  panel.style.cssText="position:fixed;z-index:500;left:196px;top:12px;background:#fff8e8;color:#493e38;padding:6px 10px;border-radius:10px;max-width:72vw;max-height:42vh;overflow:auto;font:11px monospace";
   panel.innerHTML='<summary>Local performance diagnostics</summary><button>Measure frames</button> <button>Profile 40s</button> <button>Capture stats</button> <button>Cycle maps ×40</button><pre></pre>';
   document.body.append(panel);
   if (previewMotion) {

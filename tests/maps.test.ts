@@ -5,18 +5,20 @@ import { MAPS, loadMap, saveMap, type MapStorage, type MapId } from "../src/maps
 import { buildEnvironment } from "../src/environments.ts";
 import { RADIUS } from "../src/simulation.ts";
 
-test("one arena with Shibuya as the initial and invalid-value fallback", () => {
-  assert.equal(MAPS.length, 1);
-  assert.equal(new Set(MAPS.map((m) => m.id)).size, 1);
+test("two distinct arenas with Shibuya as the initial and invalid-value fallback", () => {
+  assert.equal(MAPS.length, 2);
+  assert.equal(new Set(MAPS.map((m) => m.id)).size, 2);
   assert.equal(loadMap(), "shibuya");
   assert.equal(loadMap({ getItem: () => "old-map", setItem() {} }), "shibuya");
+  assert.equal(loadMap({ getItem: () => "shrine", setItem() {} }), "shrine");
 });
 test('retired and invalid saved maps migrate only the map preference', () => {
-  for (const saved of ['leaf', 'tournament', 'harbor', 'invalid', 'shibuya', null]) {
+  for (const saved of ['leaf', 'tournament', 'harbor', 'invalid', 'shibuya', 'shrine', null]) {
     const writes: [string, string][] = [];
     const storage = { getItem: () => saved, setItem: (key: string, value: string) => writes.push([key, value]) };
-    assert.equal(loadMap(storage), 'shibuya');
-    assert.deepEqual(writes, saved && saved !== 'shibuya' ? [['anime-coil-map', 'shibuya']] : []);
+    const expected = saved === 'shrine' ? 'shrine' : 'shibuya';
+    assert.equal(loadMap(storage), expected);
+    assert.deepEqual(writes, saved && saved !== 'shibuya' && saved !== 'shrine' ? [['anime-coil-map', 'shibuya']] : []);
   }
   assert.equal(loadMap({ getItem: () => 'leaf', setItem() { throw Error('write blocked'); } }), 'shibuya');
 });

@@ -46,13 +46,29 @@ export function spectralFistGeometry(detail: 'desktop' | 'mobile'): THREE.Buffer
   return merged;
 }
 
-/** Flat tapered manga slash, facing upward along the world ground plane. */
+/** Sleek aerodynamic anime speed-arc ribbon (pointed nose & tail, zero clunky flat debug triangles). */
 export function taperedSlashGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-    -.58,0,-.07,  -.58,0,.07,  .62,0,0,
-  ], 3));
-  geometry.setIndex([0,1,2]);
+  const positions: number[] = [], indices: number[] = [];
+  const contour = [
+    [-.68, -.016, -.004],
+    [-.46, -.032, .016],
+    [-.20, -.036, .042],
+    [.06, -.026, .052],
+    [.32, -.010, .042],
+    [.54, .006, .024],
+    [.70, .014, .017],
+  ];
+  for (let row = 0; row < contour.length; row++) {
+    const [x, lower, upper] = contour[row];
+    positions.push(x, 0, lower, x, 0, upper);
+    if (row < contour.length-1) {
+      const i = row*2;
+      indices.push(i, i+1, i+2, i+1, i+3, i+2);
+    }
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -65,7 +81,7 @@ export function impactStarGeometry(): THREE.BufferGeometry {
     const a = i * Math.PI / 8, r = i % 2 ? .32 : 1;
     positions.push(Math.cos(a)*r, 0, Math.sin(a)*r);
   }
-  for (let i = 0; i < 16; i++) indices.push(0, i+1, (i+1)%16+1);
+  for (let i = 0; i < 16; i++) indices.push(0, (i+1)%16+1, i+1);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices); geometry.computeVertexNormals();
