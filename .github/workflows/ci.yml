@@ -32,9 +32,11 @@ jobs:
         run: npm test
 
       - name: Type-check and build
+        if: ${{ !cancelled() }}
         run: npm run build
 
       - name: Keep the build for review
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: dist
